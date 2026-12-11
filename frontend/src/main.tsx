@@ -10,13 +10,11 @@ import { Alert, Icon } from './ui';
 import { Workbench } from './Workbench';
 import { Profile, Team } from './Accounts';
 import type { Account } from './Accounts';
-import { Benchmark } from './Benchmark';
 import { getLocale, setLocale, t } from './locale';
 import './style.css';
 
 const destinations = [
   { href: 'workspace', label: 'Pipeline workspace', icon: 'terminal', group: 'Data workspace' },
-  { href: 'benchmark', label: 'Sales dashboard', icon: 'grid', group: 'Data workspace' },
   { href: 'datasets', label: 'Datasets', icon: 'layers', group: 'Data workspace' },
   { href: 'connections', label: 'Connections', icon: 'database', group: 'Administration' },
   { href: 'tokens', label: 'Access tokens', icon: 'key', group: 'Administration' },
@@ -29,7 +27,6 @@ function CatalogPage({ route, params, me, refreshKey, refresh }: { route: string
   if (error) return <Alert>{error}{t(" Use Refresh to retry.")}</Alert>;
   if (!list) return <p className="loading" role="status">{t("Loading connections…")}</p>;
   switch (route) {
-    case 'benchmark': return <Benchmark items={list} locale={getLocale()} refreshKey={refreshKey} />;
     case 'connections': return <Connections items={list} refresh={refresh} />;
     case 'datasets': return <Datasets items={list} refreshKey={refreshKey} role={me.role} />;
     case 'tokens': return <Tokens items={list} refreshKey={refreshKey} />;
@@ -57,7 +54,7 @@ function App() {
     if (item.href === 'account') return true;
     if (!me || me.mustChangePassword) return false;
     if (item.href === 'datasets') return true;
-    if (item.href === 'workspace' || item.href === 'benchmark') return me.role !== 'viewer';
+    if (item.href === 'workspace') return me.role !== 'viewer';
     return me.role === 'owner';
   });
   const page = allowed.find(item => item.href === route) ?? allowed[0];
