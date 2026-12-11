@@ -69,8 +69,8 @@ func Schema(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessag
 	return readSchema(ctx, cur)
 }
 
-func Query(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, fields []string, dates *DateRange) (Result, error) {
-	return query(ctx, coll, pipeline, fields, maxRows+1, dates)
+func Query(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, fields []string, dates *DateRange, dimensions ...[]DimensionFilter) (Result, error) {
+	return query(ctx, coll, pipeline, fields, maxRows+1, dates, dimensions...)
 }
 
 // Preview returns at most 50 rows, inferring columns when the editor omits them.
@@ -89,7 +89,7 @@ func Preview(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessa
 	}
 	return query(ctx, coll, pipeline, fields, previewRows, nil)
 }
-func query(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, fields []string, limit int64, dates *DateRange) (Result, error) {
+func query(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, fields []string, limit int64, dates *DateRange, dimensions ...[]DimensionFilter) (Result, error) {
 	if len(fields) == 0 || len(fields) > maxFields {
 		return Result{}, fmt.Errorf("%w: select 1 to %d fields", ErrInvalid, maxFields)
 	}
@@ -102,16 +102,24 @@ func query(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	cur, err := aggregate(ctx, coll, pipeline, limit, dates)
+	plan, err := planDimensions(dimensions, fields, nil)
+	if err != nil {
+		return Result{}, err
+	}
+	cur, err := aggregate(ctx, coll, pipeline, limit, dates, plan.match)
 	if err != nil {
 		return Result{}, err
 	}
 	defer cur.Close(ctx)
-	return readQuery(ctx, cur, fields)
+	result, err := readQuery(ctx, cur, plan.fields)
+	if err != nil {
+		return Result{}, err
+	}
+	return plan.result(result, fields), nil
 }
 
-func aggregate(ctx context.Context, coll *mongo.Collection, raw json.RawMessage, limit int64, dates *DateRange) (*mongo.Cursor, error) {
-	p, err := buildPipeline(raw, limit)
+func aggregate(ctx context.Context, coll *mongo.Collection, raw json.RawMessage, limit int64, dates *DateRange, outputMatch ...bson.D) (*mongo.Cursor, error) {
+	p, err := parsePipeline(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +130,16 @@ func aggregate(ctx context.Context, coll *mongo.Collection, raw json.RawMessage,
 		}
 		p = append(mongo.Pipeline{match}, p...)
 	}
+	p, err = expandReferences(ctx, coll, p)
+	if err != nil {
+		return nil, err
+	}
+	for _, match := range outputMatch {
+		if len(match) > 0 {
+			p = append(p, match)
+		}
+	}
+	p = append(p, bson.D{{Key: "$limit", Value: limit}})
 	return coll.Aggregate(ctx, p, options.Aggregate().SetAllowDiskUse(false).SetBatchSize(32))
 }
 
@@ -175,7 +193,7 @@ func readQuery(ctx context.Context, c *mongo.Cursor, fields []string) (Result, e
 		for i, v := range row {
 			if v != nil && displayType(types[i]) == "TEXT" {
 				if _, ok := v.(string); !ok {
-					row[i] = fmt.Sprint(v)
+					row[i] = scalarText(v)
 				}
 			}
 		}

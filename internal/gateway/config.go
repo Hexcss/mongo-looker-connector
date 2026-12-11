@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
@@ -20,13 +21,15 @@ import (
 )
 
 type connectionConfig struct {
-	ID        string              `json:"id"`
-	URIEnv    string              `json:"uriEnv"`
-	Databases map[string][]string `json:"databases"`
+	ID              string              `json:"id"`
+	URIEnv          string              `json:"uriEnv"`
+	DatabaseURIEnvs map[string]string   `json:"databaseURIEnvs,omitempty"`
+	Databases       map[string][]string `json:"databases"`
 }
 
 type connection struct {
 	generation     string
+	endpoints      map[string]connection
 	client         *mongo.Client
 	readPreference *readpref.ReadPref
 	databases      map[string][]string
@@ -59,6 +62,11 @@ func validName(name string) bool {
 func (c connectionConfig) validate() error {
 	if !connectionID.MatchString(c.ID) || !envName.MatchString(c.URIEnv) || len(c.Databases) == 0 {
 		return invalidConfig
+	}
+	for database, env := range c.DatabaseURIEnvs {
+		if c.Databases[database] == nil || !envName.MatchString(env) {
+			return invalidConfig
+		}
 	}
 	for database, names := range c.Databases {
 		if !validName(database) || len(names) == 0 {
@@ -109,7 +117,24 @@ func open(raw, version, revision string, allowEmpty bool) (*Server, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.generation = fmt.Sprintf("static:%x", sha256.Sum256([]byte(cfg.ID+"\x00"+uri)))
+		// Include every configured endpoint in the credential generation while
+		// preserving existing single-endpoint grants.
+		identity := []byte(cfg.ID + "\x00" + uri)
+		c.endpoints = make(map[string]connection, len(cfg.DatabaseURIEnvs))
+		s.connections[cfg.ID] = c
+		for _, name := range slices.Sorted(maps.Keys(cfg.DatabaseURIEnvs)) {
+			alternate := os.Getenv(cfg.DatabaseURIEnvs[name])
+			if alternate == "" {
+				return nil, errors.New("configured database URI environment variable is empty")
+			}
+			sub, err := openConnection(alternate, nil)
+			if err != nil {
+				return nil, err
+			}
+			c.endpoints[name] = sub
+			identity = append(identity, []byte("\x00"+name+"\x00"+alternate)...)
+		}
+		c.generation = fmt.Sprintf("static:%x", sha256.Sum256(identity))
 		s.connections[cfg.ID] = c
 	}
 	s.routes(version, revision)
@@ -121,6 +146,9 @@ func (s *Server) Close(ctx context.Context) error {
 	var err error
 	for _, c := range s.connections {
 		err = errors.Join(err, c.client.Disconnect(ctx))
+		for _, endpoint := range c.endpoints {
+			err = errors.Join(err, endpoint.client.Disconnect(ctx))
+		}
 	}
 	return err
 }
@@ -139,4 +167,15 @@ func openConnection(uri string, databases map[string][]string) (connection, erro
 		return connection{}, errors.New("invalid MongoDB client configuration")
 	}
 	return connection{client: client, databases: databases, timeout: timeout, readPreference: opts.ReadPreference}, nil
+}
+
+func (c connection) database(name string) *mongo.Database {
+	return c.endpoint(name).client.Database(name)
+}
+
+func (c connection) endpoint(name string) connection {
+	if endpoint, ok := c.endpoints[name]; ok {
+		return endpoint
+	}
+	return c
 }

@@ -220,18 +220,21 @@ func allowedDatabases(c control.Connection, token *control.Token) map[string][]s
 	return dbs
 }
 
-// The base and every lookup target must be visible in the same live database
-// grant. A missing foreign grant gets the same response as a missing base.
-func authorizePipeline(visible []string, base string, raw json.RawMessage) error {
-	if !slices.Contains(visible, base) {
+// The base and every lookup target require a live grant for their exact database and collection. A missing foreign grant gets the same response as a missing base.
+func authorizePipeline(visible map[string][]string, db, base string, raw json.RawMessage) error {
+	if !slices.Contains(visible[db], base) {
 		return control.ErrNotFound
 	}
-	foreign, err := engine.LookupCollections(raw)
+	foreign, err := engine.LookupTargets(raw)
 	if err != nil {
 		return err
 	}
-	for _, name := range foreign {
-		if !slices.Contains(visible, name) {
+	for _, target := range foreign {
+		database := target.Database
+		if database == "" {
+			database = db
+		}
+		if !slices.Contains(visible[database], target.Collection) {
 			return control.ErrNotFound
 		}
 	}
@@ -254,7 +257,7 @@ func (s *Server) resolve(r *http.Request, id, db, collection string, raw json.Ra
 		return connection{}, nil, control.ErrNotFound
 	}
 	if collection != "" {
-		if err := authorizePipeline(visible[db], collection, raw); err != nil {
+		if err := authorizePipeline(visible, db, collection, raw); err != nil {
 			return connection{}, nil, err
 		}
 	}
@@ -284,6 +287,9 @@ func (s *Server) openRecord(ctx context.Context, meta control.Connection, visibl
 }
 
 func controlError(w http.ResponseWriter, err error) {
+	if pipelineFailure(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, engine.ErrLimit):
 		fail(w, http.StatusRequestEntityTooLarge, "limit_exceeded", "Report exceeds a gateway limit.")

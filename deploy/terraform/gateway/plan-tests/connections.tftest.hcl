@@ -4,10 +4,12 @@ override_data {
   target = data.terraform_remote_state.sandbox
   values = {
     outputs = {
-      database        = "mlc-sandbox"
-      runtime_account = "gateway@example-project.iam.gserviceaccount.com"
-      mongodb_uri     = "mongodb://fixture.example/mlc-sandbox"
-      registry        = "europe-west1-docker.pkg.dev/example-project/mlc-sandbox"
+      database              = "mlc-sandbox"
+      reference_database    = "mlc-reference"
+      reference_mongodb_uri = "mongodb://reference.example/mlc-reference"
+      runtime_account       = "gateway@example-project.iam.gserviceaccount.com"
+      mongodb_uri           = "mongodb://fixture.example/mlc-sandbox"
+      registry              = "europe-west1-docker.pkg.dev/example-project/mlc-sandbox"
     }
   }
 }
@@ -26,8 +28,20 @@ run "demo_without_secrets" {
       length(google_project_iam_binding.report_quota) == 0 &&
       length(google_secret_manager_secret_iam_member.reader) == 0 &&
       { for e in google_cloud_run_v2_service.gateway.template[0].containers[0].env : e.name => e.value } == {
-        MONGODB_URI         = "mongodb://fixture.example/mlc-sandbox"
-        GATEWAY_CONNECTIONS = jsonencode([{ id = "demo", uriEnv = "MONGODB_URI", databases = { mlc-sandbox = ["orders", "shipping_zones"] } }])
+        MONGODB_URI           = "mongodb://fixture.example/mlc-sandbox"
+        MONGODB_REFERENCE_URI = "mongodb://reference.example/mlc-reference"
+        GATEWAY_CONNECTIONS = jsonencode([
+          { id = "demo", uriEnv = "MONGODB_URI", databases = { mlc-sandbox = ["bench_customers", "bench_order_lines", "bench_orders", "bench_products", "orders", "shipping_zones"] } },
+          {
+            id              = "sales-lab"
+            uriEnv          = "MONGODB_URI"
+            databaseURIEnvs = { mlc-reference = "MONGODB_REFERENCE_URI" }
+            databases = {
+              mlc-sandbox   = ["bench_customers", "bench_order_lines", "bench_orders", "bench_products", "orders", "shipping_zones"]
+              mlc-reference = ["regions"]
+            }
+          }
+        ])
       }
     )
     error_message = "The default service must retain the demo URI and allowlist without enabling Secret Manager."

@@ -77,3 +77,29 @@ func TestJoinedPipelineHonorsAllRawGrantsAndConfiguredCollections(t *testing.T) 
 		t.Fatalf("joined schema: %s", got)
 	}
 }
+
+func TestReferenceGrantIsQualifiedByDatabaseAndRecheckedForPublishedReads(t *testing.T) {
+	const stages = `[{"$lookup":{"from":{"db":"reference","coll":"regions"},"foreignField":"_id","localField":"region","as":"geo"}}]`
+	meta := control.Connection{ID: "sales", Generation: "gen", Databases: map[string][]string{"sales": {"orders", "regions"}, "reference": {"regions"}}}
+	grant := control.Grant{ConnectionID: "sales", Generation: "gen", Database: "sales", Collection: "orders"}
+	other := grant
+	other.Collection = "regions"
+	token := &control.Token{Grants: []control.Grant{grant, other}}
+	if err := authorizePipeline(allowedDatabases(meta, token), "sales", "orders", []byte(stages)); err != control.ErrNotFound {
+		t.Fatal("same-named collection in wrong database authorized", err)
+	}
+	other.Database = "reference"
+	token.Grants = append(token.Grants, other)
+	if err := authorizePipeline(allowedDatabases(meta, token), "sales", "orders", []byte(stages)); err != nil {
+		t.Fatal(err)
+	}
+	s := Server{connections: map[string]connection{"sales": {generation: "gen", databases: meta.Databases}}}
+	d := control.Dataset{ConnectionID: "sales", SourceGeneration: "gen", Database: "sales", Collection: "orders", Pipeline: []byte(stages)}
+	if _, err := s.datasetSource(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	delete(meta.Databases, "reference")
+	if _, err := s.datasetSource(context.Background(), d); err != control.ErrNotFound {
+		t.Fatal("retired dependency authorized", err)
+	}
+}

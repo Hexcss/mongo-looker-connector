@@ -47,7 +47,7 @@ func TestDatasetWarmCacheFollowsLivePermissions(t *testing.T) {
 		"id": int64(0), "ns": "analytics.orders", "firstBatch": bson.A{bson.M{"c0": "one"}},
 	}}}
 	opts := options.Client()
-	opts.Deployment = drivertest.NewMockDeployment(reply, reply, reply)
+	opts.Deployment = drivertest.NewMockDeployment(reply, reply, reply, reply, reply)
 	client, err := mongo.Connect(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -112,10 +112,16 @@ func TestDatasetWarmCacheFollowsLivePermissions(t *testing.T) {
 	request("mlc_narrow", query, prefix+`,"fields":["_id"],"pipeline":[{"$match":{"sales":42}}]}`, 400, "")
 	request("mlc_wide", query, prefix+`,"fields":["_id"],"filters":{"sales":42}}`, 200, "MISS")
 	request("mlc_wide", query, prefix+`,"fields":["_id"],"filters":{"sales":42}}`, 200, "HIT")
+	const filtered = prefix + `,"fields":["_id"],"dimensionFilters":[[{"field":"sales","type":"NUMBER","values":[42]}]]}`
+	request("mlc_narrow", query, filtered, 400, "")
+	request("mlc_wide", query, filtered, 200, "MISS")
+	request("mlc_wide", query, filtered, 200, "HIT")
+	request("mlc_wide", query, strings.Replace(filtered, "[42]", "[43]", 1), 200, "MISS")
 	// Shrink the live allowlist without rotating the source. Existing grants,
 	// discovery, schema, and warm cached rows must all respect the joined source.
 	srv.connections["demo"].databases["analytics"] = []string{"orders"}
 	request("mlc_wide", query, ids, 404, "")
+	request("mlc_wide", query, filtered, 404, "")
 	request("mlc_wide", "/api/v1/schema", prefix+"}", 404, "")
 	if got := string(request("mlc_wide", "/api/v1/connections", "", 200, "")); got != `{"connections":[]}` {
 		t.Fatal(got)

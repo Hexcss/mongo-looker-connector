@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { t } from './locale';
 
 export type Connection = { id: string; databases: Record<string, string[]>; managed: boolean; revision: string };
 export type CollectionGrant = { connectionId: string; database: string; collection: string };
@@ -18,12 +19,20 @@ export async function api(path: string, method = 'GET', body?: string, signal?: 
   if (!response.ok) {
     if (response.status === 401 && location.protocol === 'https:') location.replace('/');
     const failure = await response.json().catch(() => null);
-    const message = failure?.error?.message;
-    if (typeof message === 'string') throw new Error(message);
-    if (response.status === 401 || response.status === 403) {
-      throw new Error(`Console access was denied (HTTP ${response.status}). Sign in again or ask a workspace owner to check your role.`);
+    const error = failure?.error;
+    const id = response.headers.get('X-Request-ID') || error?.requestId;
+    const reference = typeof id === 'string' && /^[a-f0-9]{32}$/.test(id) ? ` (${t('Request ID')} ${id})` : '';
+    if (typeof error?.message === 'string') {
+      const prefix = Number.isSafeInteger(error.stage) && error.stage > 0 ? `Stage ${error.stage}. ` : '';
+      if (prefix && error.message.startsWith(prefix)) {
+        throw new Error(`${t('Stage')} ${error.stage}. ${t(error.message.slice(prefix.length))}${reference}`);
+      }
+      throw new Error(t(error.message) + reference);
     }
-    throw new Error('The gateway returned HTTP ' + response.status + '.');
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(t('Console access was denied. Sign in again or ask a workspace owner to check your role.') + ` (HTTP ${response.status})` + reference);
+    }
+    throw new Error(t('The gateway returned HTTP') + ' ' + response.status + '.' + reference);
   }
   return response;
 }
@@ -45,7 +54,7 @@ export function useList<T>(name: string, refresh: number) {
 }
 
 export function message(error: unknown) {
-  return error instanceof Error ? error.message : 'The request failed. Try again.';
+  return error instanceof Error ? t(error.message) : t('The request failed. Try again.');
 }
 
 export function lines(input: string) {

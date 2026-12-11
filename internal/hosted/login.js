@@ -1,4 +1,73 @@
 const statusMessage = document.getElementById('status');
+const picker = document.getElementById('locale');
+const spanish = {
+  'Sign in · MongoDB Reporting': 'Iniciar sesión · MongoDB Reporting',
+  'Language': 'Idioma',
+  'Sign in to your workspace': 'Inicia sesión en tu espacio de trabajo',
+  'Use the console account your team owner created for you.': 'Usa la cuenta de la consola que creó el propietario de tu equipo.',
+  'Continue to the console': 'Ir a la consola',
+  'Sign out': 'Cerrar sesión',
+  'Email address': 'Correo electrónico',
+  'Password': 'Contraseña',
+  'Sign in': 'Iniciar sesión',
+  'Operator access': 'Acceso de operador',
+  'For Google Cloud installations, open an operator session from the project checkout.': 'En instalaciones de Google Cloud, abre una sesión de operador desde el repositorio del proyecto.',
+  'In Cloud Shell, add': 'En Cloud Shell, añade',
+  'and open the single-use link within five minutes.': 'y abre el enlace de un solo uso antes de que transcurran cinco minutos.',
+  'Could not sign out. Please try again.': 'No se pudo cerrar la sesión. Inténtalo de nuevo.',
+  'Opening your console…': 'Abriendo la consola…',
+  'This link expired or has already been used. Sign in below or request a new operator link.': 'Este enlace ha caducado o ya se ha utilizado. Inicia sesión abajo o solicita un nuevo enlace de operador.',
+  'Sign in below or request a new operator link.': 'Inicia sesión abajo o solicita un nuevo enlace de operador.',
+  'The gateway is unavailable. Try again with a new link.': 'La pasarela no está disponible. Inténtalo de nuevo con otro enlace.',
+  'The email or password is incorrect.': 'El correo electrónico o la contraseña son incorrectos.',
+  'Too many sign-in attempts. Please wait before trying again.': 'Demasiados intentos de inicio de sesión. Espera antes de volver a intentarlo.',
+  'The gateway could not sign you in. Try again.': 'No se pudo iniciar sesión. Inténtalo de nuevo.',
+  'The gateway is unavailable. Try again.': 'La pasarela no está disponible. Inténtalo de nuevo.',
+  'Enter an email address.': 'Introduce tu correo electrónico.',
+  'Enter a valid email address.': 'Introduce un correo electrónico válido.',
+  'Enter your password.': 'Introduce tu contraseña.',
+  'Request ID': 'ID de solicitud'
+};
+const labels = Array.from(document.querySelectorAll('[data-i18n]'), node => [node, node.textContent]);
+let language = /^es(?:-|$)/i.test(navigator.language) ? 'es' : 'en';
+try {
+  const saved = localStorage.getItem('mlc.locale');
+  if (saved === 'en' || saved === 'es') language = saved;
+} catch { /* Browser storage is optional. */ }
+let currentMessage = '', currentID = '';
+function translate(value) { return language === 'es' ? (spanish[value] || value) : value; }
+function showStatus(value, response) {
+  currentMessage = value;
+  const id = response?.headers.get('X-Request-ID') || '';
+  currentID = /^[a-f0-9]{32}$/.test(id) ? id : '';
+  renderStatus();
+}
+function renderStatus() {
+  statusMessage.textContent = translate(currentMessage) + (currentID ? ` (${translate('Request ID')} ${currentID})` : '');
+}
+function updateInput(input) {
+  input.setCustomValidity('');
+  if (input.validity.valueMissing) input.setCustomValidity(translate(input.type === 'email' ? 'Enter an email address.' : 'Enter your password.'));
+  else if (input.validity.typeMismatch) input.setCustomValidity(translate('Enter a valid email address.'));
+}
+const inputs = document.querySelectorAll('#login input');
+for (const input of inputs) {
+  input.addEventListener('input', () => input.setCustomValidity(''));
+  input.addEventListener('invalid', () => updateInput(input));
+}
+function renderLanguage() {
+  document.documentElement.lang = language;
+  picker.value = language;
+  for (const [node, source] of labels) node.textContent = translate(source);
+  for (const input of inputs) input.setCustomValidity('');
+  renderStatus();
+}
+picker.addEventListener('change', () => {
+  language = picker.value;
+  try { localStorage.setItem('mlc.locale', language); } catch { /* Optional. */ }
+  renderLanguage();
+});
+renderLanguage();
 // Firefox derives POST Origin from the referrer. Only disclose the public origin root.
 const sessionPost = {method:'POST', mode:'same-origin', credentials:'same-origin', referrerPolicy:'same-origin', referrer:location.origin+'/'};
 document.getElementById('logout').addEventListener('click', async event => {
@@ -6,10 +75,14 @@ document.getElementById('logout').addEventListener('click', async event => {
   button.disabled = true;
   try {
     const result = await fetch('/session/logout', sessionPost);
-    if (!result.ok) throw new Error('Sign out failed');
+    if (!result.ok) {
+      showStatus('Could not sign out. Please try again.', result);
+      button.disabled = false;
+      return;
+    }
     location.replace('/');
   } catch {
-    statusMessage.textContent = 'Could not sign out. Please try again.';
+    showStatus('Could not sign out. Please try again.');
     button.disabled = false;
   }
 });
@@ -19,12 +92,12 @@ document.getElementById('logout').addEventListener('click', async event => {
   if (!ticket) return;
   history.replaceState(null, '', '/');
   if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) return;
-  statusMessage.textContent = 'Opening your console…';
+  showStatus('Opening your console…');
   try {
     const result = await fetch('/session/redeem', {...sessionPost, body:ticket, redirect:'error'});
     if (result.status === 204) { location.replace('/admin/'); return; }
-    statusMessage.textContent = result.status === 401 ? 'This link expired or has already been used. Sign in below or request a new operator link.' : 'Sign in below or request a new operator link.';
-  } catch { statusMessage.textContent = 'The gateway is unavailable. Try again with a new link.'; }
+    showStatus(result.status === 401 ? 'This link expired or has already been used. Sign in below or request a new operator link.' : 'Sign in below or request a new operator link.', result);
+  } catch { showStatus('The gateway is unavailable. Try again with a new link.'); }
 })();
 
 document.getElementById('login').addEventListener('submit', async event => {
@@ -32,7 +105,7 @@ document.getElementById('login').addEventListener('submit', async event => {
   const form = event.currentTarget;
   const button = form.querySelector('button');
   button.disabled = true;
-  statusMessage.textContent = '';
+  showStatus('');
   try {
     const response = await fetch('/session/login', {
       ...sessionPost, redirect: 'error',
@@ -40,9 +113,9 @@ document.getElementById('login').addEventListener('submit', async event => {
       body: JSON.stringify({email: form.email.value.trim(), password: form.password.value})
     });
     if (response.status === 204) { form.password.value = ''; location.replace('/admin/'); return; }
-    if (response.status === 401) statusMessage.textContent = 'The email or password is incorrect.';
-    else if (response.status === 429) statusMessage.textContent = 'Too many sign-in attempts. Please wait before trying again.';
-    else statusMessage.textContent = 'The gateway could not sign you in. Try again.';
-  } catch { statusMessage.textContent = 'The gateway is unavailable. Try again.'; }
+    if (response.status === 401) showStatus('The email or password is incorrect.', response);
+    else if (response.status === 429) showStatus('Too many sign-in attempts. Please wait before trying again.', response);
+    else showStatus('The gateway could not sign you in. Try again.', response);
+  } catch { showStatus('The gateway is unavailable. Try again.'); }
   button.disabled = false;
 });

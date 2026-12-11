@@ -1,0 +1,23 @@
+# Diagnose a failed query
+
+When a preview or Explain request fails, copy its **Request ID** from the console. API clients can read the same value from the `X-Request-ID` response header and from `error.requestId` in structured errors. A validation error can also include a one-based `error.stage`. For example, stage 2 identifies the second object in your aggregation array.
+
+Open Logs Explorer in the gateway's Google Cloud project. Replace the example ID and run this query.
+
+```text
+resource.type="cloud_run_revision"
+jsonPayload.request_id="0123456789abcdef0123456789abcdef"
+```
+
+The `console` and `gateway` entries share an ID when the gateway responds. A request rejected at the console, or a request that fails before the gateway responds, has a console reference. In a self-hosted installation, filter the services' JSON logs on the same `request_id`. [Cloud Logging structured entries](https://cloud.google.com/logging/docs/structured-logging)
+
+| Log field | What to check |
+| --- | --- |
+| `route`, `status`, `service` | Identify the operation and the service that responded. |
+| `duration_ms` | Compare elapsed HTTP time at the gateway and at the hosted console. The console measurement includes the upstream round trip. |
+| `error_code`, `reason` | A rejected pipeline identifies a safe validation reason. A database timeout suggests narrowing the input or checking Explain. |
+| `cache` | A reporting request with a cache decision records `HIT` or `MISS`. |
+
+Application logs contain route templates and omit credentials, account identifiers, pipeline text, filter values and records. The request ID is a diagnostic reference and grants no access. Each retry gets a new ID.
+
+To check the deployed sandbox, set `PROJECT_ID` and `OPERATOR_ACCOUNT` and run `python3 deploy/sandbox/diagnostics_smoke.py`. The check sends a never-issued reporting credential and verifies the error reference from both services in Cloud Logging.

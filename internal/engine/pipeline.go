@@ -33,71 +33,99 @@ func buildPipeline(raw json.RawMessage, limit int64) (mongo.Pipeline, error) {
 
 func parsePipeline(raw json.RawMessage) (mongo.Pipeline, error) {
 	if len(raw) > 32<<10 {
-		return nil, fmt.Errorf("%w: pipeline exceeds 32 KiB", ErrLimit)
+		return nil, &PipelineError{Reason: "pipeline_size", cause: ErrLimit}
 	}
 	raw = bytes.TrimSpace(raw)
 	var items []json.RawMessage
 	if len(raw) > 0 && (!utf8.Valid(raw) || raw[0] != '[' || json.Unmarshal(raw, &items) != nil) {
-		return nil, fmt.Errorf("%w: pipeline must be a JSON array", ErrInvalid)
+		return nil, &PipelineError{Reason: "pipeline_shape", cause: ErrInvalid}
 	}
 	if len(items) > 32 {
-		return nil, fmt.Errorf("%w: maximum 32 pipeline stages", ErrLimit)
+		return nil, &PipelineError{Reason: "stage_count", cause: ErrLimit}
 	}
 	pipeline := make(mongo.Pipeline, 0, len(items)+1)
-	for _, item := range items {
+	for i, item := range items {
 		dec := json.NewDecoder(bytes.NewReader(item))
 		dec.UseNumber()
 		v, err := parseValue(dec, 0)
 		if err != nil {
-			return nil, err
+			reason := "stage_value"
+			if errors.Is(err, ErrLimit) {
+				reason = "stage_depth"
+			}
+			return nil, &PipelineError{Reason: reason, Stage: i + 1, cause: err}
 		}
 		stage, ok := v.(bson.D)
 		if !ok || len(stage) != 1 || !validStage(stage[0]) {
-			return nil, fmt.Errorf("%w: invalid stage name or arguments", ErrInvalid)
+			return nil, &PipelineError{Reason: "invalid_stage", Stage: i + 1, cause: ErrInvalid}
 		}
 		pipeline = append(pipeline, stage)
 	}
 	return pipeline, nil
 }
 
-// LookupCollections returns every foreign collection named by a validated pipeline.
-// All supported joins use literal collection names in the database of the source.
-func LookupCollections(raw json.RawMessage) ([]string, error) {
+// LookupTarget identifies a literal collection on the configured connection.
+// An empty database denotes the source database.
+type LookupTarget struct{ Database, Collection string }
+
+func lookupTarget(value any) (LookupTarget, bool) {
+	valid := func(s string) bool {
+		return s != "" && len(s) <= 512 && strings.TrimSpace(s) == s && !strings.ContainsAny(s, "$\x00")
+	}
+	if name, ok := value.(string); ok {
+		return LookupTarget{Collection: name}, valid(name)
+	}
+	doc, ok := value.(bson.D)
+	if !ok || len(doc) != 2 {
+		return LookupTarget{}, false
+	}
+	var target LookupTarget
+	for _, arg := range doc {
+		name, ok := arg.Value.(string)
+		if !ok || !valid(name) {
+			return LookupTarget{}, false
+		}
+		switch arg.Key {
+		case "db":
+			target.Database = name
+		case "coll":
+			target.Collection = name
+		default:
+			return LookupTarget{}, false
+		}
+	}
+	return target, target.Database != "" && target.Collection != ""
+}
+
+func LookupTargets(raw json.RawMessage) ([]LookupTarget, error) {
 	stages, err := parsePipeline(raw)
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	var targets []LookupTarget
 	for _, stage := range stages {
-		if stage[0].Key == "$lookup" {
-			for _, arg := range stage[0].Value.(bson.D) {
-				if arg.Key == "from" {
-					names = append(names, arg.Value.(string))
-				}
-			}
+		if stage[0].Key != "$lookup" {
+			continue
 		}
+		target, _ := lookupTarget(lookupArg(stage[0].Value.(bson.D), "from"))
+		targets = append(targets, target)
 	}
-	return names, nil
+	return targets, nil
 }
 
 func validLookup(doc bson.D) bool {
-	// parseValue already rejects duplicate keys. Exactly these four strings
-	// describe an equality join; subpipelines and foreign databases are excluded.
 	if len(doc) != 4 {
 		return false
 	}
 	for _, arg := range doc {
-		value, ok := arg.Value.(string)
-		if !ok || value == "" {
-			return false
-		}
 		switch arg.Key {
 		case "from":
-			if strings.TrimSpace(value) != value || strings.ContainsAny(value, "$\x00") {
+			if _, ok := lookupTarget(arg.Value); !ok {
 				return false
 			}
 		case "localField", "foreignField", "as":
-			if !validDatasetPath(value) {
+			value, ok := arg.Value.(string)
+			if !ok || !validDatasetPath(value) {
 				return false
 			}
 		default:

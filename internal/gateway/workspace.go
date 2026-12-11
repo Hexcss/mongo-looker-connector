@@ -72,7 +72,7 @@ func (s *Server) enableWorkspace() {
 			controlError(w, err)
 			return
 		}
-		if err := authorizePipeline(source.Databases[in.Database], in.Collection, in.Pipeline); err != nil {
+		if err := authorizePipeline(source.Databases, in.Database, in.Collection, in.Pipeline); err != nil {
 			controlError(w, err)
 			return
 		}
@@ -84,9 +84,9 @@ func (s *Server) enableWorkspace() {
 		defer closeClient()
 		ctx, cancel := db.operationContext(r.Context())
 		defer cancel()
-		coll := db.client.Database(in.Database).Collection(in.Collection)
+		coll := db.database(in.Database).Collection(in.Collection)
 		if r.Pattern == "POST /api/v1/admin/workspace/explain" {
-			stats, err := engine.Explain(ctx, coll, in.Pipeline, db.readPreference)
+			stats, err := engine.Explain(ctx, coll, in.Pipeline, db.endpoint(in.Database).readPreference)
 			if err != nil {
 				operationError(w, ctx, err)
 				return

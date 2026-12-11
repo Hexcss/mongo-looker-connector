@@ -34,7 +34,15 @@ Choose **Published datasets** and select the dataset your administrator shared. 
 1. With a collection-scoped token, select a connection, database and collection. Under **Query mode**, choose **Collection documents** to use its sampled fields. If the collection contains BSON dates, choose the field that should control the report's UTC date range. When there is exactly one eligible date field the connector uses it by default. With multiple date fields it asks for an explicit selection. [Field types and limits](query.md)
 2. Click **Connect** and **Create report**. In the sandbox, select `demo → mlc-sandbox → orders` and `orderedAt`. Add a table using dimension `_id` and metric `amount`. Select **November 1–2, 2026** to display both orders. Narrow the range to **November 1** to display only `order-001` with amount **42**.
 
-The gateway pushes the selected dates into MongoDB as an inclusive UTC calendar range. Report filters on other dimensions are applied by Looker Studio. Each gateway query can return up to 1,000 rows. A query that exceeds the limit returns an error so a report author can narrow the date range. [Community Connector API](https://developers.google.com/looker-studio/connector/reference) · [Gateway date filtering](api.md#filter-by-a-utc-date-range)
+The gateway pushes the selected dates into MongoDB as an inclusive UTC calendar range. Each gateway query can return up to 1,000 rows. A query that exceeds the limit returns an error so a report author can narrow the date range. [Community Connector API](https://developers.google.com/looker-studio/connector/reference) · [Gateway date filtering](api.md#filter-by-a-utc-date-range)
+
+### Chart filter pushdown
+
+An updated gateway applies chart **Include → Equals** and **Include → In list** filters on text, numeric, and boolean output fields. Within each group, any condition may match. Every group must match. These comparisons run after the saved aggregation and before the gateway's result limit, so a chart can filter on a joined region or a grouped total. The connector returns only the fields needed by the chart. Published datasets enforce field permissions for filter-only fields as well.
+
+For example, grouping orders by region and then selecting `North` and `West` with an **In list** chart filter returns the two matching region totals. A MongoDB `$match` placed before `$group` in the pipeline instead filters the input orders used to compute each total.
+
+Looker Studio applies the entire chart filter when a request includes an exclusion, date-time dimension comparison, regex, range, other unsupported operation, or an older gateway. The connector then includes filter-only fields in its response. Supported requests accept up to 32 filter groups and 128 total values. MongoDB scalar representations and non-binary collection collations can require the gateway to compare candidate rows before returning them. The 1,000-row and 2 MiB query limits apply to these candidates. [Google's connector filter contract](https://developers.google.com/data-studio/connector/filters)
 
 ## Enter a custom aggregation
 

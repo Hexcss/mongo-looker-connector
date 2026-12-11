@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Join a bounded reference collection across authorized databases and continue filtering, grouping and sorting the result. Inspect the base and reference reads in Explain.
+- Explore five sales aggregations across orders, customers, products and order lines in the hosted dashboard. Seed a reproducible 30,564-document workload and measure browser and query latency.
+- Push supported Looker inclusion filters down to raw and published pipeline outputs with typed values and field grants.
+- Switch the hosted workspace and sign-in between English and Spanish. Trace actionable errors through the hosted console and gateway using one request ID.
+
 ## [0.8.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.8.0)
 
 - Build same-database equality joins with authorized collections in the pipeline editor, including field suggestions and an option to unwind matches into rows.

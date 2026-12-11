@@ -77,7 +77,8 @@ function connector(origins) {
         if (url.endsWith('/schema') && !data?.pipeline && settings.sourceSchemaStatus) status = settings.sourceSchemaStatus;
         assert.ok(body);
       }
-      return {getResponseCode: () => status, getContentText: () => JSON.stringify(body)};
+      return {getResponseCode: () => status, getContentText: () => JSON.stringify(body),
+        getHeaders: () => settings.legacyGateway ? {} : {'X-Mlc-Dimension-Filters': '1'}};
     }}
   });
   runInContext(source, context);
@@ -386,4 +387,48 @@ test('PATH_KEY keeps each reporting token on its registered HTTPS gateway', () =
   assert.ok(calls.every(call => !call.url.includes('iamcredentials.googleapis.com')));
   api.resetAuth();
   assert.equal(properties.size, 0);
+});
+
+test('pushes all include equality and list filters on output fields for raw, custom and published data', () => {
+  const {api, calls, settings} = connector();
+  api.setCredentials({key});
+  settings.fields = [{name:'order', type:'TEXT'}, {name:'zone.region', type:'TEXT'}, {name:'paid', type:'BOOLEAN'}, {name:'amount', type:'NUMBER'}];
+  settings.rows = [['order-001']];
+  const regionId = api.getSchema({configParams:{...params, dateField:''}}).schema[1].name;
+  const eq = (fieldName, values, operator = 'EQUALS') => ({fieldName, values, operator, type:'INCLUDE'});
+  const request = {fields:[{name:'order'}, {name:regionId,forFilterOnly:true}, {name:'paid',forFilterOnly:true}],
+    dimensionsFilters:[[eq(regionId,['$north','south'],'IN_LIST'),eq('paid',['true'])], [eq('amount',['42'])]]};
+  for (const configParams of [
+    {...params,dateField:''}, {...custom,dateField:'',sourceDateField:'%24none'}, {connectionId:'%40datasets',collection:'weekly'}
+  ]) {
+    const data = api.getData({...request,configParams});
+    assert.equal(data.filtersApplied,true);
+    assert.deepEqual(Array.from(data.schema,f=>f.name),['order']);
+    assert.deepEqual(calls.at(-1).data.fields,['order']);
+    assert.deepEqual(calls.at(-1).data.dimensionFilters,[
+      [{field:'zone.region',type:'TEXT',values:['$north','south']},{field:'paid',type:'BOOLEAN',values:[true]}],
+      [{field:'amount',type:'NUMBER',values:[42]}]
+    ]);
+  }
+});
+
+test('unsupported filters or a legacy gateway return the complete unfiltered field set', () => {
+  const {api, calls, settings} = connector();
+  api.setCredentials({key});
+  settings.fields = [{name:'region',type:'TEXT'}, {name:'amount',type:'NUMBER'}];
+  settings.rows = [['north',42]];
+  const clause = {fieldName:'amount', type:'INCLUDE',operator:'EQUALS', values:['42']};
+  const base = {configParams:{...params,dateField:''},fields:[{name:'region'},{name:'amount',forFilterOnly:true}]};
+  for (const bad of [{type:'EXCLUDE'}, {operator:'REGEXP_PARTIAL_MATCH'}, {fieldName:'unknown'},
+    {values:['9007199254740993']}, {values:['42','43']}, {values:[]}, {values:['abc']}]) {
+    const data = api.getData({...base,dimensionsFilters:[[clause],[{...clause,...bad}]]});
+    assert.equal(data.filtersApplied,false);
+    assert.deepEqual(calls.at(-1).data.fields,['region','amount']);
+    assert.equal(calls.at(-1).data.dimensionFilters,undefined);
+  }
+  settings.legacyGateway=true;
+  const data = api.getData({...base, dimensionsFilters:[[clause]]});
+  assert.equal(data.filtersApplied,false);
+  assert.deepEqual(Array.from(data.schema,f=>f.name),['region','amount']);
+  assert.equal(calls.at(-1).data.dimensionFilters,undefined);
 });

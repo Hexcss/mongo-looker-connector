@@ -10,10 +10,13 @@ import { Alert, Icon } from './ui';
 import { Workbench } from './Workbench';
 import { Profile, Team } from './Accounts';
 import type { Account } from './Accounts';
+import { Benchmark } from './Benchmark';
+import { getLocale, setLocale, t } from './locale';
 import './style.css';
 
 const destinations = [
   { href: 'workspace', label: 'Pipeline workspace', icon: 'terminal', group: 'Data workspace' },
+  { href: 'benchmark', label: 'Sales dashboard', icon: 'grid', group: 'Data workspace' },
   { href: 'datasets', label: 'Datasets', icon: 'layers', group: 'Data workspace' },
   { href: 'connections', label: 'Connections', icon: 'database', group: 'Administration' },
   { href: 'tokens', label: 'Access tokens', icon: 'key', group: 'Administration' },
@@ -23,9 +26,10 @@ const destinations = [
 
 function CatalogPage({ route, params, me, refreshKey, refresh }: { route: string; params?: string; me: Account; refreshKey: number; refresh: () => void }) {
   const { list, error } = useList<Connection>('connections', refreshKey);
-  if (error) return <Alert>{error} Use Refresh to retry.</Alert>;
-  if (!list) return <p className="loading" role="status">Loading connections…</p>;
+  if (error) return <Alert>{error}{t(" Use Refresh to retry.")}</Alert>;
+  if (!list) return <p className="loading" role="status">{t("Loading connections…")}</p>;
   switch (route) {
+    case 'benchmark': return <Benchmark items={list} locale={getLocale()} refreshKey={refreshKey} />;
     case 'connections': return <Connections items={list} refresh={refresh} />;
     case 'datasets': return <Datasets items={list} refreshKey={refreshKey} role={me.role} />;
     case 'tokens': return <Tokens items={list} refreshKey={refreshKey} />;
@@ -35,6 +39,7 @@ function CatalogPage({ route, params, me, refreshKey, refresh }: { route: string
 }
 
 function App() {
+  const [locale, changeLocale] = useState(getLocale);
   const [hash, setHash] = useState(location.hash.slice(1));
   const [refreshKey, setRefresh] = useState(0);
   const [me, setMe] = useState<Account | null>(null);
@@ -52,12 +57,12 @@ function App() {
     if (item.href === 'account') return true;
     if (!me || me.mustChangePassword) return false;
     if (item.href === 'datasets') return true;
-    if (item.href === 'workspace') return me.role !== 'viewer';
+    if (item.href === 'workspace' || item.href === 'benchmark') return me.role !== 'viewer';
     return me.role === 'owner';
   });
   const page = allowed.find(item => item.href === route) ?? allowed[0];
   const legacy = route === 'preview' && me && me.role !== 'viewer' && !me.mustChangePassword;
-  const title = legacy ? 'Query preview' : page.label;
+  const title = legacy ? t('Query preview') : t(page.label);
   useEffect(() => {
     const navigate = () => setHash(location.hash.slice(1));
     window.addEventListener('hashchange', navigate);
@@ -68,17 +73,19 @@ function App() {
     if (hash) document.getElementById('page-title')?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }, [hash, title]);
-  return <><a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
-    <header className="mast"><a className="product" href="#"><Icon name="layers" /><strong>MongoDB Reporting</strong></a><span className="product-context">Gateway console</span>
-      {me && <a className="identity" href="#account"><span className="avatar" aria-hidden="true">{(me.email || 'Operator').slice(0, 1).toUpperCase()}</span>{me.email || 'Operator'}</a>}</header>
-    <div className="layout"><aside className="sidebar"><nav aria-label="Administration">{['Data workspace', 'Administration', 'Account'].map(group => {
+  return <><a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>{t("Skip to content")}</a>
+    <header className="mast"><a className="product" href="#"><Icon name="layers" /><strong>MongoDB Reporting</strong></a><span className="product-context">{t("Gateway console")}</span>
+      <label className="language-picker"><span className="sr-only">{t('Language')}</span><select aria-label={t('Language')} value={locale} onChange={e => { const selected = e.target.value === 'es' ? 'es' : 'en'; setLocale(selected); changeLocale(selected); }}>
+        <option value="en" lang="en">English</option><option value="es" lang="es">Español</option></select></label>
+      {me && <a className="identity" href="#account"><span className="avatar" aria-hidden="true">{(me.email || t('Operator')).slice(0, 1).toUpperCase()}</span>{me.email || t('Operator')}</a>}</header>
+    <div className="layout"><aside className="sidebar"><nav aria-label={t("Administration")}>{['Data workspace', 'Administration', 'Account'].map(group => {
       const links = allowed.filter(item => item.group === group);
-      return links.length > 0 && <div className="nav-section" key={group}><div className="nav-group">{group}</div>{links.map(item =>
-        <a key={item.href} href={'#' + item.href} aria-current={page.href === item.href ? 'page' : undefined}><Icon name={item.icon} />{item.label}</a>)}</div>;
+      return links.length > 0 && <div className="nav-section" key={group}><div className="nav-group">{t(group)}</div>{links.map(item =>
+        <a key={item.href} href={'#' + item.href} aria-current={page.href === item.href ? 'page' : undefined}><Icon name={item.icon} />{t(item.label)}</a>)}</div>;
     })}</nav></aside>
-    <div className="workspace"><header className="topbar"><div className="location"><span>{page.group}</span><Icon name="right" /><strong>{title}</strong></div>
-      <button className="refresh" onClick={refresh}><Icon name="refresh" />Refresh</button></header>
-      <main id="main" tabIndex={-1}>{error ? <Alert>{error} <a href="/">Sign in again</a> or use Refresh to retry.</Alert> : !me ? <p className="loading" role="status">Opening workspace…</p> :
+    <div className="workspace"><header className="topbar"><div className="location"><span>{t(page.group)}</span><Icon name="right" /><strong>{title}</strong></div>
+      <button className="refresh" onClick={refresh}><Icon name="refresh" />{t("Refresh")}</button></header>
+      <main id="main" tabIndex={-1}>{error ? <Alert>{error} <a href="/">{t("Sign in again")}</a>{t(" or use Refresh to retry.")}</Alert> : !me ? <p className="loading" role="status">{t("Opening workspace…")}</p> :
         page.href === 'account' ? <Profile account={me} /> : page.href === 'team' ? <Team me={me} refresh={refreshKey} /> :
         me.role === 'viewer' ? <Datasets items={[]} refreshKey={refreshKey} role={me.role} /> :
           <CatalogPage key={page.href + ':' + (params ?? '') + (legacy ? ':legacy' : '')} route={legacy ? 'preview' : page.href} params={params} me={me} refreshKey={refreshKey} refresh={refresh} />}
