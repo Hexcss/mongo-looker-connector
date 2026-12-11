@@ -77,8 +77,8 @@ function connector(origins) {
         if (url.endsWith('/schema') && !data?.pipeline && settings.sourceSchemaStatus) status = settings.sourceSchemaStatus;
         assert.ok(body);
       }
-      return {getResponseCode: () => status, getContentText: () => JSON.stringify(body),
-        getHeaders: () => settings.legacyGateway ? {} : {'X-Mlc-Dimension-Filters': '1'}};
+      return {getResponseCode: () => status, getContentText: () => settings.errorText ?? JSON.stringify(body),
+        getHeaders: () => settings.responseHeaders ?? (settings.legacyGateway ? {} : {'X-Mlc-Dimension-Filters': '1'})};
     }}
   });
   runInContext(source, context);
@@ -431,4 +431,47 @@ test('unsupported filters or a legacy gateway return the complete unfiltered fie
   assert.equal(data.filtersApplied,false);
   assert.deepEqual(Array.from(data.schema,f=>f.name),['region','amount']);
   assert.equal(calls.at(-1).data.dimensionFilters,undefined);
+});
+
+test('query errors localize safe request and stage references while preserving authorization messages', () => {
+  const {api,settings}=connector();
+  api.setCredentials({key});
+  const headerId='0123456789abcdef'.repeat(2);
+  const bodyId='fedcba9876543210'.repeat(2);
+  settings.errorText=JSON.stringify({error:{code:'invalid_request',reason:'invalid_stage',
+    stage:2,requestId:bodyId,message:'unauthorized row content'}});
+  settings.responseHeaders={'X-ReQuEsT-Id':headerId};
+  settings.status=400;
+  for (const [languageCode,expected] of [['es-MX','Etapa 2. ID de solicitud '],['en','Stage 2. Request ID ']]) {
+    assert.throws(()=>api.getData({languageCode,configParams:custom,fields:[{name:'amount'}]}),
+      e=>e.message.includes(expected+headerId) && !e.message.includes(bodyId) && !e.message.includes('unauthorized row content'));
+  }
+  settings.responseHeaders={};
+  assert.throws(()=>api.getSchema({languageCode:'es',configParams:custom}), new RegExp('ID de solicitud '+bodyId));
+  settings.status=403;
+  assert.throws(()=>api.getSchema({languageCode:'es',configParams:custom}),e=>
+    e.message.includes('Acceso denegado') && e.message.includes(bodyId) && !e.message.includes('Etapa') && !e.message.includes('unauthorized'));
+});
+
+test('rejects malformed or forged diagnostic fields and preserves legacy gateway errors', () => {
+  const {api,settings}=connector();
+  api.setCredentials({key});
+  settings.status=400;
+  const id='a'.repeat(32);
+  for (const bad of [id+'\n', id+'X', ['private response text'], '<b>private response text</b>']) {
+    settings.responseHeaders={'X-Request-ID':bad};
+    for (const details of [
+      {requestId:bad,code:'invalid_request',reason:'stage_value',stage:33},
+      {requestId:bad,code:'invalid_request',reason:'stage_value',stage:'2'},
+      {requestId:bad,code:'invalid_request',reason:'unknown_reason',stage:1},
+      {requestId:bad,code:'unauthorized',reason:'stage_value',stage:1}]) {
+      settings.errorText=JSON.stringify({error:{...details,message:'private response text'}});
+      assert.throws(()=>api.getSchema({configParams:custom}),e=>e.message.includes('gateway rejected the aggregation') &&
+        !/Request ID|Stage [0-9]|private response text|aaaaaaa/.test(e.message));
+    }
+  }
+  settings.responseHeaders={'X-Request-ID':id};
+  settings.errorText='<html>private response text</html>';
+  assert.throws(()=>api.getSchema({configParams:custom}),e=>e.message.includes('Request ID '+id) &&
+    !e.message.includes('private response text'));
 });
