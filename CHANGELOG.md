@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0 · Unreleased
+
+- Prepare sales reports in Looker Studio using the sandbox sales fixture. The gateway console now opens its pipeline workspace for old sales dashboard bookmarks.
+
 ## 0.9.0
 
 - Join a bounded reference collection across authorized databases and continue filtering, grouping and sorting the result. Inspect the base and reference reads in Explain.
