@@ -91,6 +91,34 @@ function gateway_(path, data, key, text = english_, origin = selectedGateway) {
   }, data, text);
 }
 
+function requestText_(request) {
+  const language = request.languageCode || (typeof Session !== 'undefined' && Session.getActiveUserLocale()) || '';
+  return /^es(?:[-_]|$)/i.test(language) ? spanish_ : english_;
+}
+
+function gatewayDiagnostic_(response, status, text) {
+  const validId = id => typeof id === 'string' && id.length === 32 && /^[0-9a-f]{32}$/.test(id);
+  const headers = response.getHeaders ? response.getHeaders() : {};
+  const name = Object.keys(headers).find(k => k.toLowerCase() === 'x-request-id');
+  let error;
+  try {
+    const body = response.getContentText();
+    if (body.length <= 8192) error = JSON.parse(body)?.error;
+  } catch (_) {
+    // Infrastructure responses can be HTML.
+  }
+  const id = validId(headers[name]) ? headers[name] : error?.requestId;
+  let extra = '';
+  if (((status === 400 && error?.code === 'invalid_request') ||
+       (status === 413 && error?.code === 'limit_exceeded')) &&
+      ['invalid_stage', 'stage_depth', 'stage_value', 'reference_limit'].includes(error?.reason) &&
+      Number.isInteger(error.stage) && error.stage >= 1 && error.stage <= 32) {
+    extra += text(' Stage ', ' Etapa ') + error.stage + '.';
+  }
+  if (validId(id)) extra += text(' Request ID ', ' ID de solicitud ') + id + '.';
+  return extra;
+}
+
 function read_(path, data, pipeline, {optionalSourceSchema = false, text = english_} = {}) {
   const key = PropertiesService.getUserProperties().getProperty(usesGatewayURL_() ? originKey_(selectedGateway) : keyProperty);
   if (!key) fail_(text('Authorize this connector with a reporting token.',
@@ -99,23 +127,24 @@ function read_(path, data, pipeline, {optionalSourceSchema = false, text = engli
   if (pipeline !== undefined) data = JSON.stringify(data).slice(0, -1) + ',"pipeline":' + pipeline + '}';
   const response = gateway_(path, data, key, text);
   const status = response.getResponseCode();
-  if (usesGatewayURL_() && (status === 401 || status === 403)) fail_(text('Access denied. Check the reporting token for this gateway.',
+  const reject = message => fail_(message + gatewayDiagnostic_(response, status, text));
+  if (usesGatewayURL_() && (status === 401 || status === 403)) reject(text('Access denied. Check the reporting token for this gateway.',
     'Acceso denegado. Comprueba el token de acceso para esta pasarela.'));
-  if (status === 401 || status === 403) fail_(text('Access denied. Check the reporting token and Cloud Run invoker permissions.',
+  if (status === 401 || status === 403) reject(text('Access denied. Check the reporting token and Cloud Run invoker permissions.',
     'Acceso denegado. Comprueba el token de acceso y los permisos para invocar el servicio de Cloud Run.'));
-  if (status === 404) fail_(text('The selected connection or namespace is unavailable. Reconfigure the data source.',
+  if (status === 404) reject(text('The selected connection or namespace is unavailable. Reconfigure the data source.',
     'El origen seleccionado ya no está disponible. Vuelve a configurar la fuente de datos.'));
   // A narrow custom projection can fit even when the unprojected sample exceeds schema limits.
   if (status === 413 && optionalSourceSchema) return {fields: []};
-  if (pipeline !== undefined && status === 400) fail_(text('The gateway rejected the aggregation pipeline. Check the read-only stages, operators and field names.',
+  if (pipeline !== undefined && status === 400) reject(text('The gateway rejected the aggregation pipeline. Check the read-only stages, operators and field names.',
     'La pasarela rechazó el pipeline de agregación. Revisa las etapas de solo lectura, los operadores y los nombres de los campos.'));
-  if (pipeline !== undefined && status === 413) fail_(text('The aggregation exceeds a gateway limit. Shorten the pipeline or reduce its output.',
+  if (pipeline !== undefined && status === 413) reject(text('The aggregation exceeds a gateway limit. Shorten the pipeline or reduce its output.',
     'La agregación supera un límite de la pasarela. Acorta el pipeline o reduce el resultado.'));
-  if (pipeline !== undefined && status === 502) fail_(text('MongoDB could not run the aggregation. Check the stage arguments and source field types.',
+  if (pipeline !== undefined && status === 502) reject(text('MongoDB could not run the aggregation. Check the stage arguments and source field types.',
     'MongoDB no pudo ejecutar la agregación. Revisa los argumentos de las etapas y los tipos de los campos de origen.'));
-  if (status === 413) fail_(text('This report exceeds a gateway limit. Select fewer fields or a shorter date range.',
+  if (status === 413) reject(text('This report exceeds a gateway limit. Select fewer fields or a shorter date range.',
     'El informe supera un límite de la pasarela. Selecciona menos campos o un intervalo de fechas más corto.'));
-  if (status !== 200) fail_(text('The reporting gateway returned HTTP ', 'La pasarela de informes devolvió HTTP ') + status + '.');
+  if (status !== 200) reject(text('The reporting gateway returned HTTP ', 'La pasarela de informes devolvió HTTP ') + status + '.');
   const result = JSON.parse(response.getContentText());
   if (path === 'schema') {
     const headers = response.getHeaders ? response.getHeaders() : {};
@@ -245,7 +274,7 @@ function sourceDates_(params, optional = false, text = english_) {
 }
 
 function getConfig(request) {
-  const text = /^es(?:[-_]|$)/i.test(request.languageCode || '') ? spanish_ : english_;
+  const text = requestText_(request);
   const params = configValues_(request.configParams, text);
   const published = params.connectionId === '@datasets';
   const config = cc.getConfig();
@@ -370,9 +399,10 @@ function schemaField_(field) {
 }
 
 function getSchema(request) {
-  const params = configValues_(request.configParams);
+  const text = requestText_(request);
+  const params = configValues_(request.configParams, text);
   if (usesGatewayURL_()) selectedGateway = registeredOrigin_(params.gatewayOrigin);
-  const fields = read_('schema', namespace_(params), pipeline_(params)).fields;
+  const fields = read_('schema', namespace_(params), pipeline_(params), {text}).fields;
   return {schema: fields.map(schemaField_)};
 }
 
@@ -414,11 +444,12 @@ function dimensionGroups_(groups, schemaById) {
 }
 
 function getData(request) {
-  const params = configValues_(request.configParams);
+  const text = requestText_(request);
+  const params = configValues_(request.configParams, text);
   if (usesGatewayURL_()) selectedGateway = registeredOrigin_(params.gatewayOrigin);
   const body = namespace_(params);
   const pipeline = pipeline_(params);
-  const sourceSchema = read_('schema', body, pipeline);
+  const sourceSchema = read_('schema', body, pipeline, {text});
   const fields = sourceSchema.fields;
   const schemaById = new Map(fields.map(field => {
     const schema = schemaField_(field);
@@ -442,7 +473,7 @@ function getData(request) {
   if (pipeline !== undefined) {
     if (params.sourceDateField && params.sourceDateField !== noSourceDate) {
       dateField = params.sourceDateField;
-      if (!request.dateRange || !sourceDates_(params).includes(dateField)) {
+      if (!request.dateRange || !sourceDates_(params, false, text).includes(dateField)) {
         fail_('Refresh the data source and select an available source date field and report date range.');
       }
     }
@@ -457,7 +488,7 @@ function getData(request) {
   if (dateField) {
     body.dateRange = {field: dateField, startDate: request.dateRange.startDate, endDate: request.dateRange.endDate};
   }
-  const result = read_('query', body, pipeline);
+  const result = read_('query', body, pipeline, {text});
   const rows = result.rows.map(row => ({values: row.map((value, i) => {
     if (value === null) return null;
     const type = schema[i].dataType;
