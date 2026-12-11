@@ -2,7 +2,8 @@
 
 ## 0.10.0 · Unreleased
 
-- Prepare sales reports in Looker Studio using the sandbox sales fixture. The gateway console now opens its pipeline workspace for old sales dashboard bookmarks.
+- Publish a Looker Studio sales dataset from the sandbox ledger with order counts and euro revenue by day, region and channel. The publisher checks filtered totals and can issue a credential restricted to the six report fields.
+- Remove the synthetic sales dashboard from the gateway console. Existing console bookmarks for that page now open the pipeline workspace.
 
 ## 0.9.0
 
