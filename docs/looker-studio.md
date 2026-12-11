@@ -78,6 +78,10 @@ Looker Studio saves the pipeline with the data source. Edit the connection to ch
 
 Share `https://lookerstudio.google.com/datasources/create?connectorId=DEPLOYMENT_ID` with report authors, using the deployment ID from Apps Script.
 
+## Diagnose a report query
+
+Copy the **Request ID** from the Looker Studio error and give it to the gateway operator. They can search the gateway and console logs by `request_id`. If a validation error identifies **Stage 2**, inspect the second stage of the submitted pipeline. Spanish messages show **ID de solicitud** and **Etapa**. Infrastructure and older gateway responses can omit both details. [Gateway diagnostics](api.md)
+
 ## Troubleshoot authorization
 
 If Looker Studio reports an error processing credentials, open the failed `setCredentials` execution in the Apps Script project's **Executions** view. A `reporting_auth` warning identifies the service and HTTP status. For `iam` with `USER_PROJECT_DENIED`, check the reporting user's `serviceusage.services.use` grant on the project that owns the reporting identity. For `SERVICE_DISABLED`, check the IAM Credentials API there. For `IAM_PERMISSION_DENIED`, check the reporting identity's token-creator binding. For `FETCH_FAILED`, check the generated deployment manifest and OAuth fetch scope. A `gateway` 401 or 403 means the request reached the gateway endpoint. Verify the scoped reporting token and Cloud Run invoker access. [Google quota project setup](https://cloud.google.com/docs/quotas/set-quota-project) · [Apps Script URL allowlists](https://developers.google.com/apps-script/manifest/allowlist-url)
