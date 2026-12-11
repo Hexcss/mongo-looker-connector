@@ -5,6 +5,7 @@ import { chromium, firefox } from 'playwright';
 import { verifyDatasets, verifyWorkbench } from './hosted-datasets.js';
 import { verifyReference } from './hosted-reference.js';
 import { verifyJoin } from './hosted-join.js';
+import { verifyMCP } from './hosted-mcp.js';
 
 // Only the launcher sees the operator credentials. Never log its single-use URL.
 const helper = fileURLToPath(new URL('../../deploy/sandbox/hosted_console.py', import.meta.url));
@@ -70,6 +71,7 @@ try {
     await verifyWorkbench(page, origin);
   }
   if (process.env.MLC_SMOKE_REFERENCE === '1') await verifyReference(page);
+  if (process.env.MLC_SMOKE_MCP === '1') await verifyMCP(page, origin);
   const replay = await browser.newPage();
   try { await replay.goto(entry.href); } catch { throw new Error('Could not verify consumed login ticket'); }
   await replay.getByText(/link expired or has already been used/i).waitFor();

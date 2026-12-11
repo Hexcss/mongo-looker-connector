@@ -21,12 +21,12 @@ import (
 )
 
 func TestBearer(t *testing.T) {
-	a, raw := newBearer()
-	b, other := newBearer()
+	a, raw := newBearer(reportPrefix)
+	b, other := newBearer(reportPrefix)
 	if raw == other || a.ID == b.ID || a.ID == "" || len(raw) < 60 || !strings.HasPrefix(raw, "mlc_") {
 		t.Fatal("bearers should have unique IDs and independent secrets")
 	}
-	if bearerID(raw) != a.ID || !a.matches(raw) || a.matches(other) {
+	if bearerID(reportPrefix, raw) != a.ID || !a.matches(raw) || a.matches(other) {
 		t.Fatal("bearer verification accepted the wrong credential")
 	}
 	a.Revoked = true
@@ -34,7 +34,7 @@ func TestBearer(t *testing.T) {
 		t.Fatal("accepted a revoked credential")
 	}
 	for _, bad := range []string{"", "mlc_", "mlc_/" + raw, raw + " ", raw + ".", strings.ToUpper(raw)} {
-		if bearerID(bad) != "" {
+		if bearerID(reportPrefix, bad) != "" {
 			t.Errorf("parsed a malformed bearer")
 		}
 	}
@@ -191,7 +191,8 @@ func TestStoreEmulator(t *testing.T) {
 	if err != nil || len(auth.Grants) != 1 || !reflect.DeepEqual(auth.Grants[0], grant) {
 		t.Fatalf("authentication: %v", err)
 	}
-	_, other := newBearer()
+	exerciseMCPCatalog(t, ctx, s, raw)
+	_, other := newBearer(reportPrefix)
 	if _, err := s.Authenticate(ctx, strings.Split(raw, ".")[0]+"."+strings.Split(other, ".")[1]); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("wrong secret: %v", err)
 	}

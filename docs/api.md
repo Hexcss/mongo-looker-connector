@@ -104,3 +104,18 @@ The public console origin accepts scoped reporting keys in `X-MLC-Token` on the 
 ### Explain a workspace pipeline
 
 Owners and editors can send the same JSON body as preview to `POST /api/v1/admin/workspace/explain`. Explain executes a bounded aggregation using the source database's `executionStats` verbosity. The response includes `documentsExamined`, `keysExamined`, `indexesUsed`, and `rowLimit`. Missing statistics are represented as `null`. Index details come from the executed plan. The gateway returns a summary and keeps the raw plan private. [Join and Explain example](query.md#join-two-collections-and-inspect-an-execution-plan)
+
+## MCP transport and key management
+
+`POST /mcp` serves Streamable HTTP JSON-RPC using the MCP key as an HTTP bearer credential. Clients negotiate a protocol version with `initialize`, then use `tools/list` and `tools/call`. The hosted console forwards requests to its private gateway. Host the endpoint behind HTTPS for remote clients. [Tool arguments, permissions and examples](mcp.md)
+
+| Owner endpoint | Request or result |
+| --- | --- |
+| `GET /api/v1/admin/mcp` | Returns `enabled` and the configured public `endpoint` when available. |
+| `PUT /api/v1/admin/mcp` | Set `{"enabled":true}` or `false`. |
+| `GET /api/v1/admin/mcp/tokens` | Lists key metadata. |
+| `POST /api/v1/admin/mcp/tokens` | Supply `label`, `grants`, future RFC 3339 `expiresAt`, and optional booleans `allowDrafts` and `allowPublish`. The creation response includes the one-time `secret`. |
+| `PUT /api/v1/admin/mcp/tokens/{id}` | Set a new future `expiresAt` on an active key. |
+| `DELETE /api/v1/admin/mcp/tokens/{id}` | Revoke the key. |
+
+Owners and editors can list the 50 newest drafts with `GET /api/v1/admin/workspace/drafts`, open one with `GET /api/v1/admin/workspace/drafts/{id}`, and discard it with `DELETE` on the same path.
