@@ -10,7 +10,7 @@ Open the hosted console and sign in with your team account. Select a collection,
 
 To join data from another collection, choose **Join collections** and select the two matching fields. **Explain** shows the indexes the database used and how many documents it examined. The sandbox includes an orders-to-shipping-regions example. [Try the join](docs/query.md#join-two-collections-and-inspect-an-execution-plan)
 
-The **Sales dashboard** explores 10,000 synthetic orders, 20,000 line items, 500 customers and 64 products. Filter by period, channel or region to see the sales trend, category totals and the latest line items. The workspace also supports live joins to small reference collections in another authorized database. Choose English or Spanish in the header. [Sales benchmark](docs/sales-benchmark.md) · [Cross-database example](docs/query.md#join-a-reference-database) · [Debug a request](docs/diagnostics.md)
+The sandbox includes 10,000 synthetic orders, 20,000 line items, 500 customers and 64 products for testing reports and joins. The workspace also supports live joins to small reference collections in another authorized database. Choose English or Spanish in the header. [Sales benchmark](docs/sales-benchmark.md) · [Cross-database example](docs/query.md#join-a-reference-database) · [Debug a request](docs/diagnostics.md)
 
 ### Start a new workspace
 
