@@ -35,6 +35,8 @@ For Claude Code, add the following to the project's `.mcp.json`, start Claude Co
 }
 ```
 
+For a self-hosted installation behind HTTPS, configure `MLC_LOOKER_GATEWAY_ORIGIN` with the public console origin to return absolute draft review links. Without that setting, resolve the returned `reviewUrl` against your MCP endpoint.
+
 ## Test a query and publish it
 
 For a sandbox key granted `demo / mlc-sandbox / orders`, try asking the agent:

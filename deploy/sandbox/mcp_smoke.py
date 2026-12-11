@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise remote MCP on the sandbox with disposable credentials and one temporary dataset."""
+import argparse
 import os
 import secrets
 import time
@@ -59,6 +60,9 @@ class Client:
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--clients", action="store_true", help="also connect installed Claude Code and Codex CLIs")
+    args = parser.parse_args()
     require(os.environ["PROJECT_ID"] == "mongo-looker-connector", "This smoke uses the sandbox order fixture")
     host, _, admin = sandbox_clients()
 
@@ -74,6 +78,9 @@ def main():
     query = {**source, "pipeline": pipeline}
     with ExitStack() as cleanup:
         if not settings["enabled"]:
+            paused = any(not row["revoked"] and datetime.fromisoformat(row["expiresAt"]) > datetime.now(timezone.utc)
+                         for row in manage("GET", KEYS)["tokens"])
+            require(not paused, "Enabling this sandbox would resume paused users' keys")
             manage("PUT", SETTINGS, {"enabled": True})
             cleanup.callback(manage, "PUT", SETTINGS, {"enabled": False})
 
@@ -115,6 +122,9 @@ def main():
         agent.call("publish_dataset", {**publish, "fields": ["_id"]}, denied=True)
         reader, reader_path = issue([{"datasetId": label, "fields": ["amount"]}])
         reader.initialize()
+        if args.clients:
+            from mcp_clients import check
+            check(settings["endpoint"], reader.headers["Authorization"].removeprefix("Bearer "))
         require(not reader.tools().intersection({"save_query_draft", "publish_dataset"}), "Unexpected authoring capability")
         reader.call("publish_dataset", publish, denied=True)
         virtual = {"connectionId": "@datasets", "database": "published", "collection": label}

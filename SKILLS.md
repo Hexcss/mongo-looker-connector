@@ -15,4 +15,4 @@
 
 ## MCP and agent credentials
 
-Run the gateway, control-store and hosted proxy tests after changing MCP. Run the frontend browser tests for key management and draft review. On the sandbox candidate, use `python3 deploy/sandbox/mcp_smoke.py` with the signed-in operator to check a remote client, scope enforcement, publication, expiry and revocation. The smoke restores the initial MCP setting and cleans up its temporary datasets, drafts and credentials. [Client setup](docs/mcp.md)
+Run the gateway, control-store and hosted proxy tests after changing MCP. Run the frontend browser tests for key management and draft review. On the sandbox candidate, use `python3 deploy/sandbox/mcp_smoke.py` with the signed-in operator to check a remote client, scope enforcement, publication, expiry and revocation. Pass `--clients` to check tool discovery with installed Codex and Claude Code clients using temporary configuration. The smoke restores the initial MCP setting and cleans up its temporary datasets, drafts and credentials. [Client setup](docs/mcp.md)

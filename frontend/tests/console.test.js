@@ -642,3 +642,20 @@ test('an editor reviews, previews and discards a saved agent pipeline', async t 
   await page.getByText('Recent agent drafts', { exact: true }).click();
   await page.getByText('No agent drafts to review.').waitFor();
 });
+
+test('named sign-in returns the reviewer to the exact draft', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const draftHash = '#workspace?draft=' + 'a'.repeat(64);
+  let signed = false;
+  await page.route('**/admin/', route => signed ? route.continue() : route.fulfill({ status: 303, headers: { Location: '/' } }));
+  await page.route('**/session/login', route => {
+    signed = true;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(origin + '/admin/' + draftHash);
+  await page.getByLabel('Email address').fill('editor@example.invalid');
+  await page.getByLabel('Password').fill('fixture-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL(origin + '/admin/' + draftHash);
+});

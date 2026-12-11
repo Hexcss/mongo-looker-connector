@@ -17,7 +17,10 @@ export async function api(path: string, method = 'GET', body?: string, signal?: 
     headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-MLC-Request': 'console' }
   });
   if (!response.ok) {
-    if (response.status === 401 && location.protocol === 'https:') location.replace('/');
+    if (response.status === 401 && location.protocol === 'https:') {
+      const hash = /^#(?:workspace\?draft=[a-f0-9]{64}|mcp)$/.test(location.hash) ? location.hash : '';
+      location.replace('/' + hash);
+    }
     const failure = await response.json().catch(() => null);
     const error = failure?.error;
     const id = response.headers.get('X-Request-ID') || error?.requestId;
