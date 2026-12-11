@@ -147,14 +147,18 @@ func datasetSelection(schema []Field, fields []string, dates *DateRange, filters
 	return types, stages, nil
 }
 
-func ValidateDatasetQuery(schema []Field, fields []string, dates *DateRange, filters map[string]json.RawMessage) error {
-	_, _, err := datasetSelection(schema, fields, dates, filters)
+func ValidateDatasetQuery(schema []Field, fields []string, dates *DateRange, filters map[string]json.RawMessage, dimensions ...[]DimensionFilter) error {
+	types, _, err := datasetSelection(schema, fields, dates, filters)
+	if err != nil {
+		return err
+	}
+	_, err = planDimensions(dimensions, fields, types)
 	return err
 }
 
 // DatasetQuery accepts the caller-visible schema. Its output projection uses generated
 // keys to preserve dotted paths, distinguish missing values, and exclude all other data.
-func DatasetQuery(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, schema []Field, fields []string, dates *DateRange, filters map[string]json.RawMessage, sortByID, preview bool) (Result, error) {
+func DatasetQuery(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, schema []Field, fields []string, dates *DateRange, filters map[string]json.RawMessage, sortByID, preview bool, dimensions ...[]DimensionFilter) (Result, error) {
 	types, selection, err := datasetSelection(schema, fields, dates, filters)
 	if err != nil {
 		return Result{}, err
@@ -163,7 +167,14 @@ func DatasetQuery(ctx context.Context, coll *mongo.Collection, pipeline json.Raw
 	if err != nil {
 		return Result{}, err
 	}
+	plan, err := planDimensions(dimensions, fields, types)
+	if err != nil {
+		return Result{}, err
+	}
 	stages = append(stages, selection...)
+	if len(plan.match) > 0 {
+		stages = append(stages, plan.match)
+	}
 	if sortByID {
 		stages = append(stages, bson.D{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}})
 	}
@@ -172,18 +183,26 @@ func DatasetQuery(ctx context.Context, coll *mongo.Collection, pipeline json.Raw
 		limit = 50
 	}
 	project := bson.D{{Key: "_id", Value: 0}}
-	for i, name := range fields {
+	for i, name := range plan.fields {
 		project = append(project, bson.E{Key: "c" + strconv.Itoa(i), Value: "$" + name})
 	}
 	stages = append(stages, bson.D{{Key: "$limit", Value: limit}}, bson.D{{Key: "$project", Value: project}})
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
+	stages, err = expandReferences(ctx, coll, stages)
+	if err != nil {
+		return Result{}, err
+	}
 	c, err := coll.Aggregate(ctx, stages, options.Aggregate().SetAllowDiskUse(false).SetBatchSize(32))
 	if err != nil {
 		return Result{}, err
 	}
 	defer c.Close(ctx)
-	return readDataset(ctx, c, fields, types)
+	result, err := readDataset(ctx, c, plan.fields, types)
+	if err != nil {
+		return Result{}, err
+	}
+	return plan.result(result, fields), nil
 }
 
 func readDataset(ctx context.Context, c *mongo.Cursor, fields []string, types map[string]string) (Result, error) {

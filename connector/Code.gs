@@ -116,7 +116,13 @@ function read_(path, data, pipeline, {optionalSourceSchema = false, text = engli
   if (status === 413) fail_(text('This report exceeds a gateway limit. Select fewer fields or a shorter date range.',
     'El informe supera un límite de la pasarela. Selecciona menos campos o un intervalo de fechas más corto.'));
   if (status !== 200) fail_(text('The reporting gateway returned HTTP ', 'La pasarela de informes devolvió HTTP ') + status + '.');
-  return JSON.parse(response.getContentText());
+  const result = JSON.parse(response.getContentText());
+  if (path === 'schema') {
+    const headers = response.getHeaders ? response.getHeaders() : {};
+    result.dimensionFiltersSupported = Object.keys(headers).some(name =>
+      name.toLowerCase() === 'x-mlc-dimension-filters' && String(headers[name]) === '1');
+  }
+  return result;
 }
 
 function getAuthType() {
@@ -370,17 +376,60 @@ function getSchema(request) {
   return {schema: fields.map(schemaField_)};
 }
 
+// Google permits pushdown only when every filter in every group is applied.
+function dimensionGroups_(groups, schemaById) {
+  if (!Array.isArray(groups) || !groups.length || groups.length > 32) return null;
+  let count = 0;
+  const output = [];
+  for (const group of groups) {
+    if (!Array.isArray(group) || !group.length) return null;
+    const terms = [];
+    for (const filter of group) {
+      if (!filter || filter.type !== 'INCLUDE' || !['EQUALS', 'IN_LIST'].includes(filter.operator) ||
+          !Array.isArray(filter.values) || !filter.values.length ||
+          (filter.operator === 'EQUALS' && filter.values.length !== 1)) return null;
+      const field = schemaById.get(filter.fieldName);
+      if (!field || field.label.includes('\\') || field.label.split('.').some(p => !p || p.trim() !== p || p.startsWith('$'))) return null;
+      const type = field.semantics.semanticType;
+      if (!['TEXT', 'NUMBER', 'BOOLEAN'].includes(type)) return null;
+      const values = [];
+      for (const raw of filter.values) {
+        if (typeof raw !== 'string' || ++count > 128) return null;
+        if (type === 'TEXT') values.push(raw);
+        if (type === 'NUMBER') {
+          const value = Number(raw);
+          if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER || String(value) !== raw) return null;
+          values.push(value);
+        }
+        if (type === 'BOOLEAN') {
+          if (raw !== 'true' && raw !== 'false') return null;
+          values.push(raw === 'true');
+        }
+      }
+      terms.push({field: field.label, type, values});
+    }
+    output.push(terms);
+  }
+  return output;
+}
+
 function getData(request) {
   const params = configValues_(request.configParams);
   if (usesGatewayURL_()) selectedGateway = registeredOrigin_(params.gatewayOrigin);
   const body = namespace_(params);
   const pipeline = pipeline_(params);
-  const fields = read_('schema', body, pipeline).fields;
+  const sourceSchema = read_('schema', body, pipeline);
+  const fields = sourceSchema.fields;
   const schemaById = new Map(fields.map(field => {
     const schema = schemaField_(field);
     return [schema.name, schema];
   }));
-  const schema = request.fields.map(selected => {
+  const groups = sourceSchema.dimensionFiltersSupported && dimensionGroups_(request.dimensionsFilters, schemaById);
+  const outputFields = request.fields.filter(f => !f.forFilterOnly);
+  const applyFilters = !!groups && outputFields.length > 0;
+  const selectedFields = applyFilters ? outputFields : request.fields;
+  if (applyFilters) body.dimensionFilters = groups;
+  const schema = selectedFields.map(selected => {
     const field = schemaById.get(selected.name);
     if (!field) fail_('A requested field is unavailable. Refresh the data source schema.');
     return field;
@@ -416,5 +465,5 @@ function getData(request) {
     if (typeof value !== type.toLowerCase()) fail_('A field changed type. Refresh the data source schema.');
     return value;
   })}));
-  return {schema, rows, filtersApplied: false};
+  return {schema, rows, filtersApplied: applyFilters};
 }

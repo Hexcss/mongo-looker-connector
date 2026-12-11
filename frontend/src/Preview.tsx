@@ -1,3 +1,4 @@
+import { t } from './locale';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, lines, message } from './api';
@@ -30,7 +31,7 @@ export function Preview({ items, initialID }: { items: Connection[]; initialID: 
     setError(''); setResult(null);
     try {
       if (!Array.isArray(JSON.parse(pipeline))) throw new Error();
-    } catch { setError('Enter the aggregation pipeline as a valid JSON array. Use [] to read documents directly.'); return; }
+    } catch { setError(t('Enter the aggregation pipeline as a valid JSON array. Use [] to read documents directly.')); return; }
     const requested = lines(fields);
     const params = { connectionId: source.id, database, collection, ...(requested.length && { fields: requested }) };
     // Forward the original JSON so JavaScript cannot round int64 literals or discard duplicate keys.
@@ -44,25 +45,25 @@ export function Preview({ items, initialID }: { items: Connection[]; initialID: 
     finally { if (!controller.signal.aborted) setBusy(false); }
   }
   return <>
-    <PageHeading title="Query preview" description="Run a read-only aggregation and inspect up to 50 rows." />
+    <PageHeading title={t("Query preview")} description={t("Run a read-only aggregation and inspect up to 50 rows.")} />
     {source ? <><form className="panel query-form" onSubmit={run} onKeyDown={event => {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); event.currentTarget.requestSubmit(); }
     }}>
-      <div className="panel-header"><h2>Query editor</h2><span className="mode"><Icon name="lock" />Read only</span></div>
+      <div className="panel-header"><h2>{t("Query editor")}</h2><span className="mode"><Icon name="lock" />{t("Read only")}</span></div>
       <div className="editor-fields">
-        <div className="selectors"><label>Connection<select value={source.id} onChange={event => { setID(event.target.value); setDB(''); setColl(''); }}>{items.map(item => <option key={item.id}>{item.id}</option>)}</select></label>
-          <label>Database<select value={database} onChange={event => { setDB(event.target.value); setColl(''); }}>{databases.map(name => <option key={name}>{name}</option>)}</select></label>
-          <label>Collection<select value={collection} onChange={event => setColl(event.target.value)}>{collections.map(name => <option key={name}>{name}</option>)}</select></label></div>
-        <label>Aggregation pipeline<textarea className="code-editor" value={pipeline} rows={5} spellCheck={false} onChange={event => setPipeline(event.target.value)} /></label>
-        <label>Output fields<textarea rows={2} value={fields} placeholder="One field per line, in display order" spellCheck={false} onChange={event => setFields(event.target.value)} /></label>
-        <p className="field-note">Leave blank to infer fields from the results.</p>
+        <div className="selectors"><label>{t("Connection")}<select value={source.id} onChange={event => { setID(event.target.value); setDB(''); setColl(''); }}>{items.map(item => <option key={item.id}>{item.id}</option>)}</select></label>
+          <label>{t("Database")}<select value={database} onChange={event => { setDB(event.target.value); setColl(''); }}>{databases.map(name => <option key={name}>{name}</option>)}</select></label>
+          <label>{t("Collection")}<select value={collection} onChange={event => setColl(event.target.value)}>{collections.map(name => <option key={name}>{name}</option>)}</select></label></div>
+        <label>{t("Aggregation pipeline")}<textarea className="code-editor" value={pipeline} rows={5} spellCheck={false} onChange={event => setPipeline(event.target.value)} /></label>
+        <label>{t("Output fields")}<textarea rows={2} value={fields} placeholder={t("One field per line, in display order")} spellCheck={false} onChange={event => setFields(event.target.value)} /></label>
+        <p className="field-note">{t("Leave blank to infer fields from the results.")}</p>
         {error && <Alert>{error}</Alert>}
       </div>
-      <footer className="editor-actions"><button disabled={busy || !collection} className="primary"><Icon name="play" />{busy ? 'Running…' : 'Run preview'}</button><small>Ctrl / ⌘ + Enter</small></footer>
+      <footer className="editor-actions"><button disabled={busy || !collection} className="primary"><Icon name="play" />{busy ? t('Running…') : t('Run preview')}</button><small>Ctrl / ⌘ + Enter</small></footer>
     </form>
-    <section className="panel results" aria-busy={busy}><div className="panel-header"><h2>Results</h2>{result && <span className="mode" role="status">{result.rows.length} {result.rows.length === 1 ? 'row' : 'rows'} · {result.fields.length} {result.fields.length === 1 ? 'column' : 'columns'}</span>}</div>
-      {result?.rows.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Preview results"><table><thead><tr>{result.fields.map(field => <th key={field} scope="col">{field}</th>)}</tr></thead><tbody>{result.rows.map((row, i) => <tr key={i}>{row.map((value, j) => <td key={j}>{value === null ? <em>null</em> : String(value)}</td>)}</tr>)}</tbody></table></div> :
-        <Empty icon="grid" title={busy ? 'Running preview…' : result ? 'No rows returned' : 'No preview yet'}>{result ? 'Adjust the pipeline or choose another collection.' : 'Rows from the selected collection will appear here.'}</Empty>}
-    </section></> : <section className="panel"><Empty icon="database" title="Add a connection first"><a href="#connections">Open Connections</a> to configure the first collection.</Empty></section>}
+    <section className="panel results" aria-busy={busy}><div className="panel-header"><h2>{t("Results")}</h2>{result && <span className="mode" role="status">{result.rows.length} {result.rows.length === 1 ? 'row' : 'rows'} · {result.fields.length} {result.fields.length === 1 ? 'column' : 'columns'}</span>}</div>
+      {result?.rows.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label={t("Preview results")}><table><thead><tr>{result.fields.map(field => <th key={field} scope="col">{field}</th>)}</tr></thead><tbody>{result.rows.map((row, i) => <tr key={i}>{row.map((value, j) => <td key={j}>{value === null ? <em>null</em> : String(value)}</td>)}</tr>)}</tbody></table></div> :
+        <Empty icon="grid" title={busy ? t('Running preview…') : result ? t('No rows returned') : t('No preview yet')}>{result ? t('Adjust the pipeline or choose another collection.') : t('Rows from the selected collection will appear here.')}</Empty>}
+    </section></> : <section className="panel"><Empty icon="database" title={t("Add a connection first")}><a href="#connections">{t("Open Connections")}</a>{t(" to configure the first collection.")}</Empty></section>}
   </>;
 }

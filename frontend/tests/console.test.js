@@ -7,10 +7,12 @@ import { chromium } from 'playwright';
 let server, browser, origin;
 before(async () => {
   server = createServer(async (request, response) => {
+    const loginAsset = { '/': 'login.html', '/login.js': 'login.js', '/login.css': 'login.css' }[request.url];
     const name = { '/admin/': 'index.html', '/admin/console.js': 'console.js',
-      '/admin/console.css': 'console.css', '/admin/icons.svg': 'icons.svg' }[request.url];
+      '/admin/console.css': 'console.css', '/admin/icons.svg': 'icons.svg' }[request.url] || loginAsset;
     try {
-      const asset = await readFile(new URL('../../internal/console/static/' + name, import.meta.url));
+      const directory = loginAsset ? '../../internal/hosted/' : '../../internal/console/static/';
+      const asset = await readFile(new URL(directory + name, import.meta.url));
       const type = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' }[name.split('.').pop()];
       response.writeHead(200, { 'Content-Type': type, 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'" }).end(asset);
     } catch { response.writeHead(404).end(); }
@@ -446,4 +448,65 @@ test('build an authorized join, inspect measured execution stats and discard a s
   await page.getByRole('alert').getByText('Explain is unavailable for this source.').waitFor();
   await plan.waitFor({ state: 'hidden' });
   assert.ok(!requests.some(request => request.resource === 'datasets'));
+});
+
+test('hosted sign-in preserves credentials and localizes validation, failed login and request reference', async t => {
+  const page = await browser.newPage({ locale: 'es-ES' });
+  t.after(() => page.close());
+  const id = 'c0ffee0011223344556677889900abcd';
+  await page.route('**/session/login', route => route.fulfill({ status: 401, headers: { 'X-Request-ID': id } }));
+  await page.goto(origin + '/');
+  await page.getByRole('heading', { name: 'Inicia sesión en tu espacio de trabajo' }).waitFor();
+  await page.getByRole('button', {name:'Iniciar sesión'}).click();
+  assert.equal(await page.getByLabel('Correo electrónico').evaluate(el => el.validationMessage), 'Introduce tu correo electrónico.');
+  await page.getByLabel('Correo electrónico').fill('reader@example.invalid');
+  await page.getByLabel('Contraseña').fill('sample-password');
+  await page.getByRole('button', {name:'Iniciar sesión'}).click();
+  await page.getByText('El correo electrónico o la contraseña son incorrectos. (ID de solicitud ' + id + ')').waitFor();
+  await page.getByLabel('Idioma').selectOption('en');
+  await page.getByText('The email or password is incorrect. (Request ID ' + id + ')').waitFor();
+  assert.equal(await page.getByLabel('Email address').inputValue(), 'reader@example.invalid');
+  assert.equal(await page.getByLabel('Password').inputValue(), 'sample-password');
+  await page.reload();
+  await page.getByRole('heading', { name: 'Sign in to your workspace' }).waitFor();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+});
+
+test('workspace displays the failing stage and gateway request ID', async t => {
+  const { page } = await fixture(t, undefined, { start:'workspace' });
+  await page.getByRole('region', { name:'Preview results' }).waitFor();
+  const id = '0123456789abcdef0123456789abcdef';
+  await page.route('**/workspace/preview', route => route.fulfill({
+    status:400, headers:{'X-Request-ID': id},
+    json:{error:{code:'invalid_request', reason:'invalid_stage', stage:2, message:'Stage 2. Use one supported read-only stage and check its arguments.', requestId:id}}
+  }));
+  await page.getByLabel('Aggregation pipeline').fill('[{"$limit":1},{"$sort":{"amount":0}}]');
+  await page.getByRole('button', {name:'Run preview'}).click();
+  await page.getByRole('alert').getByText('Stage 2. Use one supported read-only stage and check its arguments. (Request ID ' + id + ')').waitFor();
+});
+
+test('Spanish workspace preserves edited MongoDB syntax and remembers the selection', async t => {
+  const { page } = await fixture(t, { width: 1280, height: 900 }, { start: 'workspace' });
+  const pipeline = '[{"$match":{"region":"North"}}]';
+  await page.getByLabel('Aggregation pipeline', { exact: true }).fill(pipeline);
+  await page.getByLabel('Language', { exact: true }).selectOption('es');
+  await page.getByRole('heading', { name: 'Editor de pipelines' }).waitFor();
+  assert.equal(await page.getByLabel('Pipeline de agregación', { exact: true }).inputValue(), pipeline);
+  await page.getByRole('combobox', { name: 'Operación', exact: true }).selectOption('$lookup');
+  assert.ok(await page.getByRole('combobox', { name: 'Base de datos de destino', exact: true }).isVisible());
+  await page.reload();
+  await page.getByRole('heading', { name: 'Editor de pipelines' }).waitFor();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'es');
+});
+
+test('stage builder stores a typed MongoDB range predicate', async t => {
+  const { page } = await fixture(t, { width: 1280, height: 900 }, { start: 'workspace' });
+  await page.getByLabel('Operation').selectOption('$match');
+  await page.getByPlaceholder('Field name', {exact:true}).fill('amount');
+  await page.getByLabel('Comparison').selectOption('$gte');
+  await page.getByRole('textbox', { name: 'Value', exact:true }).fill('125.5');
+  await page.getByRole('button', { name:'Add stage' }).click();
+  assert.deepEqual(JSON.parse(await page.getByLabel('Aggregation pipeline', {exact:true}).inputValue()), [
+    {$match:{amount:{$gte:125.5}}}
+  ]);
 });

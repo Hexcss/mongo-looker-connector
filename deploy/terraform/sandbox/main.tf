@@ -82,6 +82,22 @@ resource "google_firestore_index" "orders_amount" {
   }
 }
 
+# Foreign keys used by the dashboard's bounded customer, order and product joins.
+resource "google_firestore_index" "benchmark_id" {
+  for_each    = toset(["bench_customers", "bench_orders", "bench_products"])
+  project     = var.project_id
+  database    = google_firestore_database.fixture.name
+  collection  = each.value
+  query_scope = "COLLECTION_GROUP"
+  api_scope   = "MONGODB_COMPATIBLE_API"
+  density     = "DENSE"
+
+  fields {
+    field_path = "_id"
+    order      = "ASCENDING"
+  }
+}
+
 resource "google_project_iam_member" "fixture_reader" {
   project = var.project_id
   role    = "roles/datastore.viewer"

@@ -30,6 +30,33 @@ func Explain(ctx context.Context, coll *mongo.Collection, raw json.RawMessage, p
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
+	refs, err := prepareReferences(ctx, coll, pipeline)
+	if err != nil {
+		return ExplainStats{}, err
+	}
+	stats, err := explainPlan(ctx, coll, pipeline, pref)
+	if err != nil {
+		return ExplainStats{}, err
+	}
+	for _, ref := range refs {
+		referencePref := ref.preference
+		if referencePref == nil && ref.collection.Database().Client() == coll.Database().Client() {
+			referencePref = pref
+		}
+		part, err := explainPlan(ctx, ref.collection, ref.pipeline, referencePref)
+		if err != nil {
+			return ExplainStats{}, err
+		}
+		stats.add(part)
+	}
+	if len(refs) > 0 {
+		slices.Sort(stats.IndexesUsed)
+		stats.IndexesUsed = slices.Compact(stats.IndexesUsed)
+	}
+	return stats, nil
+}
+
+func explainPlan(ctx context.Context, coll *mongo.Collection, pipeline mongo.Pipeline, pref *readpref.ReadPref) (ExplainStats, error) {
 	command := bson.D{
 		{Key: "explain", Value: bson.D{
 			{Key: "aggregate", Value: coll.Name()}, {Key: "pipeline", Value: pipeline},

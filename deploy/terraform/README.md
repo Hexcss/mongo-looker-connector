@@ -1,6 +1,6 @@
 # Google Cloud sandbox
 
-The sandbox runs the gateway as an IAM-authenticated Cloud Run service in `europe-west1`. Its service account can read one named Firestore Enterprise database through the MongoDB-compatible endpoint. The `demo` connection exposes the synthetic `orders` and `shipping_zones` collections. The sandbox makes no changes to the default Firestore database.
+The sandbox runs the gateway as an IAM-authenticated Cloud Run service in `europe-west1`. Its service account reads two dedicated Firestore Enterprise databases through their MongoDB-compatible endpoints. The `demo` connection exposes orders, shipping zones and benchmark collections in `mlc-sandbox`. The `sales-lab` connection joins sales records to `mlc-reference.regions`.
 
 Run the following commands from the repository root with Bash, gcloud, Terraform 1.6 or later, Docker, and Python 3. The seed script uses PyMongo 4 (`python3 -m pip install 'pymongo>=4.7,<5'` in a virtual environment). Use a billing-enabled project with the Service Usage and Cloud Storage APIs available. The operator needs permission to manage the listed resources, enable services, update project IAM, use the gateway service account, and publish to the sandbox registry.
 
@@ -42,7 +42,7 @@ The versioned state bucket enforces public access prevention and uniform bucket-
 
 ## Sandbox foundation and synthetic data
 
-Applying the `sandbox` stack opts into the dedicated `mlc-sandbox` database, Docker registry, runtime identity, and project API enablement. The reader binding uses a resource-name condition on the database. The gateway authenticates through Cloud Run's attached service account with MONGODB-OIDC. The generated URI contains the endpoint and authentication settings. [Firestore authentication](https://docs.cloud.google.com/firestore/mongodb-compatibility/docs/connect)
+Applying the `sandbox` stack creates the dedicated `mlc-sandbox` and `mlc-reference` databases, fixture indexes, Docker registry, runtime identity, and project API enablement. Each database has its own resource-conditioned reader binding. The gateway authenticates through Cloud Run's attached service account with MONGODB-OIDC. The `mongodb_uri` and `reference_mongodb_uri` outputs identify the two endpoints. [Firestore authentication](https://docs.cloud.google.com/firestore/mongodb-compatibility/docs/connect)
 
 ```bash
 "$tf" -chdir="$stacks/sandbox" init -lockfile=readonly -backend-config="bucket=$bucket"
@@ -50,9 +50,11 @@ Applying the `sandbox` stack opts into the dedicated `mlc-sandbox` database, Doc
 "$tf" -chdir="$stacks/sandbox" apply foundation.tfplan
 registry=$("$tf" -chdir="$stacks/sandbox" output -raw registry)
 python3 deploy/sandbox/seed.py
+python3 deploy/sandbox/benchmark_seed.py --sandbox
+python3 deploy/sandbox/reference_seed.py
 ```
 
-The seed script uses the operator's short-lived access token to initialize and read back two synthetic orders and matching shipping regions. The operator needs write access to the fixture database. The runtime account receives only `roles/datastore.viewer` on that database. The expected documents are `{"_id":"order-001","amount":42}` and `{"_id":"order-002","amount":17}`.
+The seed commands use the operator's short-lived credentials for fixture writes and readback. The first loads two synthetic orders and their shipping zones, the second loads the sales dashboard workload, and the third verifies four reference regions against their expected documents. Each fixture database grants the runtime account `roles/datastore.viewer`.
 
 ## Release the gateway
 
@@ -186,3 +188,5 @@ looker_handoff = {
 The public console proxies reporting requests to the private gateway with its service identity. Report authors need a scoped reporting key and a registered gateway URL. Owners initialize their first named account with the [administration guide](../../docs/administration.md). [Generic connector packaging](../../docs/looker-studio.md#use-a-gateway-url-and-reporting-key)
 
 The foundation stack creates an ascending MongoDB-compatible index on `orders.amount` for the [Explain example](../../docs/query.md#join-two-collections-and-inspect-an-execution-plan).
+
+For MongoDB deployments that share a cluster, list both databases on the same connection. For providers that assign a separate hostname per database, a deployment-managed connection in `GATEWAY_CONNECTIONS` can set `databaseURIEnvs` to a map from authorized database names to URI environment variable names. Unmapped databases use the connection’s original `uriEnv`. URI values come from the deployment configuration. Rotating a bound endpoint invalidates that connection’s existing grants. The two endpoints must be in the same data trust boundary because bounded reference documents flow into the base aggregation. The sandbox `sales-lab` connection demonstrates this setup.

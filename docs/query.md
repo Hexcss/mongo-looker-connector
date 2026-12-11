@@ -38,7 +38,7 @@ Use a JSON array, with one stage per object. The gateway preserves field order w
 | `$unwind` | A single field path such as `"$items"` |
 | `$unset` | One field name or a nonempty array of field names |
 | `$count` | An output field name |
-| `$lookup` | An equality join using four literal strings, `from`, `localField`, `foreignField`, and `as`. The foreign collection must be authorized in the same connection and database. |
+| `$lookup` | An equality join with a literal source, local field, foreign field and output alias. Use a collection name in the current database or a `{"db":"…","coll":"…"}` reference on the same connection. Both sources require authorization. |
 
 All embedded objects and arrays are inspected. The following dollar-prefixed names are accepted in expressions or predicates where the database supports them.
 
@@ -69,6 +69,27 @@ To try the indexed fixture, paste this complete pipeline or build it stage by st
 
 Raw reporting tokens need collection grants for the base and every lookup target. A dataset-scoped token can read only its declared fields; the saved pipeline and its currently authorized sources determine the rest. If an owner removes a join target from the connection, the gateway rechecks that dependency even for cached results.
 
+## Join a reference database
+
+In the sandbox choose **sales-lab → mlc-sandbox → bench_orders**. This query filters web orders in MongoDB, aggregates their value by shipping region, and joins the four totals to a live reference collection in a second database. In the stage builder use **Join database** and **Join collection** to construct the same lookup.
+
+```json
+[
+  { "$match": { "fixtureVersion": "sales-v1", "channel": "web" } },
+  { "$group": { "_id": "$region", "salesCents": { "$sum": "$amountCents" } } },
+  { "$lookup": { "from": { "db": "mlc-reference", "coll": "regions" }, "localField": "_id", "foreignField": "_id", "as": "region" } },
+  { "$unwind": "$region" },
+  { "$project": { "_id": 0, "territory": "$region.territory", "salesCents": 1 } },
+  { "$sort": { "salesCents": -1 } }
+]
+```
+
+Cross-database lookups match scalar strings, numbers, dates, booleans and ObjectIds. Missing, null, object and array keys produce no matches. Each input row gets an array of matching documents. Use `$unwind` for one row per match. A collection name in the source database continues to use MongoDB’s native equality lookup semantics.
+
+Across database boundaries the gateway reads the authorized reference data and supplies it to the base database as BSON literals for the rest of the aggregation. All foreign reference reads together must fit within 512 documents and 1 MiB per execution. Exceeding either limit fails the query. A filter or group before the join reduces work in the base database. Changes between the separate reads can appear on the next query; this operation does not provide a cross-database snapshot. Published datasets retain their documented 60-second cache and live permission checks.
+
+**Explain** includes the bounded reads of the reference collections and the base aggregation. A missing provider counter appears as unavailable. Both databases must be in the same operator-defined connection and trust boundary. For a provider with separate database hostnames, configure an explicit endpoint per database. [Deployment configuration](../deploy/terraform/README.md)
+
 ## Field names and values
 
 Nested documents flatten to dotted names, such as `customer.address.city`. A literal dot in a key is escaped as `\.`, a backslash as `\\`, and an empty key as `\0`. Thus a top-level key named `customer.city` appears as `customer\.city`, distinct from the nested field `customer.city`. Use the exact field names returned by the schema endpoint.
@@ -84,7 +105,7 @@ Nested documents flatten to dotted names, such as `customer.address.city`. A lit
 | String, ObjectId | `TEXT` and the original string or 24-character lowercase hexadecimal ID |
 | Array, empty document, out-of-range date or other BSON type | `TEXT` containing the driver's Extended JSON representation. Arrays stay in a single cell unless the pipeline unwinds them. |
 
-Mixed non-null types in the first 100 results resolve to `TEXT`. Query stringifies every non-null value for that column. If a column inferred as numeric, boolean or datetime changes type after the sample, query returns an error. A pipeline projection can normalize heterogeneous values before sampling.
+Mixed non-null types in the first 100 results resolve to `TEXT`. Query stringifies every non-null value for that column. Mixed numeric values use the same decimal formatting as Looker Studio for chart filters (for example, `1000000`). If a column inferred as numeric, boolean or datetime changes type after the sample, query returns an error. A pipeline projection can normalize heterogeneous values before sampling.
 
 ## Limits
 
