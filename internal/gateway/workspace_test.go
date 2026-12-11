@@ -90,3 +90,42 @@ func TestPublishWorkspaceSelection(t *testing.T) {
 	call("POST", "open", strings.Replace(body, `"$limit":1`, `"$limit":2`, 1), 409)
 	call("POST", "preview", strings.Replace("{"+data+"}", "orders", "private", 1), 404)
 }
+
+func TestMCPPublishChecksSourceAndOutput(t *testing.T) {
+	batch := func(doc bson.M) bson.D {
+		return bson.D{{Key: "ok", Value: 1}, {Key: "cursor", Value: bson.M{"id": int64(0), "ns": "sales.orders", "firstBatch": bson.A{doc}}}}
+	}
+	raw, projected := batch(bson.M{"amount": 42, "other": "hidden from published schema"}), batch(bson.M{"c0": 42})
+	opts := options.Client()
+	opts.Deployment = drivertest.NewMockDeployment(raw, raw, projected, raw, projected)
+	client, err := mongo.Connect(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Disconnect(context.Background())
+	s := Server{mux: http.NewServeMux(), connections: map[string]connection{"demo": {generation: "source", client: client, databases: map[string][]string{"sales": {"orders", "customers"}}}}}
+	c := new(workspaceCatalog)
+	s.EnableAdmin(c, nil, http.NotFoundHandler())
+	token := control.Token{MCP: true, AllowPublish: true, Grants: []control.Grant{{ConnectionID: "demo", Database: "sales", Collection: "orders", Generation: "source"}}}
+	call := func(tok control.Token, fields, pipeline string, status int) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"id":"sales-mcp","connectionId":"demo","database":"sales","collection":"orders","pipeline":`+pipeline+`,"fields":`+fields+"}"))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.publishMCPDataset(w, r.WithContext(context.WithValue(r.Context(), tokenContextKey{}, &tok)))
+		if w.Code != status {
+			t.Fatalf("%d: %s", w.Code, w.Body.String())
+		}
+	}
+	readonly := token
+	readonly.AllowPublish = false
+	readonly.AllowDrafts = true
+	call(readonly, `["amount"]`, "[]", 403)
+	call(token, `["amount"]`, `[{"$lookup":{"from":"customers","localField":"customer","foreignField":"_id","as":"customer"}}]`, 404)
+	call(token, `["missing"]`, "[]", 400)
+	call(token, `["amount"]`, "[]", 201)
+	call(token, `["amount"]`, "[]", 200)
+	if len(c.dataset.Fields) != 1 || c.dataset.Fields[0].Name != "amount" || c.dataset.Fields[0].Type != "NUMBER" {
+		t.Fatal(c.dataset.Fields)
+	}
+}

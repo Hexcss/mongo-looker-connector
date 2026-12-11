@@ -1,0 +1,65 @@
+# Give an agent access to the gateway
+
+A workspace owner can connect Claude Code, Codex or a Streamable HTTP MCP client at `https://<your-hosted-console>/mcp`. The client can inspect a schema, run a bounded aggregation and ask MongoDB for its query plan. Each key has its own data grants, expiration and optional publishing permission.
+
+## Issue a key
+
+1. Sign in as an owner. Open **Administration → MCP access** and choose **Enable MCP**. A new installation starts with MCP disabled.
+2. Choose **Issue MCP key**, give it a recognizable label and set its expiration. Select the physical collections the agent may query, including both sides of any join. For a published dataset, select just the fields the agent needs.
+3. For an agent working on physical collections, optionally enable saving drafts for review, publishing new datasets, or both. Leave both unchecked for discovery, queries and Explain alone.
+4. Copy the secret when it appears and set it as `MLC_MCP_TOKEN` in the environment of the client process. **Connect a client** provides configuration with your deployment's endpoint. Each agent or automation can use its own key.
+
+**Edit expiration** changes the deadline of an active key. **Revoke** permanently ends that key's access. Disabling MCP pauses all keys. After re-enabling, only unexpired, unrevoked keys work. The gateway checks each incoming request, including requests from an already connected client. Revoking a publisher key ends future operations. Datasets already published remain in the workspace with their own reporting grants.
+
+## Connect a client
+
+Add this entry to your Codex `config.toml`, using the URL from the console, and start a session with the environment variable set. [Codex MCP configuration](https://developers.openai.com/codex/mcp/)
+
+```toml
+[mcp_servers.mongo_gateway]
+url = "https://gateway.example.org/mcp"
+bearer_token_env_var = "MLC_MCP_TOKEN"
+```
+
+For Claude Code, add the following to the project's `.mcp.json`, start Claude Code in that project and approve the server when prompted. Keep the environment variable reference in the file. [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp)
+
+```json
+{
+  "mcpServers": {
+    "mongo_gateway": {
+      "type": "http",
+      "url": "https://gateway.example.org/mcp",
+      "headers": {"Authorization": "Bearer ${MLC_MCP_TOKEN}"}
+    }
+  }
+}
+```
+
+## Test a query and publish it
+
+For a sandbox key granted `demo / mlc-sandbox / orders`, try asking the agent:
+
+> Find the largest order in the sandbox. Show me its ID and amount, then explain which index MongoDB used. If the result is 42, publish it as `largest-order` with only the amount field.
+
+| Tool | What the agent can do |
+| --- | --- |
+| `list_connections`, `list_databases`, `list_collections` | Discover the sources granted to this key. |
+| `get_schema`, `run_query` | Inspect field types and request ordered rows. On physical collections, pass a read-only pipeline. Published datasets expose their fixed pipelines and granted fields. |
+| `explain_query` | Request execution statistics for a pipeline on granted physical collections. The provider determines which statistics are available. |
+| `save_query_draft` | Save a pipeline and return a review link. An editor or owner can open it in the workspace, preview, edit or publish. Requires the draft permission. |
+| `publish_dataset` | Validate a pipeline and its selected output fields against the source, then create a managed dataset. Requires the publishing permission. A configured Looker Studio connector supplies a data-source setup link. |
+
+For example, the arguments for `publish_dataset` could be:
+
+```json
+{
+  "id": "largest-order",
+  "connectionId": "demo",
+  "database": "mlc-sandbox",
+  "collection": "orders",
+  "pipeline": [{"$sort": {"amount": -1, "_id": 1}}, {"$limit": 1}],
+  "fields": ["amount"]
+}
+```
+
+Retrying with the same ID and definition returns the existing dataset. A different definition requires a new ID. Owners manage reporting credentials and grant access to the published fields separately. An agent with only published-dataset access can use Looker-compatible filters on its granted fields. [Dataset grants](datasets.md) · [Supported pipelines and joins](query.md)

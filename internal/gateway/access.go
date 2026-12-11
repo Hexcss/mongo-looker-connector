@@ -17,6 +17,7 @@ import (
 )
 
 type catalog interface {
+	queryDraftCatalog
 	control.MCPStore
 	Datasets(context.Context) ([]control.Dataset, error)
 	GetDataset(context.Context, string) (control.Dataset, error)

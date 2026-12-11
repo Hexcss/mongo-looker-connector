@@ -9,7 +9,7 @@ import (
 
 func routeTemplate(path string) string {
 	switch path {
-	case "/", "/session/login", "/session/logout", "/session/redeem",
+	case "/", "/mcp", "/session/login", "/session/logout", "/session/redeem",
 		"/api/v1/connections", "/api/v1/collections", "/api/v1/query", "/api/v1/schema":
 		return path
 	case "/admin/", "/admin/console.js", "/admin/console.css", "/admin/icons.svg", "/login.css", "/login.js":
@@ -25,7 +25,7 @@ func routeTemplate(path string) string {
 	// Replace every variable resource identifier before using the path in logs.
 	parts := strings.Split(strings.TrimPrefix(path, "/api/v1/admin/"), "/")
 	if len(parts) > 1 {
-		if parts[0] == "workspace" {
+		if parts[0] == "workspace" || parts[0] == "mcp" {
 			if len(parts) == 3 {
 				parts[2] = "{id}"
 			}

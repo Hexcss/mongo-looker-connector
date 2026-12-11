@@ -26,6 +26,10 @@ Turn a collection into a reporting view with a saved aggregation and a fixed sch
 
 Report authors with a raw collection grant can also choose **Custom aggregation** during Looker Studio data source setup and paste a MongoDB pipeline. That data source uses the pipeline’s output fields in charts. [Try a custom aggregation](docs/looker-studio.md#enter-a-custom-aggregation)
 
+## Connect Claude Code or Codex
+
+Open **Administration → MCP access** to issue an expiring key for selected collections or dataset fields. Agents can inspect schemas, run aggregations and explain query plans. Give a key permission to save drafts or publish new datasets when the workflow calls for it. [Client setup and example query](docs/mcp.md)
+
 ## Run your first query
 
 With Docker Compose and curl installed, run these commands from the repository root. The demo starts the gateway on `127.0.0.1:8080` and seeds a local MongoDB with two synthetic orders.
