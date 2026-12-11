@@ -26,7 +26,7 @@ after(async () => {
   if (server?.listening) await new Promise(resolve => server.close(resolve));
 });
 
-async function fixture(t, viewport, { role = 'owner', rotate = false, start = 'connections', users = [] } = {}) {
+async function fixture(t, viewport, { role = 'owner', rotate = false, start = 'connections', users = [], drafts = [] } = {}) {
   const page = await browser.newPage({ viewport });
   t.after(() => page.close());
   page.setDefaultTimeout(4500);
@@ -36,6 +36,8 @@ async function fixture(t, viewport, { role = 'owner', rotate = false, start = 'c
   const connections = [{ id: 'warehouse', managed: false, revision: '', databases: { reporting: ['orders', 'regions'] } }];
   const tokens = [];
   const datasets = [];
+  const mcpTokens = [];
+  let mcpEnabled = false;
   const requests = [];
   const reads = [];
   const fields = [{ name: 'order_id', type: 'TEXT' }, { name: 'region', type: 'TEXT' }, { name: 'amount', type: 'NUMBER' }];
@@ -55,6 +57,16 @@ async function fixture(t, viewport, { role = 'owner', rotate = false, start = 'c
     if (method === 'GET') reads.push({ resource, id, action });
     if (resource === 'me') return result({ id: 'self', email: 'analyst@example.invalid', role, operator: role === 'owner' && !rotate, mustChangePassword: rotate });
     if (resource === 'workspace') {
+      if (id === 'drafts') {
+        if (!action) return result({ drafts });
+        const index = drafts.findIndex(d => d.id === action);
+        if (index < 0) return route.fulfill({ status: 404 });
+        if (method === 'GET') return result(drafts[index]);
+        if (method === 'DELETE') {
+          drafts.splice(index, 1);
+          return route.fulfill({ status: 204 });
+        }
+      }
       if (id === 'preview') return result(sample);
       if (id === 'looker') return result(launch(action));
       if (datasets.some(d => d.id === body.id)) return route.fulfill({ status: 409, json: { error: { message: 'Dataset already exists.' } } });
@@ -86,6 +98,23 @@ async function fixture(t, viewport, { role = 'owner', rotate = false, start = 'c
     if (resource === 'preview') return body.connectionId === '@datasets'
       ? result({ fields: ['_id', 'amount'], rows: [['order-001', 42]] })
       : result({ fields: ['item', 'amount'], rows: [['Lathe', 42]] });
+    if (resource === 'mcp') {
+      if (!id) {
+        if (method === 'PUT') mcpEnabled = body.enabled;
+        return result({ enabled: mcpEnabled, endpoint: 'https://gateway.example/mcp' });
+      }
+      if (id !== 'tokens') return route.abort();
+      if (method === 'GET') return result({ tokens: mcpTokens });
+      if (method === 'POST') {
+        const token = { id: 'mcp-1', ...body, revoked: false, createdAt: new Date().toISOString() };
+        mcpTokens.push(token);
+        return result({ token, secret: 'fixture-mcp-once' });
+      }
+      const token = mcpTokens.find(item => item.id === action);
+      if (method === 'PUT') token.expiresAt = body.expiresAt;
+      if (method === 'DELETE') token.revoked = true;
+      return route.fulfill({ status: 204 });
+    }
     if (resource === 'tokens') {
       if (method === 'GET') return result({ tokens });
       if (method === 'POST') {
@@ -515,4 +544,118 @@ test('stage builder stores a typed MongoDB range predicate', async t => {
   assert.deepEqual(JSON.parse(await page.getByLabel('Aggregation pipeline', {exact:true}).inputValue()), [
     {$match:{amount:{$gte:125.5}}}
   ]);
+});
+
+test('owners control MCP independently, issue a scoped expiring key and revoke it', async t => {
+  const { page, requests } = await fixture(t, { width: 390, height: 844 }, { start: 'mcp' });
+  await page.getByRole('heading', { name: 'MCP access' }).waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Issue MCP key' }).isDisabled());
+  await page.getByRole('button', { name: 'Enable MCP' }).click();
+  await page.getByRole('button', { name: 'Disable MCP' }).waitFor();
+  await page.getByRole('button', { name: 'Issue MCP key' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Key label').fill('Agent workflow');
+  await dialog.getByLabel('Expiration').fill('2099-01-15T12:30');
+  const drafts = dialog.getByLabel('Save query drafts for review');
+  const publish = dialog.getByLabel('Publish managed datasets');
+  assert.ok(await drafts.isDisabled());
+  assert.ok(await publish.isDisabled());
+  await dialog.getByLabel('orders', { exact: true }).check();
+  await drafts.check();
+  await publish.check();
+  await dialog.getByLabel('orders', { exact: true }).uncheck();
+  assert.ok(!(await drafts.isChecked()));
+  assert.ok(!(await publish.isChecked()));
+  await dialog.getByLabel('orders', { exact: true }).check();
+  await publish.check();
+  await dialog.getByRole('button', { name: 'Issue MCP key' }).click();
+  await dialog.getByLabel('Token secret').waitFor();
+  assert.equal(await dialog.getByLabel('Token secret').inputValue(), 'fixture-mcp-once');
+  const expectedExpiry = await page.evaluate(() => new Date('2099-01-15T12:30').toISOString());
+  const issued = requests.find(r => r.resource === 'mcp' && r.method === 'POST');
+  assert.equal(issued.body.expiresAt, expectedExpiry);
+  assert.equal(issued.body.allowDrafts, false);
+  assert.equal(issued.body.allowPublish, true);
+  assert.deepEqual(issued.body.grants, [{ connectionId: 'warehouse', database: 'reporting', collection: 'orders' }]);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Can publish datasets', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Edit expiration for Agent workflow' }).click();
+  await dialog.getByLabel('Expiration').fill('2099-02-05T13:45');
+  await dialog.getByRole('button', { name: 'Save expiration' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const expectedChange = await page.evaluate(() => new Date('2099-02-05T13:45').toISOString());
+  assert.equal(requests.at(-1).body.expiresAt, expectedChange);
+  await page.getByText('Connect a client', { exact: true }).click();
+  assert.match(await page.locator('main').innerText(), /bearer_token_env_var = "MLC_MCP_TOKEN"/);
+  assert.match(await page.locator('main').innerText(), /Bearer \$\{MLC_MCP_TOKEN\}/);
+  assert.match(await page.locator('main').innerText(), /https:\/\/gateway\.example\/mcp/);
+  assert.ok(!(await page.content()).includes('fixture-mcp-once'));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.getByRole('button', { name: 'Disable MCP' }).click();
+  await page.getByRole('button', { name: 'Enable MCP' }).waitFor();
+  await page.getByRole('button', { name: 'Revoke Agent workflow' }).click();
+  await dialog.getByRole('button', { name: 'Revoke key' }).click();
+  await page.getByText('Revoked', { exact: true }).waitFor();
+  assert.equal(requests.at(-1).method, 'DELETE');
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('es');
+  await page.getByRole('heading', { name: 'Acceso MCP' }).waitFor();
+  await page.getByRole('button', { name: 'Activar MCP' }).waitFor();
+});
+
+test('editors and viewers cannot open MCP settings by URL', async t => {
+  for (const role of ['editor', 'viewer']) {
+    const { page, reads } = await fixture(t, undefined, { role, start: 'mcp' });
+    assert.equal(await page.getByRole('link', { name: 'MCP access' }).count(), 0);
+    assert.ok(!reads.some(r => r.resource === 'mcp'));
+  }
+});
+
+test('an MCP key becomes expired while the page is open and cannot be extended', async t => {
+  const { page } = await fixture(t, undefined, { start: 'mcp' });
+  await page.clock.install({ time: new Date('2027-01-02T09:00:00Z') });
+  await page.route('**/api/v1/admin/mcp/tokens', route => route.fulfill({ json: { tokens: [{
+    id: 'key-expiring', label: 'Temporary client', grants: [{ datasetId: 'sales', fields: ['amount'] }],
+    createdAt: '2027-01-01T10:00:00Z', expiresAt: '2027-01-02T09:02:00Z', revoked: false
+  }] } }));
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Edit expiration for Temporary client' }).waitFor();
+  await page.clock.fastForward(121000);
+  await page.getByText('Expired', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Edit expiration for Temporary client' }).count(), 0);
+});
+
+test('an editor reviews, previews and discards a saved agent pipeline', async t => {
+  const draft = { id: 'a'.repeat(64), name: 'Top regions', connectionId: 'warehouse', database: 'reporting',
+    collection: 'regions', pipelineText: '[{"$sort":{"amount":-1}},{"$limit":5}]' };
+  const { page, requests } = await fixture(t, undefined, { start: 'workspace', role: 'editor', drafts: [draft] });
+  await page.getByText('Recent agent drafts', { exact: true }).click();
+  await page.getByRole('link', { name: draft.name }).click();
+  await page.getByRole('heading', { name: 'Review agent draft · Top regions' }).waitFor();
+  assert.equal(await page.getByLabel('Aggregation pipeline').inputValue(), draft.pipelineText);
+  assert.equal(await page.getByRole('combobox', { name: 'Collection', exact: true }).inputValue(), draft.collection);
+  await page.getByRole('button', { name: 'Run preview' }).click();
+  await page.getByRole('region', { name: 'Preview results' }).getByText('SO-1048').waitFor();
+  assert.deepEqual(requests.at(-1).body.pipeline, JSON.parse(draft.pipelineText));
+  assert.ok(!requests.some(r => r.resource === 'workspace' && r.id === 'open'));
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Discard draft' }).click();
+  await page.getByText('Recent agent drafts', { exact: true }).click();
+  await page.getByText('No agent drafts to review.').waitFor();
+});
+
+test('named sign-in returns the reviewer to the exact draft', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const draftHash = '#workspace?draft=' + 'a'.repeat(64);
+  let signed = false;
+  await page.route('**/admin/', route => signed ? route.continue() : route.fulfill({ status: 303, headers: { Location: '/' } }));
+  await page.route('**/session/login', route => {
+    signed = true;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(origin + '/admin/' + draftHash);
+  await page.getByLabel('Email address').fill('editor@example.invalid');
+  await page.getByLabel('Password').fill('fixture-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL(origin + '/admin/' + draftHash);
 });

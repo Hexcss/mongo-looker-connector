@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, message, useList } from './api';
+import { api, message, signInPath, useList } from './api';
 import type { Connection } from './api';
 import { Datasets } from './Datasets';
 import { Connections } from './Connections';
 import { Preview } from './Preview';
 import { Tokens } from './Tokens';
+import { McpAccess } from './McpAccess';
 import { Alert, Icon } from './ui';
 import { Workbench } from './Workbench';
 import { Profile, Team } from './Accounts';
@@ -18,6 +19,7 @@ const destinations = [
   { href: 'datasets', label: 'Datasets', icon: 'layers', group: 'Data workspace' },
   { href: 'connections', label: 'Connections', icon: 'database', group: 'Administration' },
   { href: 'tokens', label: 'Access tokens', icon: 'key', group: 'Administration' },
+  { href: 'mcp', label: 'MCP access', icon: 'terminal', group: 'Administration' },
   { href: 'team', label: 'Team members', icon: 'users', group: 'Administration' },
   { href: 'account', label: 'My account', icon: 'user', group: 'Account' }
 ];
@@ -31,7 +33,7 @@ function CatalogPage({ route, params, me, refreshKey, refresh }: { route: string
     case 'datasets': return <Datasets items={list} refreshKey={refreshKey} role={me.role} />;
     case 'tokens': return <Tokens items={list} refreshKey={refreshKey} />;
     case 'preview': return <Preview items={list} initialID={new URLSearchParams(params).get('connection')} />;
-    default: return <Workbench items={list} initialID={new URLSearchParams(params).get('connection')} owner={me.role === 'owner'} />;
+    default: return <Workbench items={list} draftID={new URLSearchParams(params).get('draft')} initialID={new URLSearchParams(params).get('connection')} owner={me.role === 'owner'} />;
   }
 }
 
@@ -82,9 +84,9 @@ function App() {
     })}</nav></aside>
     <div className="workspace"><header className="topbar"><div className="location"><span>{t(page.group)}</span><Icon name="right" /><strong>{title}</strong></div>
       <button className="refresh" onClick={refresh}><Icon name="refresh" />{t("Refresh")}</button></header>
-      <main id="main" tabIndex={-1}>{error ? <Alert>{error} <a href="/">{t("Sign in again")}</a>{t(" or use Refresh to retry.")}</Alert> : !me ? <p className="loading" role="status">{t("Opening workspace…")}</p> :
+      <main id="main" tabIndex={-1}>{error ? <Alert>{error} <a href={signInPath()}>{t("Sign in again")}</a>{t(" or use Refresh to retry.")}</Alert> : !me ? <p className="loading" role="status">{t("Opening workspace…")}</p> :
         page.href === 'account' ? <Profile account={me} /> : page.href === 'team' ? <Team me={me} refresh={refreshKey} /> :
-        me.role === 'viewer' ? <Datasets items={[]} refreshKey={refreshKey} role={me.role} /> :
+        page.href === 'mcp' ? <McpAccess refreshKey={refreshKey} /> : me.role === 'viewer' ? <Datasets items={[]} refreshKey={refreshKey} role={me.role} /> :
           <CatalogPage key={page.href + ':' + (params ?? '') + (legacy ? ':legacy' : '')} route={legacy ? 'preview' : page.href} params={params} me={me} refreshKey={refreshKey} refresh={refresh} />}
       </main>
     </div></div></>;

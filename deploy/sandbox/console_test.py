@@ -79,7 +79,9 @@ class ConsoleSessionTest(unittest.TestCase):
                 "X-Serverless-Authorization": "Bearer " + self.proof, "X-MLC-Admin-Assertion": self.proof,
             })
             for method, path in (("GET", "datasets"), ("POST", "datasets"),
-                                 ("PUT", "datasets/sales"), ("DELETE", "datasets/sales")):
+                                 ("PUT", "datasets/sales"), ("DELETE", "datasets/sales"),
+                                 ("GET", "mcp"), ("PUT", "mcp"), ("GET", "mcp/tokens"), ("POST", "mcp/tokens"),
+                                 ("PUT", "mcp/tokens/" + "a" * 32), ("DELETE", "mcp/tokens/" + "a" * 32)):
                 endpoint = "/api/v1/admin/" + path
                 self.assertEqual(self.local(endpoint, method, mutation, None if method == "GET" else "{}").status, 200)
                 self.assertEqual(conn.request.call_args.args, (method, endpoint))

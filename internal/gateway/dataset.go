@@ -307,6 +307,9 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 		principal := "admin"
 		if token != nil {
 			principal = "token:" + token.ID
+			if token.MCP {
+				principal = "mcp:" + token.ID
+			}
 		}
 		keyData, err := json.Marshal([]any{principal, view.dataset.ID, view.dataset.Revision, view.source.Generation, view.source.Revision,
 			view.fields, req.fields, req.dateRange, req.filters, req.dimensions, sortByID})

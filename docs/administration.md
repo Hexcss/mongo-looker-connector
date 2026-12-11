@@ -114,3 +114,7 @@ To exercise dataset publishing in the hosted console, set `PROJECT_ID`, `OPERATO
 Use the language selector on the sign-in page or in the console header to switch between English and Spanish. The initial setting follows the browser. The console remembers an explicit selection on that browser. Switching in the editor preserves the current pipeline and its MongoDB field names.
 
 The **Filter documents** stage accepts equality and inequality predicates. Numeric fields also offer greater-than and less-than comparisons, including inclusive bounds. Edit the JSON to combine predicates with `$and`, `$or`, `$in` and other supported MongoDB operators. [Query reference](query.md)
+
+## Manage MCP clients
+
+Owners manage the gateway switch, key expirations, revocation and individual publishing permissions under **Administration → MCP access**. Editors can review saved agent drafts in the pipeline workspace. [Issue a key and connect a client](mcp.md)

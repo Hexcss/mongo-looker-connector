@@ -261,12 +261,15 @@ type mongoToken struct {
 }
 
 func (s *MongoStore) Issue(ctx context.Context, label string, grants []Grant) (Token, string, error) {
-	if err := validateGrants(label, grants); err != nil {
+	return s.issue(ctx, "tokens", reportPrefix, Token{Label: label, Grants: grants})
+}
+
+func (s *MongoStore) issue(ctx context.Context, collection, prefix string, token Token) (Token, string, error) {
+	row, raw, err := newTokenRecord(prefix, token, time.Millisecond)
+	if err != nil {
 		return Token{}, "", err
 	}
-	row, raw := newBearer()
-	row.Label, row.Grants, row.CreatedAt = label, grants, time.Now().UTC().Truncate(time.Millisecond)
-	if _, err := s.db.Collection("tokens").InsertOne(ctx, mongoToken{row.Token, row.Digest}); err != nil {
+	if _, err := s.db.Collection(collection).InsertOne(ctx, mongoToken{row.Token, row.Digest}); err != nil {
 		return Token{}, "", mongoError(err)
 	}
 	return row.Token, raw, nil
@@ -277,19 +280,27 @@ func (s *MongoStore) Tokens(ctx context.Context) ([]Token, error) {
 }
 
 func (s *MongoStore) Revoke(ctx context.Context, id string) error {
+	return s.revoke(ctx, "tokens", id)
+}
+
+func (s *MongoStore) revoke(ctx context.Context, collection, id string) error {
 	if !tokenID.MatchString(id) {
 		return ErrInvalid
 	}
-	return mongoError(s.db.Collection("tokens").FindOneAndUpdate(ctx, bson.M{"_id": id}, bson.M{"$set": bson.M{"revoked": true}}, options.FindOneAndUpdate().SetProjection(bson.M{"_id": 1})).Err())
+	return mongoError(s.db.Collection(collection).FindOneAndUpdate(ctx, bson.M{"_id": id}, bson.M{"$set": bson.M{"revoked": true}}, options.FindOneAndUpdate().SetProjection(bson.M{"_id": 1})).Err())
 }
 
 func (s *MongoStore) Authenticate(ctx context.Context, raw string) (Token, error) {
-	id := bearerID(raw)
+	return s.authenticate(ctx, "tokens", reportPrefix, raw)
+}
+
+func (s *MongoStore) authenticate(ctx context.Context, collection, prefix, raw string) (Token, error) {
+	id := bearerID(prefix, raw)
 	if id == "" {
 		return Token{}, ErrUnauthorized
 	}
 	var row mongoToken
-	err := s.db.Collection("tokens").FindOne(ctx, bson.M{"_id": id}).Decode(&row)
+	err := s.db.Collection(collection).FindOne(ctx, bson.M{"_id": id}).Decode(&row)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return Token{}, ErrUnauthorized
 	}
@@ -297,7 +308,8 @@ func (s *MongoStore) Authenticate(ctx context.Context, raw string) (Token, error
 		return Token{}, err
 	}
 	r := tokenRecord{Token: row.Token, Digest: row.Digest}
-	if !r.matches(raw) {
+	row.MCP = prefix == mcpPrefix
+	if (row.MCP && row.ExpiresAt == nil) || !r.matches(raw) {
 		return Token{}, ErrUnauthorized
 	}
 	return row.Token, nil
