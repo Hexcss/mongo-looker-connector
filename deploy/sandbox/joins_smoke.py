@@ -53,6 +53,10 @@ def verify():
             result = request(host, "POST", "/api/v1/" + endpoint, both, raw)
             assert result == ({"fields": fields} if endpoint == "schema" else {"fields": ["amount", "region"], "rows": [[42, "EU-South"]]})
             request(host, "POST", "/api/v1/" + endpoint, only_orders, raw, expected=(403, 404))
+        groups = [[{"field": "region", "type": "TEXT", "values": ["EU-South", "EU-East"]}]]
+        filtered = dict(body, fields=["amount"], dimensionFilters=groups)
+        assert request(host, "POST", "/api/v1/query", both, filtered) == {"fields": ["amount"], "rows": [[42]]}
+        request(host, "POST", "/api/v1/query", only_orders, filtered, expected=(403, 404))
         request(host, "POST", "/api/v1/admin/workspace/explain", both, body, expected=403)
 
         published = operate("POST", "workspace/open", dict(body, id=name), 201)
@@ -66,6 +70,11 @@ def verify():
             assert request(host, "POST", "/api/v1/query", reader, restricted, cache=cache)["rows"] == [["EU-South"]]
         request(host, "POST", "/api/v1/query", reader, dict(ns, fields=["amount"]), 400)
 
+        for cache in ("MISS", "HIT"):
+            assert request(host, "POST", "/api/v1/query", reader, dict(restricted, dimensionFilters=groups), cache=cache)["rows"] == [["EU-South"]]
+        denied_groups = [[{"field": "amount", "type": "NUMBER", "values": [42]}]]
+        request(host, "POST", "/api/v1/query", reader, dict(restricted, dimensionFilters=denied_groups), 400)
+        print("Verified MongoDB chart equality/list filters on joined output, filter-only field permissions and cache isolation.")
         record = operate("PUT", "connections/" + name, {"revision": record["revision"], "databases": {database: ["orders"]}})
         for path in ("workspace/preview", "workspace/explain"):
             operate("POST", path, body, (403, 404))

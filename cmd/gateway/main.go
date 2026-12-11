@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -24,6 +25,20 @@ var version = "dev"
 var revision = "unknown"
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 {
+			switch a.Key {
+			case slog.LevelKey:
+				if a.Value.Any() == slog.LevelWarn {
+					return slog.String("severity", "WARNING")
+				}
+				a.Key = "severity"
+			case slog.MessageKey:
+				a.Key = "message"
+			}
+		}
+		return a
+	}})))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx); err != nil {
@@ -209,7 +224,7 @@ func initMongoOwner(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		_, err = store.SaveConnection(ctx, "sample", map[string][]string{"analytics": {"orders", "shipping_zones"}}, uri, "")
+		_, err = store.SaveConnection(ctx, "sample", map[string][]string{"analytics": {"bench_customers", "bench_order_lines", "bench_orders", "bench_products", "orders", "shipping_zones"}}, uri, "")
 		if err != nil && !errors.Is(err, control.ErrConflict) {
 			return errors.New("cannot initialize sample connection")
 		}

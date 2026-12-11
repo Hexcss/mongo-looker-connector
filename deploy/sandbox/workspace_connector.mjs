@@ -13,7 +13,7 @@ try {
     const { url, options } = input;
     const response = await fetch(url, { method: options.method ?? 'GET', headers: options.headers,
       body: options.payload, signal: AbortSignal.timeout(65000), redirect: 'error' });
-    process.stdout.write(JSON.stringify({ code: response.status, content: await response.text() }));
+    process.stdout.write(JSON.stringify({ code: response.status, headers: Object.fromEntries(response.headers), content: await response.text() }));
   } else {
     const { origin, key, connectorConfig } = input;
     const params = JSON.parse(connectorConfig);
@@ -41,8 +41,8 @@ try {
         encoding: 'utf8', timeout: 70000, stdio: ['pipe', 'pipe', 'ignore']
       });
       assert.equal(result.status, 0);
-      const { code, content } = JSON.parse(result.stdout);
-      return { getResponseCode: () => code, getContentText: () => content };
+      const { code, content, headers } = JSON.parse(result.stdout);
+      return { getResponseCode: () => code, getContentText: () => content, getHeaders: () => headers };
     }
     const api = createContext({ DataStudioApp: { createCommunityConnector: () => cc },
       PropertiesService: { getUserProperties: () => ({
@@ -71,6 +71,17 @@ try {
     phase = 'report rows';
     const data = api.getData({ ...request, fields: [{ name: 'total' }] });
     assert.deepEqual(Array.from(data.rows, row => Array.from(row.values)), [[42]]);
+    if (process.env.VERIFY_DIMENSION_FILTERS === '1') {
+      phase = 'chart filters';
+      for (const [value, expected] of [['42', [[42]]], ['17', []]]) {
+        const filtered = api.getData({ ...request, fields:[{name:'total'}], dimensionsFilters:[
+          [{type:'INCLUDE', operator:'EQUALS', fieldName:'total', values:[value]}]
+        ]});
+        assert.equal(filtered.filtersApplied, true);
+        assert.deepEqual(Array.from(filtered.rows, row => Array.from(row.values)), expected);
+      }
+      console.log('Verified Looker dimension filter acceptance and exclusion on the scoped published dataset.');
+    }
     console.log('Connector accepted PATH_KEY and the unchanged console handoff; returned only total (NUMBER), value 42.');
   }
 } catch {

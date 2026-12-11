@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Hexcss/mongo-looker-connector/internal/console"
+	"github.com/Hexcss/mongo-looker-connector/internal/diagnostic"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/idtoken"
 )
@@ -97,6 +98,10 @@ func (p *proxy) upstream(r *http.Request, method, path, authKey, secret string, 
 }
 
 func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	diagnostic.Serve(w, r, "console", routeTemplate(r.URL.Path), p.serve)
+}
+
+func (p *proxy) serve(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 	h.Set("Cache-Control", "no-store")
@@ -111,7 +116,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != "GET" && !p.sameOrigin(r) {
-		http.Error(w, "Use the hosted console to send this request.", 403)
+		proxyError(w, "Use the hosted console to send this request.", 403)
 		return
 	}
 	cookie, err := r.Cookie(cookieName)
@@ -142,16 +147,17 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", 303)
 			return
 		}
-		http.Error(w, "Sign in to the hosted console.", 401)
+		proxyError(w, "Sign in to the hosted console.", 401)
 	case r.Method == "POST" && r.URL.Path == "/session/logout":
 		resp, err := p.upstream(r, "POST", "/api/v1/admin/end-session", "X-MLC-Hosted-Session", cookie.Value, nil)
 		if err != nil {
-			http.Error(w, "The gateway is unavailable.", 502)
+			proxyError(w, "The gateway is unavailable.", 502)
 			return
 		}
 		defer resp.Body.Close()
+		diagnostic.AdoptUpstreamID(w, resp.Header)
 		if resp.StatusCode != 204 && resp.StatusCode != 401 {
-			http.Error(w, "Sign out failed. Try again.", 502)
+			proxyError(w, "Sign out failed. Try again.", 502)
 			return
 		}
 		http.SetCookie(w, sessionCookie("", -1))
@@ -172,7 +178,7 @@ func sessionCookie(value string, seconds int) *http.Cookie {
 func (p *proxy) redeem(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64))
 	if err != nil || !key.Match(raw) {
-		http.Error(w, "Invalid login link.", 400)
+		proxyError(w, "Invalid login link.", 400)
 		return
 	}
 	p.startSession(w, r, "/api/v1/hosted/exchange", "X-MLC-Login-Ticket", string(raw), nil)
@@ -180,12 +186,12 @@ func (p *proxy) redeem(w http.ResponseWriter, r *http.Request) {
 
 func (p *proxy) login(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Content-Type") != "application/json" {
-		http.Error(w, "Use the console sign-in form.", 415)
+		proxyError(w, "Use the console sign-in form.", 415)
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {
-		http.Error(w, "Request too large.", 413)
+		proxyError(w, "Request too large.", 413)
 		return
 	}
 	p.startSession(w, r, "/api/v1/hosted/login", "", "", bytes.NewReader(raw))
@@ -194,18 +200,19 @@ func (p *proxy) login(w http.ResponseWriter, r *http.Request) {
 func (p *proxy) startSession(w http.ResponseWriter, r *http.Request, path, authHeader, secret string, body io.Reader) {
 	resp, err := p.upstream(r, "POST", path, authHeader, secret, body)
 	if err != nil {
-		http.Error(w, "The gateway is unavailable.", 502)
+		proxyError(w, "The gateway is unavailable.", 502)
 		return
 	}
 	defer resp.Body.Close()
+	diagnostic.AdoptUpstreamID(w, resp.Header)
 	if resp.StatusCode != 200 {
 		if resp.StatusCode == 429 {
 			w.Header().Set("Retry-After", "10")
-			http.Error(w, "Too many sign-in attempts.", 429)
+			proxyError(w, "Too many sign-in attempts.", 429)
 		} else if resp.StatusCode == 401 {
-			http.Error(w, "Sign-in credentials expired or incorrect.", 401)
+			proxyError(w, "Sign-in credentials expired or incorrect.", 401)
 		} else {
-			http.Error(w, "The gateway could not complete sign-in.", 502)
+			proxyError(w, "The gateway could not complete sign-in.", 502)
 		}
 		return
 	}
@@ -214,12 +221,12 @@ func (p *proxy) startSession(w http.ResponseWriter, r *http.Request, path, authH
 		ExpiresAt time.Time
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&result) != nil || !key.MatchString(result.Session) {
-		http.Error(w, "Invalid gateway response.", 502)
+		proxyError(w, "Invalid gateway response.", 502)
 		return
 	}
 	remaining := int(time.Until(result.ExpiresAt).Seconds())
 	if remaining < 1 {
-		http.Error(w, "Session expired.", 401)
+		proxyError(w, "Session expired.", 401)
 		return
 	}
 	http.SetCookie(w, sessionCookie(result.Session, min(3600, remaining)))
@@ -232,12 +239,12 @@ func (p *proxy) api(w http.ResponseWriter, r *http.Request, session string) {
 	case "GET":
 	case "POST", "PUT", "DELETE":
 		if r.Header.Get("X-MLC-Request") != "console" || r.Header.Get("Content-Type") != "application/json" {
-			http.Error(w, "Use the console to send this request.", 403)
+			proxyError(w, "Use the console to send this request.", 403)
 			return
 		}
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 		if err != nil {
-			http.Error(w, "Request too large.", 413)
+			proxyError(w, "Request too large.", 413)
 			return
 		}
 		body = strings.NewReader(string(b))
@@ -247,12 +254,13 @@ func (p *proxy) api(w http.ResponseWriter, r *http.Request, session string) {
 	}
 	resp, err := p.upstream(r, r.Method, r.URL.Path, "X-MLC-Hosted-Session", session, body)
 	if err != nil {
-		http.Error(w, "The gateway is unavailable.", 502)
+		proxyError(w, "The gateway is unavailable.", 502)
 		return
 	}
 	defer resp.Body.Close()
+	diagnostic.AdoptUpstreamID(w, resp.Header)
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		http.Error(w, "Unexpected gateway redirect.", 502)
+		proxyError(w, "Unexpected gateway redirect.", 502)
 		return
 	}
 	if resp.StatusCode == 401 || r.URL.Path == "/api/v1/admin/password" && resp.StatusCode == 204 {

@@ -1,21 +1,22 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · MongoDB Reporting</title><link rel="stylesheet" href="/login.css"><script defer src="/login.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title data-i18n>Sign in · MongoDB Reporting</title><link rel="stylesheet" href="/login.css"><script defer src="/login.js"></script></head>
 <body>
-<header><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>MongoDB Reporting</header>
+<header><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>MongoDB Reporting
+<div class="language"><label for="locale" data-i18n>Language</label><select id="locale"><option lang="en" value="en">English</option><option lang="es" value="es">Español</option></select></div></header>
 <main>
-<h1>Sign in to your workspace</h1>
-<p class="intro">Use the console account your team owner created for you.</p>
+<h1 data-i18n>Sign in to your workspace</h1>
+<p class="intro" data-i18n>Use the console account your team owner created for you.</p>
 <p id="status" role="status" aria-live="polite"></p>
-<section id="session" hidden><a href="/admin/">Continue to the console</a><button type="button" id="logout" class="quiet">Sign out</button></section>
+<section id="session" hidden><a href="/admin/" data-i18n>Continue to the console</a><button type="button" id="logout" class="quiet" data-i18n>Sign out</button></section>
 <form id="login" method="post" action="/session/login">
-<label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>
-<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
-<button type="submit">Sign in</button>
+<label for="email" data-i18n>Email address</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>
+<label for="password" data-i18n>Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<button type="submit" data-i18n>Sign in</button>
 </form>
-<details id="operator"><summary>Operator access</summary><p>For Google Cloud installations, open an operator session from the project checkout.</p>
+<details id="operator"><summary data-i18n>Operator access</summary><p data-i18n>For Google Cloud installations, open an operator session from the project checkout.</p>
 <pre>PROJECT_ID=your-project \
 OPERATOR_ACCOUNT=your-email \
 python3 deploy/sandbox/hosted_console.py</pre>
-<p>In Cloud Shell, add <code>--print-url</code> and open the single-use link within five minutes.</p></details>
+<p><span data-i18n>In Cloud Shell, add</span> <code>--print-url</code> <span data-i18n>and open the single-use link within five minutes.</span></p></details>
 </main></body></html>

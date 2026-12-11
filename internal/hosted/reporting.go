@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/Hexcss/mongo-looker-connector/internal/diagnostic"
 )
 
 var reportingDatabasePath = regexp.MustCompile(`^/api/v1/connections/([A-Za-z0-9_-]{1,64}|@datasets)/databases$`)
@@ -33,44 +35,44 @@ func (p *proxy) reporting(w http.ResponseWriter, r *http.Request) bool {
 	auth := r.Header.Get("Authorization")
 	if key := r.Header.Get("X-MLC-Token"); key != "" {
 		if auth != "" {
-			http.Error(w, "Supply one reporting token.", 400)
+			proxyError(w, "Supply one reporting token.", 400)
 			return true
 		}
 		auth = "Bearer " + key
 	}
 	token := reportingBearer.FindStringSubmatch(auth)
 	if len(token) == 0 {
-		http.Error(w, "A scoped reporting token is required.", 401)
+		proxyError(w, "A scoped reporting token is required.", 401)
 		return true
 	}
 	if path == "/api/v1/collections" {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil || len(q) != 2 || len(q["connectionId"]) != 1 || len(q["database"]) != 1 || len(r.URL.RawQuery) > 2048 {
-			http.Error(w, "Invalid collection selection.", 400)
+			proxyError(w, "Invalid collection selection.", 400)
 			return true
 		}
 		path += "?" + q.Encode()
 	} else if r.URL.RawQuery != "" {
-		http.Error(w, "Unexpected query parameters.", 400)
+		proxyError(w, "Unexpected query parameters.", 400)
 		return true
 	}
 	var body io.Reader
 	if method == http.MethodPost {
 		media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if media != "application/json" {
-			http.Error(w, "Use application/json.", 415)
+			proxyError(w, "Use application/json.", 415)
 			return true
 		}
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 		if err != nil {
-			http.Error(w, "Request too large.", 413)
+			proxyError(w, "Request too large.", 413)
 			return true
 		}
 		body = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(r.Context(), method, p.gateway+path, body)
 	if err != nil {
-		http.Error(w, "Invalid reporting request.", 400)
+		proxyError(w, "Invalid reporting request.", 400)
 		return true
 	}
 	req.Header.Set("X-MLC-Token", token[1])
@@ -79,15 +81,19 @@ func (p *proxy) reporting(w http.ResponseWriter, r *http.Request) bool {
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
-		http.Error(w, "The reporting gateway is unavailable.", 502)
+		proxyError(w, "The reporting gateway is unavailable.", 502)
 		return true
 	}
 	defer resp.Body.Close()
+	diagnostic.AdoptUpstreamID(w, resp.Header)
 	// Refuse successful responses from older or reporting-only installations
 	// which might have relied solely on private network access.
 	if (resp.StatusCode < 300 && resp.Header.Get("X-MLC-Reporting-Authorized") != "true") || (resp.StatusCode >= 300 && resp.StatusCode < 400) || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
-		http.Error(w, "Unexpected reporting gateway response.", 502)
+		proxyError(w, "Unexpected reporting gateway response.", 502)
 		return true
+	}
+	if resp.Header.Get("X-MLC-Dimension-Filters") == "1" {
+		w.Header().Set("X-MLC-Dimension-Filters", "1")
 	}
 	if cache := resp.Header.Get("X-MLC-Cache"); cache == "HIT" || cache == "MISS" {
 		w.Header().Set("X-MLC-Cache", cache)
