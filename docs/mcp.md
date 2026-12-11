@@ -65,3 +65,11 @@ For example, the arguments for `publish_dataset` could be:
 ```
 
 Each publish validates the current source. A retry returns the existing dataset when the pipeline and selected field types still match. A different definition requires a new ID. Owners manage reporting credentials and grant access to the published fields separately. An agent with only published-dataset access can use Looker-compatible filters on its granted fields. [Dataset grants](datasets.md) · [Supported pipelines and joins](query.md)
+
+## Verified deployments for v0.11.0
+
+Claude Code connected to the hosted sandbox endpoint. Codex discovered six read tools using a field-scoped key. An authoring key discovered the authorized collection, inspected its schema and query plan, and returned `order-001` with amount `42`. It saved a reviewable draft and published a reusable dataset exposing only `amount`. The gateway rejected an attempted overwrite, a read of `_id`, and publication by a reader.
+
+A signed-in browser issued a scoped key, displayed the secret once, changed its expiration and revoked it. Already connected clients received HTTP 401 on their next request after expiration or revocation. Disabling MCP blocked calls and re-enabling restored access for eligible keys. After cleanup, the sandbox had MCP disabled and zero active keys. [Tested sandbox revision](https://github.com/Hexcss/mongo-looker-connector/commit/1830373b1fc9940aa0089b40b9b29bea9cd2eb40) · [Sandbox promotion](https://github.com/Hexcss/mongo-looker-connector/pull/50)
+
+A fresh self-hosted installation from `45d717b` used MongoDB 7 with the Looker integration unconfigured. Claude Code and Codex both connected through the hosted frontend. The order fixture returned `order-1001` with amount `42.5`. Its saved draft survived a gateway restart. The published dataset returned its single permitted field, rejected `_id`, and revoked access returned HTTP 401. The temporary installation was removed after verification.
