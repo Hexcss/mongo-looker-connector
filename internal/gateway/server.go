@@ -47,7 +47,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	r = r.WithContext(ctx)
-	if s.admin != nil && r.URL.Path != "/health" && r.URL.Path != "/version" {
+	if r.URL.Path != "/mcp" && (len(r.Header.Values("X-MLC-MCP-Token")) != 0 || strings.HasPrefix(r.Header.Get("Authorization"), "Bearer mlcmcp_")) {
+		fail(w, http.StatusUnauthorized, "unauthorized", "MCP credentials are only accepted at /mcp.")
+		return
+	}
+	if s.admin != nil && r.URL.Path != "/health" && r.URL.Path != "/version" && r.URL.Path != "/mcp" {
 		var ok bool
 		r, ok = s.authorize(w, r)
 		if !ok {
@@ -58,24 +62,29 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) routes(version, revision string) {
+	mcp := s.mcpHandler(version)
+	s.mux.Handle("POST /mcp", mcp)
+	s.mux.Handle("GET /mcp", mcp)
 	s.mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	s.mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]string{"version": version, "revision": revision})
 	})
-	s.mux.HandleFunc("GET /api/v1/connections", func(w http.ResponseWriter, r *http.Request) {
-		ids, err := s.visibleIDs(r)
-		if err != nil {
-			controlError(w, err)
-			return
-		}
-		reply(w, http.StatusOK, map[string][]string{"connections": ids})
-	})
+	s.mux.HandleFunc("GET /api/v1/connections", s.listConnections)
 	s.mux.HandleFunc("GET /api/v1/connections/{id}/databases", s.listDatabases)
 	s.mux.HandleFunc("GET /api/v1/collections", s.listCollections)
 	s.mux.HandleFunc("POST /api/v1/schema", s.report)
 	s.mux.HandleFunc("POST /api/v1/query", s.report)
+}
+
+func (s *Server) listConnections(w http.ResponseWriter, r *http.Request) {
+	ids, err := s.visibleIDs(r)
+	if err != nil {
+		controlError(w, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string][]string{"connections": ids})
 }
 
 func (c connection) operationContext(parent context.Context) (context.Context, context.CancelFunc) {
