@@ -86,6 +86,7 @@ func TestMongoCatalogAndSessions(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(token, readToken) {
 		t.Fatal("grant changed", err)
 	}
+	exerciseMCPCatalog(t, ctx, s, bearer)
 	if err = s.Revoke(ctx, token.ID); err != nil {
 		t.Fatal(err)
 	}

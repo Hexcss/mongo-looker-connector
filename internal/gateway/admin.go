@@ -32,6 +32,7 @@ func OpenAdmin(raw, version, revision string, store catalog, verify func(context
 func (s *Server) EnableAdmin(store catalog, verify func(context.Context, string) bool, ui http.Handler) {
 	s.admin = &administration{store: store, verify: verify}
 	s.enableWorkspace()
+	s.enableMCPAdministration()
 	s.mux.HandleFunc("GET /api/v1/admin/me", s.accountInfo)
 	s.mux.Handle("GET /admin/", http.StripPrefix("/admin", ui))
 	s.mux.HandleFunc("GET /api/v1/admin/connections", s.adminConnections)
@@ -227,11 +228,14 @@ type scope struct {
 	Fields       []string `json:"fields,omitempty"`
 }
 type tokenInfo struct {
-	ID        string    `json:"id"`
-	Label     string    `json:"label"`
-	Grants    []scope   `json:"grants"`
-	CreatedAt time.Time `json:"createdAt"`
-	Revoked   bool      `json:"revoked"`
+	AllowDrafts  bool       `json:"allowDrafts,omitempty"`
+	AllowPublish bool       `json:"allowPublish,omitempty"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	ID           string     `json:"id"`
+	Label        string     `json:"label"`
+	Grants       []scope    `json:"grants"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	Revoked      bool       `json:"revoked"`
 }
 
 func publicToken(t control.Token) tokenInfo {
@@ -243,7 +247,7 @@ func publicToken(t control.Token) tokenInfo {
 			grants = append(grants, scope{ConnectionID: g.ConnectionID, Database: g.Database, Collection: g.Collection})
 		}
 	}
-	return tokenInfo{t.ID, t.Label, grants, t.CreatedAt, t.Revoked}
+	return tokenInfo{AllowDrafts: t.AllowDrafts, AllowPublish: t.AllowPublish, ID: t.ID, Label: t.Label, Grants: grants, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, Revoked: t.Revoked}
 }
 func (s *Server) adminTokens(w http.ResponseWriter, r *http.Request) {
 	tokens, err := s.admin.store.Tokens(r.Context())
@@ -265,41 +269,10 @@ func (s *Server) issueToken(w http.ResponseWriter, r *http.Request) {
 	if !adminBody(w, r, &in) {
 		return
 	}
-	if strings.TrimSpace(in.Label) == "" || len(in.Label) > 120 || len(in.Grants) == 0 || len(in.Grants) > 128 {
-		invalidRequest(w)
+	grants, err := s.tokenGrants(r.Context(), in.Label, in.Grants)
+	if err != nil {
+		controlError(w, err)
 		return
-	}
-	grants := make([]control.Grant, 0, len(in.Grants))
-	records := map[string]control.Connection{}
-	for _, g := range in.Grants {
-		if g.DatasetID != "" {
-			grant, err := s.datasetGrant(r.Context(), g)
-			if err != nil {
-				controlError(w, err)
-				return
-			}
-			grants = append(grants, grant)
-			continue
-		}
-		if g.Fields != nil || !connectionID.MatchString(g.ConnectionID) {
-			invalidRequest(w)
-			return
-		}
-		c, ok := records[g.ConnectionID]
-		if !ok {
-			var err error
-			c, err = s.record(r.Context(), g.ConnectionID)
-			if err != nil {
-				controlError(w, err)
-				return
-			}
-			records[c.ID] = c
-		}
-		if !slices.Contains(c.Databases[g.Database], g.Collection) {
-			invalidRequest(w)
-			return
-		}
-		grants = append(grants, control.Grant{ConnectionID: c.ID, Generation: c.Generation, Database: g.Database, Collection: g.Collection})
 	}
 	t, secret, err := s.admin.store.Issue(r.Context(), in.Label, grants)
 	if err != nil {
@@ -307,4 +280,39 @@ func (s *Server) issueToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 201, map[string]any{"token": publicToken(t), "secret": secret})
+}
+
+func (s *Server) tokenGrants(ctx context.Context, label string, scopes []scope) ([]control.Grant, error) {
+	if strings.TrimSpace(label) == "" || len(label) > 120 || len(scopes) == 0 || len(scopes) > 128 {
+		return nil, control.ErrInvalid
+	}
+	grants := make([]control.Grant, 0, len(scopes))
+	records := map[string]control.Connection{}
+	for _, g := range scopes {
+		if g.DatasetID != "" {
+			grant, err := s.datasetGrant(ctx, g)
+			if err != nil {
+				return nil, err
+			}
+			grants = append(grants, grant)
+			continue
+		}
+		if g.Fields != nil || !connectionID.MatchString(g.ConnectionID) {
+			return nil, control.ErrInvalid
+		}
+		c, ok := records[g.ConnectionID]
+		if !ok {
+			var err error
+			c, err = s.record(ctx, g.ConnectionID)
+			if err != nil {
+				return nil, err
+			}
+			records[c.ID] = c
+		}
+		if !slices.Contains(c.Databases[g.Database], g.Collection) {
+			return nil, control.ErrInvalid
+		}
+		grants = append(grants, control.Grant{ConnectionID: c.ID, Generation: c.Generation, Database: g.Database, Collection: g.Collection})
+	}
+	return grants, nil
 }

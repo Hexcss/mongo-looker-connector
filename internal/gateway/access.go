@@ -17,6 +17,7 @@ import (
 )
 
 type catalog interface {
+	control.MCPStore
 	Datasets(context.Context) ([]control.Dataset, error)
 	GetDataset(context.Context, string) (control.Dataset, error)
 	SaveDataset(context.Context, control.Dataset) (control.Dataset, error)
@@ -297,6 +298,8 @@ func controlError(w http.ResponseWriter, err error) {
 		invalidRequest(w)
 	case errors.Is(err, control.ErrNotFound):
 		notConfigured(w)
+	case errors.Is(err, control.ErrMCPDisabled):
+		fail(w, 409, "mcp_disabled", "Enable MCP access before issuing a key.")
 	case errors.Is(err, control.ErrConflict):
 		fail(w, 409, "conflict", "The resource changed. Refresh and try again.")
 	case errors.Is(err, control.ErrUnauthorized):
