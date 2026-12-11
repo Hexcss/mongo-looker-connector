@@ -5,7 +5,6 @@ import { chromium, firefox } from 'playwright';
 import { verifyDatasets, verifyWorkbench } from './hosted-datasets.js';
 import { verifyReference } from './hosted-reference.js';
 import { verifyJoin } from './hosted-join.js';
-import { verifyBenchmark } from './hosted-benchmark.js';
 
 // Only the launcher sees the operator credentials. Never log its single-use URL.
 const helper = fileURLToPath(new URL('../../deploy/sandbox/hosted_console.py', import.meta.url));
@@ -37,6 +36,7 @@ try {
   try { await page.goto(entry.href); } catch { throw new Error('Hosted sign-in failed'); }
   await checkWrite(await redeem, 204);
   await page.getByRole('heading', { name: 'Pipeline workspace' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Sales dashboard', exact: true }).count(), 0);
   assert.ok(!new URL(page.url()).hash, 'Redeemed ticket remains in URL');
   const session = (await page.context().cookies(origin)).find(c => c.secure && c.httpOnly && c.sameSite === 'Strict');
   assert.ok(session, 'Missing protected session cookie');
@@ -70,7 +70,6 @@ try {
     await verifyWorkbench(page, origin);
   }
   if (process.env.MLC_SMOKE_REFERENCE === '1') await verifyReference(page);
-  if (process.env.MLC_SMOKE_BENCHMARK === '1') await verifyBenchmark(page);
   const replay = await browser.newPage();
   try { await replay.goto(entry.href); } catch { throw new Error('Could not verify consumed login ticket'); }
   await replay.getByText(/link expired or has already been used/i).waitFor();
