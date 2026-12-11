@@ -37,19 +37,19 @@ export async function api(path: string, method = 'GET', body?: string, signal?: 
   return response;
 }
 
-export function useList<T>(name: string, refresh: number) {
+export function useList<T>(name: string, refresh: number, listKey = name) {
   const [list, setList] = useState<T[] | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     setError('');
     api(name, 'GET', undefined, controller.signal).then(response => response.json()).then((result: Record<string, T[]>) => {
-      if (!controller.signal.aborted) setList(result[name] ?? []);
+      if (!controller.signal.aborted) setList(result[listKey] ?? []);
     }).catch(reason => {
       if (!controller.signal.aborted) { setList(null); setError(message(reason)); }
     });
     return () => controller.abort();
-  }, [name, refresh]);
+  }, [name, refresh, listKey]);
   return { list, error };
 }
 
