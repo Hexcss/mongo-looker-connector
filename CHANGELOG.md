@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0 · Unreleased
+
+- Publish a Looker Studio sales dataset from the sandbox ledger with order counts and euro revenue by day, region and channel. The publisher checks filtered totals and can issue a credential restricted to the six report fields.
+- Remove the synthetic sales dashboard from the gateway console. Existing console bookmarks for that page now open the pipeline workspace.
+
 ## 0.9.0
 
 - Join a bounded reference collection across authorized databases and continue filtering, grouping and sorting the result. Inspect the base and reference reads in Explain.

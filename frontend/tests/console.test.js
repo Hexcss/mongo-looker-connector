@@ -277,6 +277,12 @@ test('publish a stable schema, issue a field-scoped grant, republish and delete 
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
+test('a bookmarked sales dashboard opens the pipeline workspace', async t => {
+  const { page } = await fixture(t, undefined, { start: 'benchmark' });
+  assert.equal(await page.getByRole('link', { name: 'Sales dashboard', exact: true }).count(), 0);
+  await page.getByRole('heading', { name: 'Pipeline workspace', exact: true }).waitFor();
+});
+
 test('build and reopen a pipeline without rewriting its JSON or sharing the reporting key', async t => {
   const { page, requests } = await fixture(t, { width: 1400, height: 970 }, { start: 'workspace' });
   await page.context().route('https://lookerstudio.google.com/**', route => route.fulfill({ body: 'Looker Studio fixture' }));

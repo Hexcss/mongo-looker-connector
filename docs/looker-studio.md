@@ -36,6 +36,21 @@ Choose **Published datasets** and select the dataset your administrator shared. 
 
 The gateway pushes the selected dates into MongoDB as an inclusive UTC calendar range. Each gateway query can return up to 1,000 rows. A query that exceeds the limit returns an error so a report author can narrow the date range. [Community Connector API](https://developers.google.com/looker-studio/connector/reference) · [Gateway date filtering](api.md#filter-by-a-utc-date-range)
 
+### Sandbox sales data source
+
+The November 2026 sales dataset groups the sandbox orders by UTC day, region and channel and joins each region to its territory in `mlc-reference`. It returns 360 rows across the month. These rows contain all 10,000 orders and their €1,524,015.36 in revenue. [Sales fixture](sales-benchmark.md)
+
+From a checkout with the seeded sandbox and a signed-in operator, run the publisher. It reuses an identical dataset and checks every bucket and a filtered result through the hosted reporting API.
+
+```sh
+PROJECT_ID=your-sandbox OPERATOR_ACCOUNT=your-operator \
+  python3 deploy/sandbox/sales_report.py
+```
+
+Open the printed Looker Studio data-source setup link. The command revokes its verification key when it finishes. If you need a dedicated reporting key, pass `--key-file` with a **new file in a private directory** to save one. That key can read only the dataset's six reporting fields. Enter the key and hosted gateway origin in the generic connector when prompted. The connector keeps one key per gateway for the signed-in Google user. Replacing it affects other data sources using that same identity, connector and gateway.
+
+Select `firstOrderAt` as the report date field, use **Day** granularity, and set the report range to **November 1–30, 2026**. Each row's timestamp is the first order in that day, region and channel. Use **Sum** for `orders` and `revenueEUR` and set the latter's display currency to EUR. Calculate average order value with `SUM(revenueEUR) / SUM(orders)`. For a filtered check, select **North**, **web**, and **November 1–15**. The report should show **408 orders** and **€62,215.17**.
+
 ### Chart filter pushdown
 
 An updated gateway applies chart **Include → Equals** and **Include → In list** filters on text, numeric, and boolean output fields. Within each group, any condition may match. Every group must match. These comparisons run after the saved aggregation and before the gateway's result limit, so a chart can filter on a joined region or a grouped total. The connector returns only the fields needed by the chart. Published datasets enforce field permissions for filter-only fields as well.
