@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.10.0 · Unreleased
+## [0.10.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.10.0)
 
 - Publish a Looker Studio sales dataset from the sandbox ledger with order counts and euro revenue by day, region and channel. The publisher checks filtered totals and can issue a credential restricted to the six report fields.
 - Remove the synthetic sales dashboard from the gateway console. Existing console bookmarks for that page now open the pipeline workspace.
+- View November sales in the sandbox's private Looker Studio report with region and channel filters. Four simultaneous tabs on one Google account verified all 32 regional filter changes. After the first wave, updated chart values were visible in 1.02 s at the median and 1.23 s at p95. [Browser samples, fixture totals and reporting API timings](docs/sales-benchmark.md#looker-studio-report)
 
 ## 0.9.0
 
