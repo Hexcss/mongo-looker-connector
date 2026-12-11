@@ -64,4 +64,4 @@ For example, the arguments for `publish_dataset` could be:
 }
 ```
 
-Retrying with the same ID and definition returns the existing dataset. A different definition requires a new ID. Owners manage reporting credentials and grant access to the published fields separately. An agent with only published-dataset access can use Looker-compatible filters on its granted fields. [Dataset grants](datasets.md) · [Supported pipelines and joins](query.md)
+Each publish validates the current source. A retry returns the existing dataset when the pipeline and selected field types still match. A different definition requires a new ID. Owners manage reporting credentials and grant access to the published fields separately. An agent with only published-dataset access can use Looker-compatible filters on its granted fields. [Dataset grants](datasets.md) · [Supported pipelines and joins](query.md)
