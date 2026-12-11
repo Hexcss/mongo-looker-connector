@@ -76,7 +76,7 @@ func (s *Server) saveDataset(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
-	if err := authorizePipeline(source.Databases[d.Database], d.Collection, d.Pipeline); err != nil {
+	if err := authorizePipeline(source.Databases, d.Database, d.Collection, d.Pipeline); err != nil {
 		controlError(w, err)
 		return
 	}
@@ -122,7 +122,7 @@ func (s *Server) datasetSource(ctx context.Context, d control.Dataset) (control.
 	}
 	// A dataset grant gives access to the published output only. The source's
 	// live allowlist remains authoritative for all underlying namespaces.
-	return c, authorizePipeline(c.Databases[d.Database], d.Collection, d.Pipeline)
+	return c, authorizePipeline(c.Databases, d.Database, d.Collection, d.Pipeline)
 }
 
 func (s *Server) datasetGrant(ctx context.Context, scope scope) (control.Grant, error) {
@@ -288,7 +288,7 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 			req.fields = append(req.fields, f.Name)
 		}
 	}
-	if err := engine.ValidateDatasetQuery(view.fields, req.fields, req.dateRange, req.filters); err != nil {
+	if err := engine.ValidateDatasetQuery(view.fields, req.fields, req.dateRange, req.filters, req.dimensions...); err != nil {
 		operationError(w, r.Context(), err)
 		return
 	}
@@ -309,7 +309,7 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 			principal = "token:" + token.ID
 		}
 		keyData, err := json.Marshal([]any{principal, view.dataset.ID, view.dataset.Revision, view.source.Generation, view.source.Revision,
-			view.fields, req.fields, req.dateRange, req.filters, sortByID})
+			view.fields, req.fields, req.dateRange, req.filters, req.dimensions, sortByID})
 		if err != nil {
 			invalidRequest(w)
 			return
@@ -329,8 +329,8 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 	ctx, cancel := source.operationContext(r.Context())
 	defer cancel()
 	d := view.dataset
-	result, err := engine.DatasetQuery(ctx, source.client.Database(d.Database).Collection(d.Collection), d.Pipeline,
-		view.fields, req.fields, req.dateRange, req.filters, sortByID, preview)
+	result, err := engine.DatasetQuery(ctx, source.database(d.Database).Collection(d.Collection), d.Pipeline,
+		view.fields, req.fields, req.dateRange, req.filters, sortByID, preview, req.dimensions...)
 	if err != nil {
 		operationError(w, ctx, err)
 		return

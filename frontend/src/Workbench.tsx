@@ -1,3 +1,4 @@
+import { t } from './locale';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, message } from './api';
@@ -12,7 +13,7 @@ type Plan = { documentsExamined: number | null; keysExamined: number | null; ind
 function pipelineBody(source: Source, pipeline: string, id?: string) {
   let stages: unknown;
   try { stages = JSON.parse(pipeline); } catch { /* Report the input format below. */ }
-  if (!Array.isArray(stages)) throw new Error('Enter a JSON array of stages. Start with [] for all documents.');
+  if (!Array.isArray(stages)) throw new Error(t('Enter a JSON array of stages. Start with [] for all documents.'));
   // Leave numeric literals, compound key order and duplicate keys untouched for gateway validation.
   return JSON.stringify({ ...source, id }).slice(0, -1) + ',"pipeline":' + pipeline + '}';
 }
@@ -24,7 +25,7 @@ async function openLooker(request: () => Promise<Response>, saved: (result: Laun
     const launch: Launch = await (await request()).json();
     const url = new URL(launch.url);
     if (!['https://lookerstudio.google.com', 'https://datastudio.google.com'].includes(url.origin) || url.username || url.password) {
-      throw new Error('The gateway returned an invalid Looker Studio link.');
+      throw new Error(t('The gateway returned an invalid Looker Studio link.'));
     }
     saved(launch);
     if (tab && !tab.closed) tab.location.replace(url.href);
@@ -35,13 +36,13 @@ export function SavedLaunch({ id }: { id: string }) {
   const [launch, setLaunch] = useState<Launch | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  return <>{launch ? <a className="secondary" href={launch.url} target="_blank" rel="noopener noreferrer">Open in Looker Studio <Icon name="arrow" /></a> :
+  return <>{launch ? <a className="secondary" href={launch.url} target="_blank" rel="noopener noreferrer">{t("Open in Looker Studio ")}<Icon name="arrow" /></a> :
     <button className="secondary" disabled={busy} onClick={async () => {
       setBusy(true); setError('');
       try { await openLooker(() => api('workspace/looker/' + encodeURIComponent(id)), setLaunch); }
       catch (err) { setError(message(err)); }
       finally { setBusy(false); }
-    }}>Open in Looker Studio <Icon name="arrow" /></button>}
+    }}>{t("Open in Looker Studio ")}<Icon name="arrow" /></button>}
     {error && <Alert>{error}</Alert>}</>;
 }
 
@@ -51,54 +52,61 @@ const operations = [
   { op: '$project', title: 'Select a field', hint: 'Keep a field in the output, along with the document ID.' },
   { op: '$group', title: 'Group and count', hint: 'Count the documents for each distinct field value.' },
   { op: '$limit', title: 'Limit rows', hint: 'Keep the first rows at this point in the pipeline.' },
-  { op: '$lookup', title: 'Join collections', hint: 'Match equal field values from a collection in this database.' }
+  { op: '$lookup', title: 'Join collections', hint: 'Match equal field values in an authorized collection.' }
 ];
-function JoinFields({ source, collections }: { source: Source; collections: string[] }) {
+function JoinFields({ source, databases }: { source: Source; databases: Record<string, string[]> }) {
+  const [db, setDB] = useState(source.database);
+  const collections = databases[db] ?? [];
   const [selection, setSelection] = useState('');
-  const target = collections.includes(selection) ? selection : collections.find(c => c !== source.collection) ?? source.collection;
+  const target = collections.includes(selection) ? selection : collections.find(c => db !== source.database || c !== source.collection) ?? collections[0];
   const [suggestions, setSuggestions] = useState<DatasetField[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     setSuggestions([]); setError('');
-    api('workspace/preview', 'POST', pipelineBody({ ...source, collection: target }, '[{"$limit":1}]'), controller.signal)
+    if (!target) return;
+    api('workspace/preview', 'POST', pipelineBody({ ...source, database: db, collection: target }, '[{"$limit":1}]'), controller.signal)
       .then(r => r.json()).then((result: Sample) => { if (!controller.signal.aborted) setSuggestions(result.fields); })
       .catch(reason => { if (!controller.signal.aborted) setError(message(reason)); });
     return () => controller.abort();
-  }, [source.connectionId, source.database, target]);
+  }, [source.connectionId, db, target]);
   return <>
-    <label>Join collection<select name="from" value={target} onChange={e => setSelection(e.target.value)}>
+    <label>{t("Join database")}<select name="foreignDatabase" value={db} onChange={e => { setDB(e.target.value); setSelection(''); }}>
+      {Object.keys(databases).map(name => <option key={name}>{name}</option>)}
+    </select></label>
+    <label>{t("Join collection")}<select name="from" value={target} onChange={e => setSelection(e.target.value)}>
       {collections.map(c => <option key={c}>{c}</option>)}
     </select></label>
-    <label>Foreign field<input name="foreignField" key={target} required list="join-fields" defaultValue="_id" />
+    <label>{t("Foreign field")}<input name="foreignField" key={target} required list="join-fields" defaultValue="_id" />
       <datalist id="join-fields">{suggestions.map(f => <option key={f.name} value={f.name} />)}</datalist></label>
-    {error && <p className="stage-hint" role="status">Field suggestions unavailable. {error} You can enter a field name.</p>}
-    <label>Output field<input name="as" key={target} required defaultValue={target.replace(/[^a-zA-Z0-9_]/g, '_') + '_match'} /></label>
-    <label className="join-unwind"><input name="unwind" type="checkbox" defaultChecked />One row per match</label>
-    <p className="stage-hint">Adds an <code>$unwind</code> stage and skips unmatched rows. Clear to keep matches in an array.</p>
+    {error && <p className="stage-hint" role="status">{t("Field suggestions unavailable. ")}{error}{t(" You can enter a field name.")}</p>}
+    <label>{t("Output field")}<input name="as" key={db + ':' + target} required defaultValue={(target || '').replace(/[^a-zA-Z0-9_]/g, '_') + '_match'} /></label>
+    <label className="join-unwind"><input name="unwind" type="checkbox" defaultChecked />{t("One row per match")}</label>
+    <p className="stage-hint">{t("Adds an ")}<code>$unwind</code>{t(" stage and skips unmatched rows. Clear to keep matches in an array.")}</p>
   </>;
 }
 
 function ExecutionPlan({ value }: { value: Plan }) {
-  return <section className="execution-plan" aria-label="Execution plan">
-    <h3>Execution plan</h3>
-    <p>Measured with a {value.rowLimit}-row output limit.</p>
+  return <section className="execution-plan" aria-label={t("Execution plan")}>
+    <h3>{t("Execution plan")}</h3>
+    <p>{t("Measured with a ")}{value.rowLimit}{t("-row output limit.")}</p>
     <dl>
-      <div><dt>Documents scanned</dt><dd>{value.documentsExamined?.toLocaleString() ?? 'Unavailable'}</dd></div>
-      <div><dt>Index entries scanned</dt><dd>{value.keysExamined?.toLocaleString() ?? 'Unavailable'}</dd></div>
-      <div><dt>Indexes used</dt><dd>{value.indexesUsed === null ? 'Unavailable' : value.indexesUsed.length === 0 ? 'None' :
+      <div><dt>{t("Documents scanned")}</dt><dd>{value.documentsExamined?.toLocaleString(document.documentElement.lang) ?? t('Unavailable')}</dd></div>
+      <div><dt>{t("Index entries scanned")}</dt><dd>{value.keysExamined?.toLocaleString(document.documentElement.lang) ?? t('Unavailable')}</dd></div>
+      <div><dt>{t("Indexes used")}</dt><dd>{value.indexesUsed === null ? t('Unavailable') : value.indexesUsed.length === 0 ? t('None') :
         <ul>{value.indexesUsed.map(index => <li key={index}><code>{index}</code></li>)}</ul>}</dd></div>
     </dl>
   </section>;
 }
 
-function StageBuilder({ source, collections, sample, append }: {
-  source: Source; collections: string[]; sample: Sample | null; append: (...stages: string[]) => void;
+function StageBuilder({ source, databases, sample, append }: {
+  source: Source; databases: Record<string, string[]>; sample: Sample | null; append: (...stages: string[]) => void;
 }) {
   const [operation, choose] = useState('$match');
   const [field, setField] = useState<string | null>(null);
   const [value, setValue] = useState('');
   const [direction, setDirection] = useState('-1');
+  const [comparison, setComparison] = useState('$eq');
   const [error, setError] = useState('');
   const names = sample?.fields.map(item => item.name) ?? [];
   const name = field ?? names.find(item => item !== '_id') ?? names[0] ?? '';
@@ -106,6 +114,9 @@ function StageBuilder({ source, collections, sample, append }: {
   const example = sample?.rows.find(row => row[index] != null)?.[index];
   const exampleText = example == null ? '' : String(example);
   const kind = sample?.fields[index]?.type;
+  const comparisons = kind === 'NUMBER' ? ['$eq', '$ne', '$gt', '$gte', '$lt', '$lte'] : ['$eq', '$ne'];
+  const predicate = comparisons.includes(comparison) ? comparison : '$eq';
+  const labels: Record<string, string> = { $eq: 'Equals', $ne: 'Does not equal', $gt: 'Greater than', $gte: 'At least', $lt: 'Less than', $lte: 'At most' };
   const active = operations.find(item => item.op === operation)!;
   function insert(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError('');
@@ -113,14 +124,15 @@ function StageBuilder({ source, collections, sample, append }: {
       if (operation === '$lookup') {
         const form = new FormData(event.currentTarget);
         const from = String(form.get('from'));
+        const database = String(form.get('foreignDatabase'));
         const foreignField = String(form.get('foreignField')).trim();
         const alias = String(form.get('as')).trim();
         const paths = [name, foreignField, alias];
-        if (!collections.includes(from) || paths.some(path => !path || /[\\\0]/.test(path) ||
+        if (!databases[database]?.includes(from) || paths.some(path => !path || /[\\\0]/.test(path) ||
           path.split('.').some(part => !part || part.startsWith('$') || part.trim() !== part))) {
-          throw new Error('Choose an available collection and use dotted field names without empty or dollar-prefixed segments.');
+          throw new Error(t('Choose an available collection and use dotted field names without empty or dollar-prefixed segments.'));
         }
-        const lookup = JSON.stringify({ $lookup: { from, localField: name, foreignField, as: alias } }, null, 2);
+        const lookup = JSON.stringify({ $lookup: { from: database === source.database ? from : { db: database, coll: from }, localField: name, foreignField, as: alias } }, null, 2);
         const stages = [lookup];
         if (form.has('unwind')) stages.push(JSON.stringify({ $unwind: '$' + alias }));
         append(...stages);
@@ -135,28 +147,32 @@ function StageBuilder({ source, collections, sample, append }: {
       else {
         let literal = value || exampleText;
         if (kind === 'NUMBER') {
-          if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(literal)) throw new Error('Enter a JSON number for this numeric field.');
+          if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(literal)) throw new Error(t('Enter a JSON number for this numeric field.'));
         } else if (kind === 'BOOLEAN') {
-          if (!['true', 'false'].includes(literal)) throw new Error('Enter true or false for this field.');
+          if (!['true', 'false'].includes(literal)) throw new Error(t('Enter true or false for this field.'));
         } else literal = JSON.stringify(literal);
-        operand = '{ ' + key + ': ' + literal + ' }';
+        operand = '{ ' + key + ': ' + (predicate === '$eq' ? literal : '{ ' + JSON.stringify(predicate) + ': ' + literal + ' }') + ' }';
       }
       append('{ ' + JSON.stringify(operation) + ': ' + operand + ' }');
     } catch (err) { setError(message(err)); }
   }
   return <form className="stage-builder" onSubmit={insert}>
-    <h3><Icon name="layers" /> Stage builder</h3>
-    <label>Operation<select value={operation} onChange={e => { choose(e.target.value); setValue(''); setError(''); }}>{operations.map(item =>
-      <option key={item.op} value={item.op}>{item.title} · {item.op}</option>)}</select></label>
-    <p className="stage-hint">{active.hint}</p>
-    {operation !== '$limit' && <label>{operation === '$lookup' ? 'Local field' : 'Field'}<input list="workspace-fields" required value={name} placeholder="Field name" onChange={e => { setField(e.target.value); setValue(''); }} />
+    <h3><Icon name="layers" />{t(" Stage builder")}</h3>
+    <label>{t("Operation")}<select value={operation} onChange={e => { choose(e.target.value); setValue(''); setError(''); }}>{operations.map(item =>
+      <option key={item.op} value={item.op}>{t(item.title)} · {item.op}</option>)}</select></label>
+    <p className="stage-hint">{t(active.hint)}</p>
+    {operation !== '$limit' && <label>{operation === '$lookup' ? t('Local field') : t('Field')}<input list="workspace-fields" required value={name} placeholder={t("Field name")} onChange={e => { setField(e.target.value); setValue(''); }} />
       <datalist id="workspace-fields">{names.map(item => <option key={item} value={item} />)}</datalist></label>}
-    {operation === '$lookup' && <JoinFields source={source} collections={collections} />}
-    {operation === '$match' && <label>Equals<input value={value} placeholder={exampleText || 'Value'} required={example == null} onChange={e => setValue(e.target.value)} /></label>}
-    {operation === '$sort' && <label>Order<select value={direction} onChange={e => setDirection(e.target.value)}>
-      <option value="-1">Descending</option><option value="1">Ascending</option></select></label>}
-    {operation === '$limit' && <label>Rows<input type="number" min="1" step="1" value={value} placeholder="10" onChange={e => setValue(e.target.value)} /></label>}
-    <button className="secondary add-stage"><Icon name="plus" />Add stage</button>
+    {operation === '$lookup' && <JoinFields source={source} databases={databases} />}
+    {operation === '$match' && <>
+      <label>{t('Comparison')}<select value={predicate} onChange={e => setComparison(e.target.value)}>
+        {comparisons.map(op => <option key={op} value={op}>{t(labels[op])}</option>)}</select></label>
+      <label>{t('Value')}<input value={value} placeholder={exampleText || t('Value')} required={example == null} onChange={e => setValue(e.target.value)} /></label>
+    </>}
+    {operation === '$sort' && <label>{t("Order")}<select value={direction} onChange={e => setDirection(e.target.value)}>
+      <option value="-1">{t("Descending")}</option><option value="1">{t("Ascending")}</option></select></label>}
+    {operation === '$limit' && <label>{t("Rows")}<input type="number" min="1" step="1" value={value} placeholder="10" onChange={e => setValue(e.target.value)} /></label>}
+    <button className="secondary add-stage"><Icon name="plus" />{t("Add stage")}</button>
     {error && <Alert>{error}</Alert>}
   </form>;
 }
@@ -172,18 +188,18 @@ export function Workbench({ items, initialID, owner }: { items: Connection[]; in
   const collection = collections.includes(coll) ? coll : collections[0];
   const [pipeline, setPipeline] = useState('[\n]');
   return <>
-    <div className="work-heading"><h1 id="page-title" tabIndex={-1}>Pipeline workspace</h1><p>Build an aggregation and explore its output before connecting a report.</p></div>
-    {!connection ? <section className="panel"><Empty icon="database" title="No connections yet">{owner ? <><a href="#connections">Open Connections</a> to add a source.</> : 'Ask a workspace owner to add a source.'}</Empty></section> :
-    <><section className="source-bar" aria-label="Data source"><span className="source-mark"><Icon name="database" /></span>
-      <label>Connection<select value={connection.id} onChange={e => { setID(e.target.value); setDB(''); setColl(''); }}>{items.map(item => <option key={item.id}>{item.id}</option>)}</select></label>
-      <Icon name="right" /><label>Database<select value={database ?? ''} onChange={e => { setDB(e.target.value); setColl(''); }}>{databases.map(name => <option key={name}>{name}</option>)}</select></label>
-      <Icon name="right" /><label>Collection<select value={collection ?? ''} onChange={e => setColl(e.target.value)}>{collections.map(name => <option key={name}>{name}</option>)}</select></label>
-    </section>{collection ? <Pipeline key={JSON.stringify([connection.id, connection.revision, database, collection, collections])} source={{ connectionId: connection.id, database, collection }} collections={collections} pipeline={pipeline} edit={setPipeline} owner={owner} /> :
-      <section className="panel"><Empty icon="folder" title="No collection selected">Choose a connection with an available collection.</Empty></section>}</>}
+    <div className="work-heading"><h1 id="page-title" tabIndex={-1}>{t("Pipeline workspace")}</h1><p>{t("Build an aggregation and explore its output before connecting a report.")}</p></div>
+    {!connection ? <section className="panel"><Empty icon="database" title={t("No connections yet")}>{owner ? <><a href="#connections">{t("Open Connections")}</a>{t(" to add a source.")}</> : t('Ask a workspace owner to add a source.')}</Empty></section> :
+    <><section className="source-bar" aria-label={t("Data source")}><span className="source-mark"><Icon name="database" /></span>
+      <label>{t("Connection")}<select value={connection.id} onChange={e => { setID(e.target.value); setDB(''); setColl(''); }}>{items.map(item => <option key={item.id}>{item.id}</option>)}</select></label>
+      <Icon name="right" /><label>{t("Database")}<select value={database ?? ''} onChange={e => { setDB(e.target.value); setColl(''); }}>{databases.map(name => <option key={name}>{name}</option>)}</select></label>
+      <Icon name="right" /><label>{t("Collection")}<select value={collection ?? ''} onChange={e => setColl(e.target.value)}>{collections.map(name => <option key={name}>{name}</option>)}</select></label>
+    </section>{collection ? <Pipeline key={JSON.stringify([connection.id, connection.revision, database, collection, collections])} source={{ connectionId: connection.id, database, collection }} databases={connection.databases} pipeline={pipeline} edit={setPipeline} owner={owner} /> :
+      <section className="panel"><Empty icon="folder" title={t("No collection selected")}>{t("Choose a connection with an available collection.")}</Empty></section>}</>}
   </>;
 }
 
-function Pipeline({ source, collections, pipeline, edit, owner }: { source: Source; collections: string[]; pipeline: string; edit: (value: string) => void; owner: boolean }) {
+function Pipeline({ source, databases, pipeline, edit, owner }: { source: Source; databases: Record<string, string[]>; pipeline: string; edit: (value: string) => void; owner: boolean }) {
   const [sample, setSample] = useState<Sample | null>(null);
   const [preview, setPreview] = useState<{ text: string; result: Sample } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -251,43 +267,43 @@ function Pipeline({ source, collections, pipeline, edit, owner }: { source: Sour
     editor.current?.focus();
   }
   return <>
-    <section className="work-panel"><header className="work-panel-title"><h2><Icon name="terminal" />Aggregation pipeline</h2>
-      <span className="mode"><Icon name="lock" />Read only</span></header>
+    <section className="work-panel"><header className="work-panel-title"><h2><Icon name="terminal" />{t("Aggregation pipeline")}</h2>
+      <span className="mode"><Icon name="lock" />{t("Read only")}</span></header>
       <div className="editor-split"><div className="editor-column">
         <div className="editor-frame"><div className="editor-caption"><span>pipeline.json</span><span>JSON</span></div>
           <div className="code-surface"><pre className="syntax-view" aria-hidden="true" ref={syntax}>{highlighted}{'\n'}</pre>
-            <textarea ref={editor} aria-label="Aggregation pipeline" className="pipeline-input" value={pipeline} spellCheck={false} autoCapitalize="off" autoComplete="off" onChange={e => change(e.target.value)}
+            <textarea ref={editor} aria-label={t("Aggregation pipeline")} className="pipeline-input" value={pipeline} spellCheck={false} autoCapitalize="off" autoComplete="off" onChange={e => change(e.target.value)}
               onScroll={e => { if (syntax.current) { syntax.current.scrollTop = e.currentTarget.scrollTop; syntax.current.scrollLeft = e.currentTarget.scrollLeft; } }}
               onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void run(); } }} /></div>
-          <div className="editor-status">{stageCount === null ? 'Editing JSON' : stageCount + (stageCount === 1 ? ' stage' : ' stages')}</div></div>
-        <div className="run-toolbar"><button className="primary" disabled={busy} onClick={run}><Icon name="play" />{busy ? 'Running…' : 'Run preview'}</button>
-          <button className="secondary" disabled={explaining} onClick={explain}><Icon name="search" />{explaining ? 'Explaining…' : 'Explain'}</button>
-          <kbd>Ctrl / ⌘ + Enter to preview</kbd></div>
-        <span role="status" className="sr-only">{explaining ? 'Running Explain.' : plan ? 'Execution plan ready.' : ''}</span>
+          <div className="editor-status">{stageCount === null ? t('Editing JSON') : stageCount + (stageCount === 1 ? t(' stage') : t(' stages'))}</div></div>
+        <div className="run-toolbar"><button className="primary" disabled={busy} onClick={run}><Icon name="play" />{busy ? t('Running…') : t('Run preview')}</button>
+          <button className="secondary" disabled={explaining} onClick={explain}><Icon name="search" />{explaining ? t('Explaining…') : t('Explain')}</button>
+          <kbd>{t("Ctrl / ⌘ + Enter to preview")}</kbd></div>
+        <span role="status" className="sr-only">{explaining ? t('Running Explain.') : plan ? t('Execution plan ready.') : ''}</span>
         {planError && <Alert>{planError}</Alert>}
         {plan && <ExecutionPlan value={plan} />}
         {error && <Alert>{error}</Alert>}
-      </div><StageBuilder source={source} collections={collections} sample={result ?? sample} append={add} /></div>
+      </div><StageBuilder source={source} databases={databases} sample={result ?? sample} append={add} /></div>
     </section>
-    <section className="work-panel output" aria-busy={busy || sampling}><header className="work-panel-title"><h2><Icon name="grid" />Output preview</h2>
-      {result && <span className="sample-count" role="status">{result.rows.length} {result.rows.length === 1 ? 'row' : 'rows'} · {result.fields.length} {result.fields.length === 1 ? 'field' : 'fields'}</span>}</header>
-      <div className="output-toolbar"><div className="view-switch" role="group" aria-label="Preview view">{(['rows', 'fields'] as const).map(tab =>
-        <button key={tab} aria-pressed={tab === view} onClick={() => setView(tab)}>{tab === 'rows' ? 'Rows' : 'Fields'}</button>)}</div>
-        {launch ? <a className="secondary" target="_blank" rel="noopener noreferrer" href={launch.url}>Open in Looker Studio <Icon name="arrow" /></a> :
-          <button className="secondary launch-button" disabled={!result?.fields.length || busy} onClick={() => setPublish(true)}>Open in Looker Studio <Icon name="arrow" /></button>}</div>
-      {launch && <div role="status" className="saved-notice"><p>Saved as <strong>{launch.datasetId}</strong>.</p><p>{owner ? <>In <a href="#tokens">Access tokens</a>, issue a key that covers this dataset’s fields and any others you report on through this gateway.</> : 'Ask an owner for a key that covers this dataset’s fields and your other datasets on this gateway.'} Reauthorizing replaces the gateway’s saved key. Reopen the Looker Studio link afterward.</p></div>}
-      {!result ? <div className="result-note" role="status">{busy || sampling && empty ? 'Loading preview…' : empty && sampleError ? sampleError + ' Use Run preview to retry.' : 'Run preview to see the rows and fields for this pipeline.'}</div> :
-        view === 'fields' ? <div className="table-scroll" role="region" aria-label="Preview fields" tabIndex={0}><table><thead><tr><th>Field</th><th>Looker Studio type</th></tr></thead>
-          <tbody>{result.fields.map(field => <tr key={field.name}><td>{field.name}</td><td>{field.type}</td></tr>)}</tbody></table>{!result.fields.length && <p className="result-note">No fields returned.</p>}</div> :
-        result.rows.length ? <div className="table-scroll" role="region" aria-label="Preview results" tabIndex={0}><table><thead><tr>{result.fields.map(field =>
+    <section className="work-panel output" aria-busy={busy || sampling}><header className="work-panel-title"><h2><Icon name="grid" />{t("Output preview")}</h2>
+      {result && <span className="sample-count" role="status">{result.rows.length} {result.rows.length === 1 ? t('row') : t('rows')} · {result.fields.length} {result.fields.length === 1 ? t('field') : t('fields')}</span>}</header>
+      <div className="output-toolbar"><div className="view-switch" role="group" aria-label={t("Preview view")}>{(['rows', 'fields'] as const).map(tab =>
+        <button key={tab} aria-pressed={tab === view} onClick={() => setView(tab)}>{tab === 'rows' ? t('Rows') : t('Fields')}</button>)}</div>
+        {launch ? <a className="secondary" target="_blank" rel="noopener noreferrer" href={launch.url}>{t("Open in Looker Studio ")}<Icon name="arrow" /></a> :
+          <button className="secondary launch-button" disabled={!result?.fields.length || busy} onClick={() => setPublish(true)}>{t("Open in Looker Studio ")}<Icon name="arrow" /></button>}</div>
+      {launch && <div role="status" className="saved-notice"><p>{t("Saved as ")}<strong>{launch.datasetId}</strong>.</p><p>{owner ? <>{t("In ")}<a href="#tokens">{t("Access tokens")}</a>{t(", issue a key that covers this dataset’s fields and any others you report on through this gateway.")}</> : t('Ask an owner for a key that covers this dataset’s fields and your other datasets on this gateway.')}{t(" Reauthorizing replaces the gateway’s saved key. Reopen the Looker Studio link afterward.")}</p></div>}
+      {!result ? <div className="result-note" role="status">{busy || sampling && empty ? t('Loading preview…') : empty && sampleError ? sampleError + t(' Use Run preview to retry.') : t('Run preview to see the rows and fields for this pipeline.')}</div> :
+        view === 'fields' ? <div className="table-scroll" role="region" aria-label={t("Preview fields")} tabIndex={0}><table><thead><tr><th>{t("Field")}</th><th>{t("Looker Studio type")}</th></tr></thead>
+          <tbody>{result.fields.map(field => <tr key={field.name}><td>{field.name}</td><td>{field.type}</td></tr>)}</tbody></table>{!result.fields.length && <p className="result-note">{t("No fields returned.")}</p>}</div> :
+        result.rows.length ? <div className="table-scroll" role="region" aria-label={t("Preview results")} tabIndex={0}><table><thead><tr>{result.fields.map(field =>
           <th key={field.name}>{field.name}<span className="col-type">{field.type}</span></th>)}</tr></thead><tbody>{result.rows.map((row, i) => <tr key={i}>
-            {row.map((cell, j) => <td key={j}>{cell === null ? <em>null</em> : String(cell)}</td>)}</tr>)}</tbody></table></div> : <p className="result-note">No rows returned. Try adjusting the filter.</p>}
+            {row.map((cell, j) => <td key={j}>{cell === null ? <em>null</em> : String(cell)}</td>)}</tr>)}</tbody></table></div> : <p className="result-note">{t("No rows returned. Try adjusting the filter.")}</p>}
     </section>
-    {publish && <ActionForm title="Open in Looker Studio" confirm="Save and open" close={() => setPublish(false)} submit={async () => {
+    {publish && <ActionForm title={t("Open in Looker Studio")} confirm={t("Save and open")} close={() => setPublish(false)} submit={async () => {
       await openLooker(() => api('workspace/open', 'POST', pipelineBody(source, pipeline, id)), published => { setLaunch(published); setPublish(false); });
-    }}><p>Save this pipeline and its output fields as a reusable dataset.</p>
-      <label>Dataset ID<input autoFocus required pattern="[a-zA-Z0-9_\-]{1,64}" maxLength={64} value={id} placeholder="e.g. orders_by_region" onChange={e => setID(e.target.value)} /></label>
-      <p className="hint"><Icon name="key" />Looker Studio needs a reporting token with a grant for this dataset. {owner ? 'Create one in Access tokens after saving.' : 'Ask a workspace owner for access after saving.'}</p>
+    }}><p>{t("Save this pipeline and its output fields as a reusable dataset.")}</p>
+      <label>{t("Dataset ID")}<input autoFocus required pattern="[a-zA-Z0-9_\-]{1,64}" maxLength={64} value={id} placeholder="e.g. orders_by_region" onChange={e => setID(e.target.value)} /></label>
+      <p className="hint"><Icon name="key" />{t("Looker Studio needs a reporting token with a grant for this dataset. ")}{owner ? t('Create one in Access tokens after saving.') : t('Ask a workspace owner for access after saving.')}</p>
     </ActionForm>}
   </>;
 }

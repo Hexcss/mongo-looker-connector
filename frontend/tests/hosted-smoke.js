@@ -3,7 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox } from 'playwright';
 import { verifyDatasets, verifyWorkbench } from './hosted-datasets.js';
+import { verifyReference } from './hosted-reference.js';
 import { verifyJoin } from './hosted-join.js';
+import { verifyBenchmark } from './hosted-benchmark.js';
 
 // Only the launcher sees the operator credentials. Never log its single-use URL.
 const helper = fileURLToPath(new URL('../../deploy/sandbox/hosted_console.py', import.meta.url));
@@ -47,10 +49,16 @@ try {
   for (const [label, value] of [['Connection', 'demo'], ['Database', 'mlc-sandbox'], ['Collection', 'orders']]) {
     await page.getByRole('combobox', { name: label, exact: true }).selectOption(value);
   }
-  await page.getByLabel('Aggregation pipeline').fill(JSON.stringify([
+  const largestOrder = [
     { $sort: { amount: -1 } }, { $limit: 1 }, { $project: { _id: 1, amount: 1 } }
-  ]));
-  const preview = page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/admin/workspace/preview');
+  ];
+  await page.getByLabel('Aggregation pipeline').fill(JSON.stringify(largestOrder));
+  const preview = page.waitForResponse(r => {
+    if (new URL(r.url()).pathname !== '/api/v1/admin/workspace/preview') return false;
+    const body = r.request().postDataJSON();
+    return body.connectionId === 'demo' && body.database === 'mlc-sandbox' && body.collection === 'orders' &&
+      JSON.stringify(body.pipeline) === JSON.stringify(largestOrder);
+  });
   await page.getByRole('button', { name: 'Run preview' }).click();
   const response = await preview;
   await checkWrite(response, 200);
@@ -61,6 +69,8 @@ try {
     await verifyDatasets(page, origin);
     await verifyWorkbench(page, origin);
   }
+  if (process.env.MLC_SMOKE_REFERENCE === '1') await verifyReference(page);
+  if (process.env.MLC_SMOKE_BENCHMARK === '1') await verifyBenchmark(page);
   const replay = await browser.newPage();
   try { await replay.goto(entry.href); } catch { throw new Error('Could not verify consumed login ticket'); }
   await replay.getByText(/link expired or has already been used/i).waitFor();

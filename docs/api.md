@@ -73,7 +73,17 @@ A handled error looks like `{"error":{"code":"not_found","message":"Connection o
 | 502 | `database_error` | The driver could not complete the operation |
 | 504 | `timeout` | The database operation exceeded the request deadline |
 
-### Filter by a UTC date range
+### Filter pipeline output
+
+On `POST /api/v1/query`, raw and published sources accept optional `dimensionFilters`. Groups combine with AND. Within a group, terms combine with OR and each term matches any listed value. The gateway applies the predicates after the source pipeline. Published sources require a grant for every filtered field, including fields omitted from `fields`. The filtered query uses its own permission-scoped cache entry.
+
+```json
+{"connectionId":"demo","database":"sales","collection":"orders","fields":["amount"],"dimensionFilters":[[{"field":"region","type":"TEXT","values":["North","West"]}],[{"field":"paid","type":"BOOLEAN","values":[true]}]]}
+```
+
+Supply 1–32 nonempty groups, up to 128 total JSON scalar values, and one of `TEXT`, `NUMBER` or `BOOLEAN` per term. The gateway accepts literal values and validates their types. A successful schema response with the header `X-MLC-Dimension-Filters: 1` advertises support for this request shape. [Looker Studio filter behavior](looker-studio.md#chart-filter-pushdown)
+
+## Filter by a UTC date range
 
 On `POST /api/v1/query`, add `"dateRange":{"field":"orderedAt","startDate":"2026-11-01","endDate":"2026-11-30"}` to filter a BSON date on the source documents before running the report pipeline. Both calendar dates are inclusive. The gateway uses a native MongoDB range from midnight UTC on the first day to midnight UTC after the last day, so MongoDB can use an index on the date field. Nested paths such as `order.createdAt` are supported. Keys that require escaped dots or backslashes, empty path components, and dollar-prefixed path components are excluded. Omit the range for unfiltered queries.
 

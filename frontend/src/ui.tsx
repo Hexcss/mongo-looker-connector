@@ -1,3 +1,4 @@
+import { t } from './locale';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { message } from './api';
@@ -28,7 +29,7 @@ export function Modal({ title, children, close, busy = false }: { title: string;
     return () => dialog.close();
   }, []);
   return <dialog ref={ref} aria-labelledby={titleID} onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
-    <header className="modal-title"><h2 id={titleID}>{title}</h2><button type="button" aria-label="Close dialog" className="icon-button" disabled={busy} onClick={close}><Icon name="close" /></button></header>
+    <header className="modal-title"><h2 id={titleID}>{title}</h2><button type="button" aria-label={t("Close dialog")} className="icon-button" disabled={busy} onClick={close}><Icon name="close" /></button></header>
     {children}
   </dialog>;
 }
@@ -49,8 +50,8 @@ export function ActionForm({ title, children, submit, close, confirm, danger = f
   return <Modal title={title} close={close} busy={busy}>
     <form onSubmit={send} autoComplete="off">
       <fieldset disabled={busy} className="form-fields">{children}{error && <Alert>{error}</Alert>}</fieldset>
-      <footer className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={close}>Cancel</button>
-        <button className={danger ? 'danger' : 'primary'} disabled={busy}>{busy ? 'Working…' : confirm}</button></footer>
+      <footer className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={close}>{t("Cancel")}</button>
+        <button className={danger ? 'danger' : 'primary'} disabled={busy}>{busy ? t('Working…') : confirm}</button></footer>
     </form>
   </Modal>;
 }

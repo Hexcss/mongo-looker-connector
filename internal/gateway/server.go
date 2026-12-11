@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/Hexcss/mongo-looker-connector/internal/control"
+	"github.com/Hexcss/mongo-looker-connector/internal/diagnostic"
 	"github.com/Hexcss/mongo-looker-connector/internal/engine"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -23,6 +25,19 @@ import (
 const requestLimit = 256 << 10
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	_, route := s.mux.Handler(r)
+	// ServeMux can return a cleaned request path for a redirect. Only log
+	// registered method-qualified route templates.
+	method, _, _ := strings.Cut(route, " ")
+	switch method {
+	case "GET", "POST", "PUT", "DELETE":
+	default:
+		route = "unmatched"
+	}
+	diagnostic.Serve(w, r, "gateway", route, s.serve)
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.URL.RawQuery != "" && r.URL.Path != "/api/v1/collections" {
@@ -64,6 +79,13 @@ func (s *Server) routes(version, revision string) {
 }
 
 func (c connection) operationContext(parent context.Context) (context.Context, context.CancelFunc) {
+	if len(c.endpoints) > 0 {
+		databases := make(map[string]engine.ReferenceDatabase, len(c.databases))
+		for name := range c.databases {
+			databases[name] = engine.ReferenceDatabase{Database: c.database(name), Preference: c.endpoint(name).readPreference}
+		}
+		parent = engine.WithReferenceDatabases(parent, databases)
+	}
 	if c.timeout > 0 {
 		return context.WithTimeout(parent, c.timeout)
 	}
@@ -90,12 +112,26 @@ func (s *Server) listDatabases(w http.ResponseWriter, r *http.Request) {
 	defer closeClient()
 	ctx, cancel := c.operationContext(r.Context())
 	defer cancel()
-	names, err := c.client.ListDatabaseNames(discoveryContext{ctx}, bson.D{})
-	if err != nil {
-		operationError(w, ctx, err)
-		return
+	// A provider can expose one hostname per database. Discover only through
+	// endpoints for which this principal has at least one collection grant.
+	clients := make(map[*mongo.Client][]string)
+	for name := range c.databases {
+		client := c.database(name).Client()
+		clients[client] = append(clients[client], name)
 	}
-	names = slices.DeleteFunc(names, func(name string) bool { return c.databases[name] == nil })
+	names := []string{}
+	for client, visible := range clients {
+		found, err := client.ListDatabaseNames(discoveryContext{ctx}, bson.D{})
+		if err != nil {
+			operationError(w, ctx, err)
+			return
+		}
+		for _, name := range found {
+			if slices.Contains(visible, name) {
+				names = append(names, name)
+			}
+		}
+	}
 	slices.Sort(names)
 	reply(w, http.StatusOK, map[string][]string{"databases": names})
 }
@@ -130,7 +166,7 @@ func (s *Server) listCollections(w http.ResponseWriter, r *http.Request) {
 	parent, cancel := c.operationContext(r.Context())
 	defer cancel()
 	ctx := discoveryContext{parent}
-	database := c.client.Database(db)
+	database := c.database(db)
 	opts := options.ListCollections().SetNameOnly(true)
 	cursor, err := database.ListCollections(ctx, bson.D{}, opts)
 	var commandErr mongo.CommandError
@@ -171,6 +207,7 @@ type reportRequest struct {
 	fields     []string
 	dateRange  *engine.DateRange
 	filters    map[string]json.RawMessage
+	dimensions engine.DimensionFilters
 }
 
 // Decode the envelope separately from the pipeline. Each key must appear
@@ -180,7 +217,7 @@ func parseReport(body []byte) (reportRequest, error) {
 	var rawDates json.RawMessage
 	fields := map[string]any{
 		"connectionId": &req.connection, "database": &req.database, "collection": &req.collection,
-		"pipeline": &req.pipeline, "fields": &req.fields, "dateRange": &rawDates, "filters": &req.filters,
+		"pipeline": &req.pipeline, "fields": &req.fields, "dateRange": &rawDates, "filters": &req.filters, "dimensionFilters": &req.dimensions,
 	}
 	if err := decodeReportObject(body, fields); err != nil {
 		return req, err
@@ -193,7 +230,7 @@ func parseReport(body []byte) (reportRequest, error) {
 		}
 		req.dateRange = dates
 	}
-	if (fields["filters"] == nil && (req.filters == nil || req.connection != control.DatasetConnection)) || !reportConnectionID(req.connection) || !validName(req.database) || !validName(req.collection) ||
+	if (fields["dimensionFilters"] == nil && len(req.dimensions) == 0) || (fields["filters"] == nil && (req.filters == nil || req.connection != control.DatasetConnection)) || !reportConnectionID(req.connection) || !validName(req.database) || !validName(req.collection) ||
 		(fields["fields"] == nil && req.fields == nil) || (len(req.pipeline) > 0 && req.pipeline[0] != '[') {
 		return req, engine.ErrInvalid
 	}
@@ -237,9 +274,12 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req, err := parseReport(body)
-	if err != nil || (req.dateRange != nil && r.Pattern != "POST /api/v1/query" && !(r.Pattern == "POST /api/v1/admin/preview" && req.connection == control.DatasetConnection)) {
+	if err != nil || (req.dimensions != nil && r.Pattern != "POST /api/v1/query") || (req.dateRange != nil && r.Pattern != "POST /api/v1/query" && !(r.Pattern == "POST /api/v1/admin/preview" && req.connection == control.DatasetConnection)) {
 		invalidRequest(w)
 		return
+	}
+	if r.Pattern == "POST /api/v1/schema" {
+		w.Header().Set("X-MLC-Dimension-Filters", "1")
 	}
 	if req.connection == control.DatasetConnection {
 		s.datasetReport(w, r, req)
@@ -251,7 +291,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeClient()
-	coll := c.client.Database(req.database).Collection(req.collection)
+	coll := c.database(req.database).Collection(req.collection)
 	ctx, cancel := c.operationContext(r.Context())
 	defer cancel()
 	if r.Pattern == "POST /api/v1/schema" {
@@ -267,7 +307,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	if r.Pattern == "POST /api/v1/admin/preview" {
 		result, err = engine.Preview(ctx, coll, req.pipeline, req.fields)
 	} else {
-		result, err = engine.Query(ctx, coll, req.pipeline, req.fields, req.dateRange)
+		result, err = engine.Query(ctx, coll, req.pipeline, req.fields, req.dateRange, req.dimensions...)
 	}
 	if err != nil {
 		operationError(w, ctx, err)
@@ -289,7 +329,7 @@ func reply(w http.ResponseWriter, status int, value any) {
 }
 
 func fail(w http.ResponseWriter, status int, code, message string) {
-	reply(w, status, map[string]map[string]string{"error": {"code": code, "message": message}})
+	diagnostic.Fail(w, status, code, message, "", 0)
 }
 
 func invalidRequest(w http.ResponseWriter) {
@@ -301,14 +341,25 @@ func notConfigured(w http.ResponseWriter) {
 }
 
 func operationError(w http.ResponseWriter, ctx context.Context, err error) {
+	if pipelineFailure(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, engine.ErrInvalid):
 		invalidRequest(w)
 	case errors.Is(err, engine.ErrLimit):
 		fail(w, http.StatusRequestEntityTooLarge, "limit_exceeded", "Report exceeds a gateway limit.")
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) || mongo.IsTimeout(err):
-		fail(w, http.StatusGatewayTimeout, "timeout", "Database operation timed out.")
+		fail(w, http.StatusGatewayTimeout, "timeout", "Database operation timed out. Narrow the filter or inspect the indexes with Explain.")
 	default:
-		fail(w, http.StatusBadGateway, "database_error", "Database operation failed.")
+		var command mongo.CommandError
+		switch {
+		case errors.As(err, &command) && (command.Code == 13 || command.Code == 18):
+			diagnostic.Fail(w, http.StatusBadGateway, "database_error", "The database rejected the gateway credentials or read permissions. Ask an owner to check the connection.", "database_access", 0)
+		case mongo.IsNetworkError(err):
+			diagnostic.Fail(w, http.StatusBadGateway, "database_error", "The gateway could not reach the database. Check the connection and network, then retry.", "database_network", 0)
+		default:
+			fail(w, http.StatusBadGateway, "database_error", "The database could not run the operation. Check stage arguments and source field types.")
+		}
 	}
 }

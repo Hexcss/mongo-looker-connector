@@ -83,13 +83,25 @@ data "terraform_remote_state" "sandbox" {
 }
 
 locals {
-  sandbox = data.terraform_remote_state.sandbox.outputs
-  uri_env = { for i, id in keys(var.connections) : id => "MONGODB_URI_${i + 1}" }
-  demo = [{
-    id        = "demo"
-    uriEnv    = "MONGODB_URI"
-    databases = { (local.sandbox.database) = ["orders", "shipping_zones"] }
-  }]
+  sandbox               = data.terraform_remote_state.sandbox.outputs
+  uri_env               = { for i, id in keys(var.connections) : id => "MONGODB_URI_${i + 1}" }
+  benchmark_collections = ["bench_customers", "bench_order_lines", "bench_orders", "bench_products", "orders", "shipping_zones"]
+  demo = [
+    {
+      id        = "demo"
+      uriEnv    = "MONGODB_URI"
+      databases = { (local.sandbox.database) = local.benchmark_collections }
+    },
+    {
+      id              = "sales-lab"
+      uriEnv          = "MONGODB_URI"
+      databaseURIEnvs = { (local.sandbox.reference_database) = "MONGODB_REFERENCE_URI" }
+      databases = {
+        (local.sandbox.database)           = local.benchmark_collections
+        (local.sandbox.reference_database) = ["regions"]
+      }
+    }
+  ]
   named = [for id, c in var.connections : {
     id        = id
     uriEnv    = local.uri_env[id]
@@ -145,9 +157,9 @@ resource "google_cloud_run_v2_service" "gateway" {
         cpu_idle = true
       }
       dynamic "env" {
-        for_each = length(var.connections) == 0 ? [local.sandbox.mongodb_uri] : []
+        for_each = length(var.connections) == 0 ? { MONGODB_URI = local.sandbox.mongodb_uri, MONGODB_REFERENCE_URI = local.sandbox.reference_mongodb_uri } : {}
         content {
-          name  = "MONGODB_URI"
+          name  = env.key
           value = env.value
         }
       }

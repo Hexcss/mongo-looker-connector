@@ -77,9 +77,10 @@ jobs:
             terraform -chdir="$root" init -backend=false -input=false -lockfile=readonly
             terraform -chdir="$root" validate
           done
-      - name: Verify gateway connection plans
-        if: hashFiles('deploy/terraform/gateway/plan-tests/*.tftest.hcl') != ''
-        run: terraform -chdir=deploy/terraform/gateway test -test-directory=plan-tests -no-color
+      - name: Verify sandbox and gateway plans
+        run: |
+          terraform -chdir=deploy/terraform/sandbox test -test-directory=plan-tests -no-color
+          terraform -chdir=deploy/terraform/gateway test -test-directory=plan-tests -no-color
       - name: Verify the loopback console launcher
         run: python3 -B deploy/sandbox/console_test.py
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6

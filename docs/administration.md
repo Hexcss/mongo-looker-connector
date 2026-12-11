@@ -108,3 +108,9 @@ All admin API routes use `/api/v1/admin`. For writes and preview, send JSON and 
 The synthetic [sandbox verification](../deploy/sandbox/smoke.py) covers creation, two kinds of edits, preview, issuance, use, rejection outside scope, revocation, and deletion. Run it with `VERIFY_ADMIN=1` on the default sandbox fixture.
 
 To exercise dataset publishing in the hosted console, set `PROJECT_ID`, `OPERATOR_ACCOUNT`, and `HOSTED_CONSOLE_URL`, then run `MLC_SMOKE_DATASETS=1 node frontend/tests/hosted-smoke.js`. It publishes a temporary dataset, checks filtered rows and a field-scoped grant, revokes its token, and deletes the dataset.
+
+## Interface language
+
+Use the language selector on the sign-in page or in the console header to switch between English and Spanish. The initial setting follows the browser. The console remembers an explicit selection on that browser. Switching in the editor preserves the current pipeline and its MongoDB field names.
+
+The **Filter documents** stage accepts equality and inequality predicates. Numeric fields also offer greater-than and less-than comparisons, including inclusive bounds. Edit the JSON to combine predicates with `$and`, `$or`, `$in` and other supported MongoDB operators. [Query reference](query.md)
