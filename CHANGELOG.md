@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.11.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.11.0)
+
+- Connect MCP clients to the gateway with expiring, revocable keys. Workspace owners can enable access, manage keys and copy Claude Code or Codex setup instructions.
+- Discover collections, run bounded queries and inspect index usage using existing gateway permissions. Keys with explicit authoring grants can save drafts for team review or publish new datasets with selected output fields. [MCP guide](docs/mcp.md)
+
 ## [0.10.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.10.0)
 
 - Publish a Looker Studio sales dataset from the sandbox ledger with order counts and euro revenue by day, region and channel. The publisher checks filtered totals and can issue a credential restricted to the six report fields.

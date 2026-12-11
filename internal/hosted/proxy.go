@@ -25,7 +25,7 @@ const cookieName = "__Host-mlc-session"
 const maxBody = 256 << 10
 
 var key = regexp.MustCompile("^[a-zA-Z0-9_-]{43}$")
-var privatePath = regexp.MustCompile(`^/api/v1/admin/((connections|datasets|tokens)(/[A-Za-z0-9_-]{1,64})?|users(/[a-f0-9]{64}(/reset-password)?)?|preview|me|password|bootstrap-owner|workspace/(open|preview|explain|looker/[A-Za-z0-9_-]{1,64}))$`)
+var privatePath = regexp.MustCompile(`^/api/v1/admin/(mcp(/tokens(/[a-f0-9]{32})?)?|(connections|datasets|tokens)(/[A-Za-z0-9_-]{1,64})?|users(/[a-f0-9]{64}(/reset-password)?)?|preview|me|password|bootstrap-owner|workspace/(open|preview|explain|drafts(/[0-9a-f]{64})?|looker/[A-Za-z0-9_-]{1,64}))$`)
 
 //go:embed login.html
 var landing string
@@ -108,6 +108,10 @@ func (p *proxy) serve(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
+	if r.URL.Path == "/mcp" {
+		p.serveMCP(w, r)
+		return
+	}
 	if p.reporting(w, r) {
 		return
 	}

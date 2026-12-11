@@ -88,10 +88,10 @@ class ConsoleServer(ThreadingHTTPServer):
 # Accept only the embedded UI and known administration/report routes. Paths are forwarded verbatim.
 ID = r"[A-Za-z0-9_-]{1,128}"
 ROUTES = {
-    "GET": re.compile(r"/(?:health|version|admin/(?:console\.(?:css|js)|icons\.svg)?|api/v1/(?:admin/(?:connections|datasets|tokens|me|users|workspace/looker/" + ID + r")|connections(?:/" + ID + r"/databases)?|collections))"),
-    "POST": re.compile(r"/api/v1/(?:admin/(?:connections|datasets|tokens|preview|bootstrap-owner|users|users/[a-f0-9]{64}/reset-password|workspace/(?:preview|explain|open))|schema|query)"),
-    "PUT": re.compile(r"/api/v1/admin/(?:connections|datasets|users)/" + ID),
-    "DELETE": re.compile(r"/api/v1/admin/(?:connections|datasets|tokens)/" + ID),
+    "GET": re.compile(r"/(?:health|version|admin/(?:console\.(?:css|js)|icons\.svg)?|api/v1/(?:admin/(?:connections|datasets|tokens|mcp(?:/tokens)?|me|users|workspace/drafts(?:/[a-f0-9]{64})?|workspace/looker/" + ID + r")|connections(?:/" + ID + r"/databases)?|collections))"),
+    "POST": re.compile(r"/api/v1/(?:admin/(?:connections|datasets|tokens|mcp/tokens|preview|bootstrap-owner|users|users/[a-f0-9]{64}/reset-password|workspace/(?:preview|explain|open))|schema|query)"),
+    "PUT": re.compile(r"/api/v1/admin/(?:mcp(?:/tokens/[0-9a-f]{32})?|(?:connections|datasets|users)/" + ID + r")"),
+    "DELETE": re.compile(r"/api/v1/admin/(?:workspace/drafts/[a-f0-9]{64}|mcp/tokens/[0-9a-f]{32}|(?:connections|datasets|tokens)/" + ID + r")"),
 }
 
 

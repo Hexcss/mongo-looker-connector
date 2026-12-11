@@ -62,6 +62,12 @@ func consoleAccess(a control.Account, r *http.Request) bool {
 	if a.Role != control.RoleEditor {
 		return false
 	}
+	if path == "/api/v1/admin/workspace/drafts" && r.Method == http.MethodGet {
+		return true
+	}
+	if strings.HasPrefix(path, "/api/v1/admin/workspace/drafts/") && draftID.MatchString(strings.TrimPrefix(path, "/api/v1/admin/workspace/drafts/")) {
+		return r.Method == http.MethodGet || r.Method == http.MethodDelete
+	}
 	switch r.Method {
 	case "GET":
 		return path == "/api/v1/admin/connections"

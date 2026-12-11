@@ -18,17 +18,7 @@ var connectorDeployment = regexp.MustCompile(`^[A-Za-z0-9_-]{8,256}$`)
 var gatewayOrigin = regexp.MustCompile(`^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[1-9][0-9]{0,4})?$`)
 
 func (s *Server) enableWorkspace() {
-	deployment, origin := os.Getenv("MLC_LOOKER_CONNECTOR_ID"), os.Getenv("MLC_LOOKER_GATEWAY_ORIGIN")
-	link := func(w http.ResponseWriter, id string) string {
-		if !connectorDeployment.MatchString(deployment) || !gatewayOrigin.MatchString(origin) {
-			fail(w, 503, "looker_unconfigured", "Set the Looker Studio connector deployment ID and public gateway origin for this installation.")
-			return ""
-		}
-		// SELECT_SINGLE stores the encoded option value emitted by Code.gs.
-		config, _ := json.Marshal(map[string]string{"gatewayOrigin": url.QueryEscape(origin), "connectionId": "%40datasets", "collection": id})
-		q := url.Values{"connectorId": {deployment}, "connectorConfig": {string(config)}}
-		return "https://lookerstudio.google.com/datasources/create?" + q.Encode()
-	}
+	s.enableQueryDrafts()
 	s.mux.HandleFunc("GET /api/v1/admin/workspace/looker/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if !connectionID.MatchString(id) {
@@ -39,120 +29,174 @@ func (s *Server) enableWorkspace() {
 			controlError(w, err)
 			return
 		}
-		if target := link(w, id); target != "" {
+		if target := workspaceLink(id); target != "" {
 			reply(w, 200, map[string]string{"datasetId": id, "url": target})
+		} else {
+			lookerUnconfigured(w)
 		}
 	})
-	run := func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			ID           string          `json:"id"`
-			ConnectionID string          `json:"connectionId"`
-			Database     string          `json:"database"`
-			Collection   string          `json:"collection"`
-			Pipeline     json.RawMessage `json:"pipeline"`
-		}
-		if !adminBody(w, r, &in) {
+	s.mux.HandleFunc("POST /api/v1/admin/workspace/explain", s.runWorkspace)
+	s.mux.HandleFunc("POST /api/v1/admin/workspace/preview", s.runWorkspace)
+	s.mux.HandleFunc("POST /api/v1/admin/workspace/open", s.runWorkspace)
+}
+
+func workspaceLink(id string) string {
+	deployment, origin := os.Getenv("MLC_LOOKER_CONNECTOR_ID"), os.Getenv("MLC_LOOKER_GATEWAY_ORIGIN")
+	if !connectorDeployment.MatchString(deployment) || !gatewayOrigin.MatchString(origin) {
+		return ""
+	}
+	// SELECT_SINGLE stores the encoded option value emitted by Code.gs.
+	config, _ := json.Marshal(map[string]string{"gatewayOrigin": url.QueryEscape(origin), "connectionId": "%40datasets", "collection": id})
+	q := url.Values{"connectorId": {deployment}, "connectorConfig": {string(config)}}
+	return "https://lookerstudio.google.com/datasources/create?" + q.Encode()
+}
+
+func lookerUnconfigured(w http.ResponseWriter) {
+	fail(w, 503, "looker_unconfigured", "Set the Looker Studio connector deployment ID and public gateway origin for this installation.")
+}
+
+func (s *Server) publishMCPDataset(w http.ResponseWriter, r *http.Request) {
+	token := reportToken(r)
+	if token == nil || !token.MCP || !token.AllowPublish {
+		fail(w, 403, "forbidden", "This credential cannot publish datasets.")
+		return
+	}
+	s.runWorkspace(w, r)
+}
+
+func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID           string          `json:"id"`
+		ConnectionID string          `json:"connectionId"`
+		Database     string          `json:"database"`
+		Collection   string          `json:"collection"`
+		Pipeline     json.RawMessage `json:"pipeline"`
+		Fields       []string        `json:"fields,omitempty"`
+	}
+	if !adminBody(w, r, &in) {
+		return
+	}
+	token := reportToken(r)
+	publish := token != nil || r.Pattern == "POST /api/v1/admin/workspace/open"
+	if token != nil && (!token.MCP || !token.AllowPublish || len(in.Fields) == 0) || token == nil && in.Fields != nil {
+		invalidRequest(w)
+		return
+	}
+	if !connectionID.MatchString(in.ConnectionID) || !validName(in.Database) || !validName(in.Collection) ||
+		len(in.Pipeline) == 0 || in.Pipeline[0] != '[' || (publish && !connectionID.MatchString(in.ID)) || (!publish && in.ID != "") {
+		invalidRequest(w)
+		return
+	}
+	var target string
+	if publish {
+		target = workspaceLink(in.ID)
+		if target == "" && token == nil {
+			lookerUnconfigured(w)
 			return
 		}
-		publish := r.Pattern == "POST /api/v1/admin/workspace/open"
-		if !connectionID.MatchString(in.ConnectionID) || !validName(in.Database) || !validName(in.Collection) ||
-			len(in.Pipeline) == 0 || in.Pipeline[0] != '[' || (publish && !connectionID.MatchString(in.ID)) || (!publish && in.ID != "") {
-			invalidRequest(w)
-			return
-		}
-		var target string
-		if publish {
-			target = link(w, in.ID)
-			if target == "" {
-				return
-			}
-		}
-		source, err := s.record(r.Context(), in.ConnectionID)
-		if err != nil {
-			controlError(w, err)
-			return
-		}
-		if err := authorizePipeline(source.Databases, in.Database, in.Collection, in.Pipeline); err != nil {
-			controlError(w, err)
-			return
-		}
-		db, closeClient, err := s.openRecord(r.Context(), source, source.Databases)
-		if err != nil {
-			controlError(w, err)
-			return
-		}
-		defer closeClient()
-		ctx, cancel := db.operationContext(r.Context())
-		defer cancel()
-		coll := db.database(in.Database).Collection(in.Collection)
-		if r.Pattern == "POST /api/v1/admin/workspace/explain" {
-			stats, err := engine.Explain(ctx, coll, in.Pipeline, db.endpoint(in.Database).readPreference)
-			if err != nil {
-				operationError(w, ctx, err)
-				return
-			}
-			reply(w, http.StatusOK, stats)
-			return
-		}
-		fields, err := engine.Schema(ctx, coll, in.Pipeline)
+	}
+	source, err := s.record(r.Context(), in.ConnectionID)
+	if err != nil {
+		controlError(w, err)
+		return
+	}
+	visible := allowedDatabases(source, token)
+	if err := authorizePipeline(visible, in.Database, in.Collection, in.Pipeline); err != nil {
+		controlError(w, err)
+		return
+	}
+	db, closeClient, err := s.openRecord(r.Context(), source, visible)
+	if err != nil {
+		controlError(w, err)
+		return
+	}
+	defer closeClient()
+	ctx, cancel := db.operationContext(r.Context())
+	defer cancel()
+	coll := db.database(in.Database).Collection(in.Collection)
+	if r.Pattern == "POST /api/v1/admin/workspace/explain" {
+		stats, err := engine.Explain(ctx, coll, in.Pipeline, db.endpoint(in.Database).readPreference)
 		if err != nil {
 			operationError(w, ctx, err)
 			return
 		}
-		names := make([]string, len(fields))
-		for i, f := range fields {
-			names[i] = f.Name
-		}
-		if publish {
-			if len(fields) == 0 {
-				fail(w, 400, "empty_schema", "The pipeline returned no fields. Preview a pipeline with at least one result before saving.")
-				return
-			}
-			if err := engine.ValidateDataset(in.Pipeline, fields); err != nil {
-				operationError(w, ctx, err)
-				return
-			}
-			if _, err := engine.DatasetQuery(ctx, coll, in.Pipeline, fields, names, nil, nil, false, true); err != nil {
-				operationError(w, ctx, err)
-				return
-			}
-			definition := control.Dataset{ID: in.ID, ConnectionID: source.ID, Database: in.Database, Collection: in.Collection, SourceGeneration: source.Generation, Pipeline: in.Pipeline, Fields: fields}
-			status := http.StatusCreated
-			_, err = s.admin.store.SaveDataset(ctx, definition)
-			if errors.Is(err, control.ErrConflict) {
-				existing, lookupErr := s.admin.store.GetDataset(ctx, in.ID)
-				if lookupErr != nil {
-					controlError(w, lookupErr)
-					return
-				}
-				if sameWorkspaceDataset(existing, definition) {
-					status, err = http.StatusOK, nil
-				} else {
-					fail(w, 409, "dataset_exists", "This ID belongs to a different dataset. Choose another ID or reopen it from Datasets.")
-					return
-				}
-			}
-			if err != nil {
-				controlError(w, err)
-				return
-			}
-			reply(w, status, map[string]string{"datasetId": in.ID, "url": target})
+		reply(w, http.StatusOK, stats)
+		return
+	}
+	fields, err := engine.Schema(ctx, coll, in.Pipeline)
+	if err != nil {
+		operationError(w, ctx, err)
+		return
+	}
+	if token != nil {
+		if err := engine.ValidateDatasetQuery(fields, in.Fields, nil, nil); err != nil {
+			operationError(w, ctx, err)
 			return
 		}
-		rows := [][]any{}
-		if len(fields) > 0 {
-			result, err := engine.Preview(ctx, coll, in.Pipeline, names)
-			if err != nil {
-				operationError(w, ctx, err)
+		byName := make(map[string]engine.Field, len(fields))
+		for _, f := range fields {
+			byName[f.Name] = f
+		}
+		selected := make([]engine.Field, 0, len(in.Fields))
+		for _, name := range in.Fields {
+			selected = append(selected, byName[name])
+		}
+		fields = selected
+	}
+	names := make([]string, len(fields))
+	for i, f := range fields {
+		names[i] = f.Name
+	}
+	if publish {
+		if len(fields) == 0 {
+			fail(w, 400, "empty_schema", "The pipeline returned no fields. Preview a pipeline with at least one result before saving.")
+			return
+		}
+		if err := engine.ValidateDataset(in.Pipeline, fields); err != nil {
+			operationError(w, ctx, err)
+			return
+		}
+		if _, err := engine.DatasetQuery(ctx, coll, in.Pipeline, fields, names, nil, nil, false, true); err != nil {
+			operationError(w, ctx, err)
+			return
+		}
+		definition := control.Dataset{ID: in.ID, ConnectionID: source.ID, Database: in.Database, Collection: in.Collection, SourceGeneration: source.Generation, Pipeline: in.Pipeline, Fields: fields}
+		status := http.StatusCreated
+		_, err = s.admin.store.SaveDataset(ctx, definition)
+		if errors.Is(err, control.ErrConflict) {
+			existing, lookupErr := s.admin.store.GetDataset(ctx, in.ID)
+			if lookupErr != nil {
+				controlError(w, lookupErr)
 				return
 			}
-			rows = result.Rows
+			if sameWorkspaceDataset(existing, definition) {
+				status, err = http.StatusOK, nil
+			} else {
+				fail(w, 409, "dataset_exists", "This ID belongs to a different dataset. Choose another ID or reopen it from Datasets.")
+				return
+			}
 		}
-		reply(w, 200, map[string]any{"fields": fields, "rows": rows})
+		if err != nil {
+			controlError(w, err)
+			return
+		}
+		result := map[string]string{"datasetId": in.ID}
+		if target != "" {
+			result["url"] = target
+		}
+		reply(w, status, result)
+		return
 	}
-	s.mux.HandleFunc("POST /api/v1/admin/workspace/explain", run)
-	s.mux.HandleFunc("POST /api/v1/admin/workspace/preview", run)
-	s.mux.HandleFunc("POST /api/v1/admin/workspace/open", run)
+	rows := [][]any{}
+	if len(fields) > 0 {
+		result, err := engine.Preview(ctx, coll, in.Pipeline, names)
+		if err != nil {
+			operationError(w, ctx, err)
+			return
+		}
+		rows = result.Rows
+	}
+	reply(w, 200, map[string]any{"fields": fields, "rows": rows})
 }
 
 // JSON object key order matters in MongoDB expressions such as compound sorts.

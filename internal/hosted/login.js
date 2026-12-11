@@ -69,6 +69,11 @@ picker.addEventListener('change', () => {
 });
 renderLanguage();
 // Firefox derives POST Origin from the referrer. Only disclose the public origin root.
+// A draft review link must survive the initial redirect to sign-in. Only carry
+// known console fragments into the new session.
+const returnHash = /^#(?:workspace\?draft=[a-f0-9]{64}|mcp)$/.test(location.hash) ? location.hash : '';
+const consolePath = '/admin/' + returnHash;
+document.querySelector('#session a').href = consolePath;
 const sessionPost = {method:'POST', mode:'same-origin', credentials:'same-origin', referrerPolicy:'same-origin', referrer:location.origin+'/'};
 document.getElementById('logout').addEventListener('click', async event => {
   const button = event.currentTarget;
@@ -89,13 +94,13 @@ document.getElementById('logout').addEventListener('click', async event => {
 
 (async () => {
   const ticket = location.hash.slice(1);
-  if (!ticket) return;
+  if (!ticket || returnHash) return;
   history.replaceState(null, '', '/');
   if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) return;
   showStatus('Opening your console…');
   try {
     const result = await fetch('/session/redeem', {...sessionPost, body:ticket, redirect:'error'});
-    if (result.status === 204) { location.replace('/admin/'); return; }
+    if (result.status === 204) { location.replace(consolePath); return; }
     showStatus(result.status === 401 ? 'This link expired or has already been used. Sign in below or request a new operator link.' : 'Sign in below or request a new operator link.', result);
   } catch { showStatus('The gateway is unavailable. Try again with a new link.'); }
 })();
@@ -112,7 +117,7 @@ document.getElementById('login').addEventListener('submit', async event => {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({email: form.email.value.trim(), password: form.password.value})
     });
-    if (response.status === 204) { form.password.value = ''; location.replace('/admin/'); return; }
+    if (response.status === 204) { form.password.value = ''; location.replace(consolePath); return; }
     if (response.status === 401) showStatus('The email or password is incorrect.', response);
     else if (response.status === 429) showStatus('Too many sign-in attempts. Please wait before trying again.', response);
     else showStatus('The gateway could not sign you in. Try again.', response);

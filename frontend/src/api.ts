@@ -10,6 +10,11 @@ export type Grant = CollectionGrant | DatasetGrant;
 export type Token = { id: string; label: string; grants: Grant[]; createdAt: string; revoked: boolean };
 export type Result = { fields: string[]; rows: (string | number | boolean | null)[][] };
 
+export function signInPath() {
+  const hash = /^#(?:workspace\?draft=[a-f0-9]{64}|mcp)$/.test(location.hash) ? location.hash : '';
+  return '/' + hash;
+}
+
 export async function api(path: string, method = 'GET', body?: string, signal?: AbortSignal): Promise<Response> {
   const response = await fetch('/api/v1/admin/' + path, {
     method, body, signal, mode: 'same-origin', credentials: 'same-origin', cache: 'no-store',
@@ -17,7 +22,7 @@ export async function api(path: string, method = 'GET', body?: string, signal?: 
     headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-MLC-Request': 'console' }
   });
   if (!response.ok) {
-    if (response.status === 401 && location.protocol === 'https:') location.replace('/');
+    if (response.status === 401 && location.protocol === 'https:') location.replace(signInPath());
     const failure = await response.json().catch(() => null);
     const error = failure?.error;
     const id = response.headers.get('X-Request-ID') || error?.requestId;
@@ -37,19 +42,19 @@ export async function api(path: string, method = 'GET', body?: string, signal?: 
   return response;
 }
 
-export function useList<T>(name: string, refresh: number) {
+export function useList<T>(name: string, refresh: number, listKey = name) {
   const [list, setList] = useState<T[] | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     setError('');
     api(name, 'GET', undefined, controller.signal).then(response => response.json()).then((result: Record<string, T[]>) => {
-      if (!controller.signal.aborted) setList(result[name] ?? []);
+      if (!controller.signal.aborted) setList(result[listKey] ?? []);
     }).catch(reason => {
       if (!controller.signal.aborted) { setList(null); setError(message(reason)); }
     });
     return () => controller.abort();
-  }, [name, refresh]);
+  }, [name, refresh, listKey]);
   return { list, error };
 }
 
