@@ -123,6 +123,8 @@ func TestMongoCatalogAndSessions(t *testing.T) {
 		t.Fatal("old session accepted", err)
 	}
 
+	checkResetRevokesSessions(t, ctx, s, &a)
+
 	ticket, err := s.MintTicket(ctx, time.Now().Add(10*time.Minute))
 	if err != nil {
 		t.Fatal(err)

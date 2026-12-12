@@ -43,17 +43,47 @@ func TestBudgetIsolatesAndExpiresReservations(t *testing.T) {
 func TestBudgetBoundsActiveIdentities(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var b Budget
-		for i := range maxKeys {
-			b.Begin(strconv.Itoa(i), time.Second, 1, 1)(true)
+		begin := func(key string) func(bool) { return b.Begin(key, time.Second, 1, 1) }
+		reserved := begin("reserved")
+		for i := range maxKeys - 1 {
+			begin(strconv.Itoa(i))(true)
 		}
-		if b.Begin("new", time.Second, 1, 1) != nil {
-			t.Fatal("exceeded active identity bound")
+		pending := begin("first overflow")
+		if pending == nil {
+			t.Fatal("all new identities lost admission at the table limit")
+		}
+		if begin("first overflow") != nil || begin("0") != nil {
+			t.Fatal("ignored concurrent or existing failed check")
+		}
+		// Hold a single overflow reservation. At least one independent lane should
+		// still allow a new connection, while the dedicated table stays bounded.
+		granted := false
+		for i := range 256 {
+			if finish := begin("another" + strconv.Itoa(i)); finish != nil {
+				finish(false)
+				granted = true
+				break
+			}
+		}
+		if !granted || len(b.keys) != maxKeys {
+			t.Fatal("overflow denied independent work or expanded the active table")
+		}
+		reserved(false)
+		if begin("first overflow") != nil {
+			t.Fatal("a free dedicated slot bypassed an in-flight overflow reservation")
+		}
+		pending(true)
+		if begin("first overflow") != nil {
+			t.Fatal("a free dedicated slot bypassed charged overflow debt")
 		}
 		time.Sleep(2 * time.Second)
-		if after := b.Begin("new", time.Second, 1, 1); after == nil {
-			t.Fatal("expired identities retained")
+		if after := begin("first overflow"); after == nil {
+			t.Fatal("overflow debt did not refill")
 		} else {
 			after(false)
+		}
+		if len(b.keys) != 0 {
+			t.Fatal("drained identities were retained")
 		}
 	})
 }

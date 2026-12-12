@@ -2,6 +2,7 @@
 package admission
 
 import (
+	"hash/maphash"
 	"sync"
 	"time"
 )
@@ -18,6 +19,8 @@ type bucket struct {
 type Budget struct {
 	mu        sync.Mutex
 	keys      map[string]*bucket
+	seed      maphash.Seed
+	overflow  [64]bucket
 	nextSweep time.Time
 }
 
@@ -30,6 +33,7 @@ func (b *Budget) Begin(key string, interval time.Duration, burst, concurrent int
 	now := time.Now()
 	if b.keys == nil {
 		b.keys = make(map[string]*bucket)
+		b.seed = maphash.MakeSeed()
 	}
 	if !now.Before(b.nextSweep) {
 		for k, entry := range b.keys {
@@ -41,11 +45,15 @@ func (b *Budget) Begin(key string, interval time.Duration, burst, concurrent int
 	}
 	entry := b.keys[key]
 	if entry == nil {
-		if len(b.keys) >= maxKeys {
-			return nil
+		// Keep newcomers in their shared lane until its existing checks and debt
+		// have drained, even if a dedicated slot becomes available mid-request.
+		lane := &b.overflow[maphash.String(b.seed, key)%uint64(len(b.overflow))]
+		if len(b.keys) >= maxKeys || lane.pending > 0 || lane.refilled.After(now) {
+			entry = lane
+		} else {
+			entry = &bucket{}
+			b.keys[key] = entry
 		}
-		entry = &bucket{}
-		b.keys[key] = entry
 	}
 	// The outstanding refill time is the charged portion of the burst.
 	// Reserve room for every pending attempt until its outcome is known.
@@ -64,7 +72,7 @@ func (b *Budget) Begin(key string, interval time.Duration, burst, concurrent int
 			}
 			entry.refilled = entry.refilled.Add(interval)
 		}
-		if entry.pending == 0 && !entry.refilled.After(now) {
+		if entry.pending == 0 && !entry.refilled.After(now) && b.keys[key] == entry {
 			delete(b.keys, key)
 		}
 	}
