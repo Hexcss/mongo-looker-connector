@@ -3,15 +3,14 @@ package gateway
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/Hexcss/mongo-looker-connector/internal/admission"
 	"github.com/Hexcss/mongo-looker-connector/internal/control"
-	"golang.org/x/time/rate"
 )
 
 type accountContextKey struct{}
@@ -87,27 +86,13 @@ func administrativeRequest(w http.ResponseWriter, r *http.Request, a control.Acc
 	return r.WithContext(context.WithValue(r.Context(), accountContextKey{}, a)), true
 }
 
-// Bounds public authentication cost and memory per gateway instance. The fixed
-// buckets are keyed by normalized account ID (including unknown accounts).
-type passwordGate struct {
-	global  *rate.Limiter
-	buckets [256]*rate.Limiter
-	active  chan struct{}
-	dummy   control.Account
-}
-
-func newPasswordGate() *passwordGate {
-	g := &passwordGate{global: rate.NewLimiter(rate.Every(500*time.Millisecond), 20), active: make(chan struct{}, 4)}
-	for i := range g.buckets {
-		g.buckets[i] = rate.NewLimiter(rate.Every(10*time.Second), 8)
-	}
-	g.dummy, _, _ = control.NewAccount("unused@example.invalid", control.RoleViewer, false)
-	return g
-}
-
+// The hosted ingress limits each client before forwarding. The gateway
+// independently bounds each normalized account and concurrent password checks.
 func (s *Server) enableTeam(store control.TeamStore) {
 	s.admin.team = store
-	gate := newPasswordGate()
+	var accounts admission.Budget
+	active := make(chan struct{}, 4)
+	dummy, _, _ := control.NewAccount("unused@example.invalid", control.RoleViewer, false)
 	s.mux.HandleFunc("POST /api/v1/hosted/login", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		var body struct{ Email, Password string }
@@ -115,15 +100,16 @@ func (s *Server) enableTeam(store control.TeamStore) {
 			return
 		}
 		id, err := control.AccountID(body.Email)
-		hash := sha256.Sum256([]byte(id))
-		if !gate.global.Allow() || !gate.buckets[hash[0]].Allow() {
+		finish := accounts.Begin(id, 10*time.Second, 8, 2)
+		if finish == nil {
 			loginBusy(w)
 			return
 		}
 		select {
-		case gate.active <- struct{}{}:
-			defer func() { <-gate.active }()
+		case active <- struct{}{}:
+			defer func() { <-active; finish(true) }()
 		default:
+			finish(false)
 			loginBusy(w)
 			return
 		}
@@ -137,7 +123,7 @@ func (s *Server) enableTeam(store control.TeamStore) {
 		}
 		candidate := a
 		if err != nil || a.Disabled {
-			candidate = gate.dummy
+			candidate = dummy
 		}
 		if !candidate.PasswordMatches(body.Password) || err != nil || a.Disabled {
 			fail(w, 401, "unauthorized", "The email or password is incorrect.")

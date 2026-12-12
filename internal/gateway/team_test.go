@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -184,6 +185,25 @@ func TestLoginThrottle(t *testing.T) {
 		s.ServeHTTP(w, r)
 		if (i < 8 && w.Code != 401) || (i == 8 && (w.Code != 429 || w.Header().Get("Retry-After") == "")) {
 			t.Fatal("unexpected login throttle", i, w.Code)
+		}
+	}
+}
+
+func TestDistinctAccountLoginBudgets(t *testing.T) {
+	s, err := OpenAdmin("", "v", "r", testCatalog{}, nil, http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(context.Background())
+	s.EnableHostedLogins(&teamFixture{})
+	for i := range 24 {
+		body := fmt.Sprintf(`{"email":"member%d@example.invalid","password":"%s"}`, i, strings.Repeat("x", 73))
+		r := httptest.NewRequest("POST", "/api/v1/hosted/login", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != 401 {
+			t.Fatalf("account %d shared a preceding account's allowance: HTTP %d", i, w.Code)
 		}
 	}
 }

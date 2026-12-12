@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/Hexcss/mongo-looker-connector/internal/control"
@@ -36,7 +37,7 @@ func mcpCredential(h http.Header) string {
 		}
 		bearer = keys[0]
 	}
-	if len(bearer) > 512 || !strings.HasPrefix(bearer, "mlcmcp_") {
+	if !control.ValidMCPKey(bearer) {
 		return ""
 	}
 	return bearer
@@ -69,6 +70,9 @@ func toolPermissions(token *control.Token) mcpPermissions {
 }
 
 func (s *Server) mcpHandler(version string) http.Handler {
+	canonicalOrigin := os.Getenv("MLC_MCP_ORIGIN")
+	validOrigin := canonicalOrigin == "" || gatewayOrigin.MatchString(canonicalOrigin)
+	checks := make(chan struct{}, 4)
 	servers := make(map[mcpPermissions]*mcp.Server, 4)
 	for _, permissions := range []mcpPermissions{mcpRead, mcpDraft, mcpPublish, mcpDraft | mcpPublish} {
 		servers[permissions] = s.mcpServer(version, permissions)
@@ -86,7 +90,11 @@ func (s *Server) mcpHandler(version string) http.Handler {
 			if r.TLS != nil {
 				scheme = "https://"
 			}
-			if len(origins) != 1 || origins[0] != scheme+r.Host {
+			expected := scheme + r.Host
+			if canonicalOrigin != "" {
+				expected = canonicalOrigin
+			}
+			if len(origins) != 1 || origins[0] != expected || !validOrigin {
 				fail(w, http.StatusForbidden, "forbidden", "The MCP request origin is unavailable.")
 				return
 			}
@@ -97,7 +105,15 @@ func (s *Server) mcpHandler(version string) http.Handler {
 			fail(w, http.StatusUnauthorized, "unauthorized", "Supply one MCP access key.")
 			return
 		}
+		select {
+		case checks <- struct{}{}:
+		default:
+			w.Header().Set("Retry-After", "1")
+			fail(w, 429, "rate_limited", "Too many MCP authentication attempts. Try again shortly.")
+			return
+		}
 		token, err := s.admin.store.AuthenticateMCP(r.Context(), raw)
+		<-checks
 		switch {
 		case errors.Is(err, control.ErrMCPDisabled):
 			notConfigured(w)

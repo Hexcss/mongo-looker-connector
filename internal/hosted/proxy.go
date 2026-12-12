@@ -10,11 +10,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/Hexcss/mongo-looker-connector/internal/admission"
 	"github.com/Hexcss/mongo-looker-connector/internal/console"
 	"github.com/Hexcss/mongo-looker-connector/internal/diagnostic"
 	"golang.org/x/oauth2"
@@ -37,10 +40,13 @@ var script string
 var style string
 
 type proxy struct {
-	gateway    string
-	client     *http.Client
-	assets     http.Handler
-	standalone bool
+	gateway                string
+	client                 *http.Client
+	assets                 http.Handler
+	standalone             bool
+	cloudRunIngress        bool
+	trustedProxy           netip.Addr
+	loginBudget, mcpBudget admission.Budget
 }
 
 func Open(ctx context.Context, upstream string) (http.Handler, error) {
@@ -56,7 +62,7 @@ func Open(ctx context.Context, upstream string) (http.Handler, error) {
 		Transport: &oauth2.Transport{Source: source}, Timeout: 25 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &proxy{gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler())}, nil
+	return &proxy{gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), cloudRunIngress: os.Getenv("K_SERVICE") != ""}, nil
 }
 
 // OpenStandalone uses only the upstream selected at service startup. The
@@ -67,7 +73,15 @@ func OpenStandalone(upstream string) (http.Handler, error) {
 		return nil, errors.New("MLC_STANDALONE_UPSTREAM must be an HTTP(S) origin")
 	}
 	client := &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &proxy{gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), standalone: true}, nil
+	p := &proxy{gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), standalone: true}
+	if value := os.Getenv("MLC_TRUSTED_PROXY_IP"); value != "" {
+		addr, err := netip.ParseAddr(value)
+		if err != nil || addr.Zone() != "" {
+			return nil, errors.New("MLC_TRUSTED_PROXY_IP must identify one reverse proxy IP address")
+		}
+		p.trustedProxy = addr.Unmap()
+	}
+	return p, nil
 }
 
 func (p *proxy) sameOrigin(r *http.Request) bool {
@@ -198,6 +212,13 @@ func (p *proxy) login(w http.ResponseWriter, r *http.Request) {
 		proxyError(w, "Request too large.", 413)
 		return
 	}
+	finish := p.loginBudget.Begin(p.clientAddress(r), 2*time.Second, 8, 2)
+	if finish == nil {
+		w.Header().Set("Retry-After", "2")
+		proxyError(w, "Too many sign-in attempts.", http.StatusTooManyRequests)
+		return
+	}
+	defer finish(true)
 	p.startSession(w, r, "/api/v1/hosted/login", "", "", bytes.NewReader(raw))
 }
 
