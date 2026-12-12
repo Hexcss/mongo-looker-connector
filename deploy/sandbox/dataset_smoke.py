@@ -80,7 +80,7 @@ def verify():
         query(wide, dict(base_query, filters={"sales": 42}), [["order-001"]], "MISS")
         query(wide, dict(base_query, filters={"sales": 17}), [["order-002"]], "MISS")
         query(wide, dict(base_query, filters={"sales": 0}), [], "MISS")
-        if request(host, "POST", API + "schema", wide, namespace) != {"fields": fields}:
+        if request(host, "POST", API + "schema", wide, namespace) != {"fields": fields, "stableChartOrder": True}:
             raise RuntimeError("Published schema changed after an empty result")
         date_only = dict(base_query, dateRange=dated["dateRange"])
         query(wide, date_only, [["order-002"]], "MISS")

@@ -93,13 +93,22 @@ func stableChartOrder(stages mongo.Pipeline, fields []Field, database string) (m
 
 func inclusionProject(project bson.D) bool {
 	for _, e := range project {
-		if e.Key != "_id" || len(project) == 1 {
-			if e.Value != int64(0) && e.Value != float64(0) && e.Value != false {
-				return true
-			}
+		if (e.Key != "_id" || len(project) == 1) && includesProjectionValue(e.Value) {
+			return true
 		}
 	}
 	return false
+}
+
+// A nested projection uses the same include/exclude flags as a dotted path.
+// An expression document (such as $add) computes a field even with zero inputs.
+func includesProjectionValue(value any) bool {
+	if doc, ok := value.(bson.D); ok {
+		return len(doc) > 0 && (strings.HasPrefix(doc[0].Key, "$") || slices.ContainsFunc(doc, func(e bson.E) bool {
+			return includesProjectionValue(e.Value)
+		}))
+	}
+	return value != int64(0) && value != float64(0) && value != false
 }
 
 func changesID(op string, value any, doc bson.D) bool {

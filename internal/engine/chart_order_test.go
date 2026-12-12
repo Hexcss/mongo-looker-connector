@@ -101,6 +101,47 @@ func TestMongoChartBatchesAndExactFilters(t *testing.T) {
 			t.Fatalf("joined %s: %v %v", tc.field, batch, err)
 		}
 	}
+	// Dropping the ID first forces the next projection to preserve the captured
+	// tie breaker. MongoDB treats nested projection documents as leaf paths.
+	for _, projection := range []string{
+		`{"$project":{"nested":{"unused":0}}}`,
+		`{"$project":{"nested":{"score":1},"region":1}}`,
+		`{"$project":{"_id":0,"nested":{"score":{"$add":["$nested.score",0]}},"region":1}}`,
+	} {
+		projected := json.RawMessage(`[{"$match":{"_id":{"$in":[2,3]}}},{"$project":{"_id":0,"region":1,"nested":{"score":"$amount","unused":"$region"}}},` + projection + `,{"$sort":{"nested.score":-1}}]`)
+		got, err := DatasetQuery(t.Context(), coll, projected, []Field{{"region", "TEXT"}, {"nested.score", "NUMBER"}}, []string{"region", "nested.score"}, nil, nil, ChartOrder, false)
+		if err != nil || !reflect.DeepEqual(got.Rows, [][]any{{"east", int64(8)}, {"west", int64(8)}}) {
+			t.Fatalf("nested projection %s: %v %v", projection, got, err)
+		}
+	}
+	// The scalar HTTP filters compare the native BSON value. Formatting an ID,
+	// decimal or timestamp for display does not change its query type or instant.
+	scalars := db.Collection("scalars")
+	oid := bson.NewObjectID()
+	dec, err := bson.ParseDecimal128("1.270")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exact := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := scalars.InsertMany(t.Context(), []any{
+		bson.M{"_id": "a", "label": oid, "at": exact},
+		bson.M{"_id": "b", "label": dec, "at": exact.Add(157 * time.Millisecond)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	typed := []Field{{"_id", "TEXT"}, {"label", "TEXT"}, {"at", "YEAR_MONTH_DAY_SECOND"}}
+	for _, tc := range []struct {
+		field, value string
+		want         [][]any
+	}{
+		{"label", oid.Hex(), [][]any{}}, {"label", dec.String(), [][]any{}}, {"at", "20260101000000", [][]any{{"a"}}},
+	} {
+		literal, _ := json.Marshal(tc.value)
+		result, err := DatasetQuery(t.Context(), scalars, nil, typed, []string{"_id"}, nil, map[string]json.RawMessage{tc.field: literal}, PipelineOrder, false)
+		if err != nil || !reflect.DeepEqual(result.Rows, tc.want) {
+			t.Fatalf("BSON scalar comparison %s: %v %v", tc.field, result, err)
+		}
+	}
 	// The schema sample includes the numeric and boolean values. A chart reading
 	// the same date window in reverse order encounters them after 100 nulls.
 	sparse := db.Collection("sparse")
