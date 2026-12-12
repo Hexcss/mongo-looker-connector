@@ -42,6 +42,10 @@ jobs:
         run: |
           test -z "$(gofmt -l .)"
           go vet ./...
+          image=$(awk 'NR == 1 {print $2}' tests/local/Dockerfile)
+          mongo=$(docker run --rm --detach -p 127.0.0.1::27017 "$image")
+          trap 'docker stop "$mongo" >/dev/null' EXIT
+          export MLC_TEST_MONGO_URI="mongodb://$(docker port "$mongo" 27017/tcp)"
           go test -race ./...
       - name: Exercise persisted credentials and revocation against Firestore
         env:

@@ -51,6 +51,8 @@ For a sandbox key granted `demo / mlc-sandbox / orders`, try asking the agent:
 | `save_query_draft` | Save a pipeline and return a review link. An editor or owner can open it in the workspace, preview, edit or publish. Requires the draft permission. |
 | `publish_dataset` | Validate a pipeline and its selected output fields against the source, then create a managed dataset. Requires the publishing permission. A configured Looker Studio connector supplies a data-source setup link. |
 
+Each MCP key can keep 10 open drafts. The workspace holds up to 50. New drafts expire 30 days after creation. Retrying the same save returns its original ID and expiration. When a limit is reached, an editor or owner can free a slot with **Pipeline workspace → Recent agent drafts → Discard draft**, including after a source has been rotated or removed. The list shows the creating key's public ID and expiration. Drafts created before v0.11.1 count toward the workspace limit and remain available until discarded.
+
 For example, the arguments for `publish_dataset` could be:
 
 ```json

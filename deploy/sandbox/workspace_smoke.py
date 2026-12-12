@@ -53,7 +53,7 @@ def verify():
         namespace = {"connectionId": "@datasets", "database": "published", "collection": name}
         request(public, "GET", "/api/v1/connections", {}, expected=401)
         assert request(public, "GET", "/api/v1/connections", headers) == {"connections": ["@datasets"]}
-        assert request(public, "POST", "/api/v1/schema", headers, namespace) == {"fields": fields[1:]}
+        assert request(public, "POST", "/api/v1/schema", headers, namespace) == {"fields": fields[1:], "stableChartOrder": True}
         body = dict(namespace, fields=["total"], pipeline=[{"$sort": {"_id": 1}}])
         for cache in ("MISS", "HIT"):
             assert request(public, "POST", "/api/v1/query", headers, body, cache=cache)["rows"] == [[42]]

@@ -1,7 +1,11 @@
 package engine
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"slices"
+	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -31,6 +35,7 @@ type referenceDatabasesKey struct{}
 type ReferenceDatabase struct {
 	Database   *mongo.Database
 	Preference *readpref.ReadPref
+	Timeout    time.Duration
 }
 
 // WithReferenceDatabases binds operator-configured endpoints for providers
@@ -41,15 +46,56 @@ func WithReferenceDatabases(ctx context.Context, databases map[string]ReferenceD
 
 type referenceReadPlan struct {
 	collection *mongo.Collection
-	preference *readpref.ReadPref
+	endpoint   ReferenceDatabase
 	pipeline   mongo.Pipeline
+}
+
+func (ref ReferenceDatabase) operationContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ref.Timeout > 0 {
+		return context.WithTimeout(ctx, ref.Timeout)
+	}
+	return context.WithCancel(ctx)
+}
+
+type referenceBudget struct{ rows, bytes int }
+
+func (read referenceReadPlan) load(parent context.Context, remaining *referenceBudget) (bson.A, error) {
+	ctx, cancel := read.endpoint.operationContext(parent)
+	defer cancel()
+	cursor, err := read.collection.Aggregate(ctx, read.pipeline, options.Aggregate().SetAllowDiskUse(false).SetBatchSize(32))
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	docs := bson.A{}
+	for cursor.Next(ctx) {
+		remaining.bytes -= len(cursor.Current)
+		remaining.rows--
+		if remaining.rows < 0 || remaining.bytes < 0 {
+			return nil, &PipelineError{Reason: "reference_limit", cause: ErrLimit}
+		}
+		docs = append(docs, append(bson.Raw(nil), cursor.Current...))
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, err
+	}
+	// The driver returns reference documents in natural order. A stable order
+	// makes an unwound join repeatable across independent chart field batches.
+	slices.SortFunc(docs, func(a, b any) int {
+		left, right := a.(bson.Raw).Lookup("_id"), b.(bson.Raw).Lookup("_id")
+		if byType := cmp.Compare(left.Type, right.Type); byType != 0 {
+			return byType
+		}
+		return bytes.Compare(left.Value, right.Value)
+	})
+	return docs, nil
 }
 
 // Each foreign collection is read through the authorized source client. The
 // native aggregate still performs all grouping, filtering and sorting after
 // enrichment. Literal quoting keeps BSON field values as data.
 func prepareReferences(ctx context.Context, coll *mongo.Collection, stages mongo.Pipeline) ([]referenceReadPlan, error) {
-	rows, bytesLeft := maxReferenceRows, maxReferenceBytes
+	remaining := referenceBudget{rows: maxReferenceRows, bytes: maxReferenceBytes}
 	var reads []referenceReadPlan
 	for i, stage := range stages {
 		if stage[0].Key != "$lookup" {
@@ -68,37 +114,19 @@ func prepareReferences(ctx context.Context, coll *mongo.Collection, stages mongo
 			}
 			continue
 		}
-		database := coll.Database().Client().Database(target.Database)
-		var preference *readpref.ReadPref
+		endpoint := ReferenceDatabase{Database: coll.Database().Client().Database(target.Database)}
 		if endpoints, ok := ctx.Value(referenceDatabasesKey{}).(map[string]ReferenceDatabase); ok {
-			endpoint := endpoints[target.Database]
-			database, preference = endpoint.Database, endpoint.Preference
-			if database == nil {
+			endpoint = endpoints[target.Database]
+			if endpoint.Database == nil {
 				return nil, ErrInvalid
 			}
 		}
-		foreign := database.Collection(target.Collection)
-		scan := referenceRead(rows)
-		cursor, err := foreign.Aggregate(ctx, scan, options.Aggregate().SetAllowDiskUse(false).SetBatchSize(32))
+		read := referenceReadPlan{collection: endpoint.Database.Collection(target.Collection), endpoint: endpoint, pipeline: referenceRead(remaining.rows)}
+		docs, err := read.load(ctx, &remaining)
 		if err != nil {
 			return nil, err
 		}
-		docs := bson.A{}
-		for cursor.Next(ctx) {
-			rows--
-			bytesLeft -= len(cursor.Current)
-			if rows < 0 || bytesLeft < 0 {
-				cursor.Close(ctx)
-				return nil, &PipelineError{Reason: "reference_limit", cause: ErrLimit}
-			}
-			docs = append(docs, append(bson.Raw(nil), cursor.Current...))
-		}
-		err = cursor.Err()
-		cursor.Close(ctx)
-		if err != nil {
-			return nil, err
-		}
-		reads = append(reads, referenceReadPlan{foreign, preference, scan})
+		reads = append(reads, read)
 		local := "$" + lookupArg(args, "localField").(string)
 		key := "$$ref." + lookupArg(args, "foreignField").(string)
 		scalars := bson.A{"int", "long", "double", "decimal", "string", "objectId", "date", "bool"}

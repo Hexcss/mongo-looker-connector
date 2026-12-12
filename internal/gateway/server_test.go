@@ -111,6 +111,23 @@ func TestOperationTimeoutCanExpireBeforeHTTPDeadline(t *testing.T) {
 	}
 }
 
+func TestSelectedEndpointTimeout(t *testing.T) {
+	c := connection{timeout: time.Minute, endpoints: map[string]connection{"reference": {timeout: time.Second}}}
+	parent, stop := context.WithTimeout(context.Background(), 20*time.Second)
+	defer stop()
+	requestDeadline, _ := parent.Deadline()
+	base, cancelBase := c.operationContext(parent, "sales")
+	defer cancelBase()
+	if deadline, _ := base.Deadline(); !deadline.Equal(requestDeadline) {
+		t.Fatal("base database exceeded the request budget")
+	}
+	ref, cancelRef := c.operationContext(parent, "reference")
+	defer cancelRef()
+	if deadline, ok := ref.Deadline(); !ok || !deadline.Before(requestDeadline) || time.Until(deadline) > time.Second {
+		t.Fatal("reference database lost its own timeout")
+	}
+}
+
 func TestDiscoveryOmitsWireDeadlineAndKeepsRequestCancellation(t *testing.T) {
 	parent, cancel := context.WithTimeout(context.Background(), time.Minute)
 	ctx := discoveryContext{parent}

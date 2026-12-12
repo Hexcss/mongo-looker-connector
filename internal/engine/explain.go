@@ -39,11 +39,13 @@ func Explain(ctx context.Context, coll *mongo.Collection, raw json.RawMessage, p
 		return ExplainStats{}, err
 	}
 	for _, ref := range refs {
-		referencePref := ref.preference
+		referencePref := ref.endpoint.Preference
 		if referencePref == nil && ref.collection.Database().Client() == coll.Database().Client() {
 			referencePref = pref
 		}
-		part, err := explainPlan(ctx, ref.collection, ref.pipeline, referencePref)
+		readCtx, stop := ref.endpoint.operationContext(ctx)
+		part, err := explainPlan(readCtx, ref.collection, ref.pipeline, referencePref)
+		stop()
 		if err != nil {
 			return ExplainStats{}, err
 		}

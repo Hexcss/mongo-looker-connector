@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.11.1)
+
+- Build the gateway with Go 1.26.12 and patched networking, cryptography and OpenTelemetry modules.
+- Isolate login throttling by client and account, and bound MCP authentication work while checking live credentials.
+- Preserve sparse chart field types and align field batches for published datasets. Enforce exact text filters and identify fields that need a normalizing projection.
+- Attribute agent drafts to the creating key, limit open drafts per key and workspace, and let editors discard a draft after its source changes.
+- Honor per-database timeouts on reference reads. Validate the selected output when publishing through MCP and give the catalog write its own time budget.
+
 ## [0.11.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.11.0)
 
 - Connect MCP clients to the gateway with expiring, revocable keys. Workspace owners can enable access, manage keys and copy Claude Code or Codex setup instructions.

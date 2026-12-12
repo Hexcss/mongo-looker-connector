@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise remote MCP on the sandbox with disposable credentials and one temporary dataset."""
 import argparse
+import json
 import os
 import secrets
 import time
@@ -107,8 +108,28 @@ def main():
         draft = agent.call("save_query_draft", {**query, "name": label})
         draft_path = BASE + "workspace/drafts/" + draft["id"]
         cleanup.callback(manage, "DELETE", draft_path, None, 204)
-        require(manage("GET", draft_path)["name"] == label, "Draft could not be opened for review")
-        require(any(row["id"] == draft["id"] for row in manage("GET", BASE + "workspace/drafts")["drafts"]), "Draft missing from workspace")
+        reviewed = manage("GET", draft_path)
+        require(reviewed["name"] == label and reviewed["creatorId"] == key_path.rsplit("/", 1)[1], "Draft attribution mismatch")
+        lifetime = datetime.fromisoformat(reviewed["expiresAt"]) - datetime.fromisoformat(reviewed["createdAt"])
+        require(lifetime == timedelta(days=30), "Unexpected draft expiration")
+        require(any(row["id"] == draft["id"] and row["creatorId"] == reviewed["creatorId"]
+                    for row in manage("GET", BASE + "workspace/drafts")["drafts"]), "Draft missing from workspace")
+        with ExitStack() as quota_cleanup:
+            def save_slot(index):
+                slot = agent.call("save_query_draft", {**query, "name": f"{label}-{index}"})
+                path = BASE + "workspace/drafts/" + slot["id"]
+                quota_cleanup.callback(manage, "DELETE", path, None, 204)
+                return path
+
+            for index in range(1, 10):
+                last = save_slot(index)
+            failure = agent.rpc("tools/call", {"name": "save_query_draft", "arguments": {**query, "name": label + "-10"}})["result"]
+            require(failure.get("isError") and json.loads(failure["content"][0]["text"])["error"]["code"] == "draft_quota",
+                    "Missing draft quota error")
+            require(agent.call("save_query_draft", {**query, "name": label}) == draft, "Retry at quota changed draft")
+            manage("DELETE", last, status=204)
+            save_slot(10)
+        print("Draft attribution, expiration, quota, retry and discard/reclaim passed.", flush=True)
 
         publish = {**query, "id": label, "fields": ["amount"]}
         published = agent.call("publish_dataset", publish)

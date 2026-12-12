@@ -60,7 +60,7 @@ curl --fail-with-body http://127.0.0.1:8080/api/v1/query --json '{
 
 ## Limits and errors
 
-The API accepts bodies up to 256 KiB. Discovery runs for up to 15 seconds. Schema and query operations run for up to 10 seconds. A shorter URI `timeoutMS`, an earlier caller deadline or a disconnect ends the database operation earlier. See the pipeline syntax, BSON conversions and result limits in the [query reference](query.md).
+The API accepts bodies up to 256 KiB. Discovery runs for up to 15 seconds. Schema and query operations run for up to 10 seconds. Each selected database endpoint enforces its URI `timeoutMS` during discovery, queries and reference reads, including Explain. A reference read can shorten the base query budget with its own deadline. All stages and cursor reads share the remaining operation budget, and a caller disconnect cancels outstanding work. See the pipeline syntax, BSON conversions and result limits in the [query reference](query.md).
 
 A handled error looks like `{"error":{"code":"not_found","message":"Connection or namespace is unavailable."}}`.
 
@@ -91,13 +91,13 @@ On `POST /api/v1/query`, add `"dateRange":{"field":"orderedAt","startDate":"2026
 
 Signed-in operators use `GET /api/v1/admin/datasets` to list definitions and `POST` on the same path to publish one. Update or delete with `PUT` or `DELETE /api/v1/admin/datasets/{id}` and the current `revision`. To grant dataset access, include `{"datasetId":"order-amounts","fields":["orderId","sales"]}` in the token's `grants` array.
 
-Reporting clients discover the virtual connection `@datasets` and database `published` under the usual discovery endpoints. Pass the dataset ID as the collection to `/schema` and `/query`. Dataset queries accept a `filters` object containing exact scalar matches on granted fields. [Examples, field types, revision semantics and cache headers](datasets.md)
+Reporting clients discover the virtual connection `@datasets` and database `published` under the usual discovery endpoints. Pass the dataset ID as the collection to `/schema` and `/query`. The published schema response includes `stableChartOrder: true` when the gateway can preserve row order across Looker field batches. Dataset queries accept a `filters` object containing exact scalar matches on granted fields. When the dataset schema includes `"stableChartOrder":true`, send `"chartOrder":true` to `/query` to preserve the published ranking with deterministic row ties across field batches. Omit a caller-supplied sort for this mode. [Examples, field types, revision semantics and cache headers](datasets.md)
 
 ## Query workspace
 
 Owners and editors can preview and publish from the console. Send a JSON object with `connectionId`, `database`, `collection` and the literal read-only `pipeline` array to `POST /api/v1/admin/workspace/preview`. The result contains typed `fields` and up to 50 `rows` in field order.
 
-To publish, add a unique `id` to the same request and send it to `POST /api/v1/admin/workspace/open`. The gateway samples the pipeline, validates the declared output and creates a managed dataset. A successful response is HTTP 201 with `datasetId` and `url`. Repeating the same publication returns its link with HTTP 200. Reusing an ID for a different definition returns HTTP 409. All console roles can retrieve a saved link with `GET /api/v1/admin/workspace/looker/{id}`. Opening the link requires a separate reporting grant to read fields and rows.
+To publish, add a unique `id` to the same request and send it to `POST /api/v1/admin/workspace/open`. The gateway samples the pipeline, validates the declared output and creates a managed dataset. The catalog write has a separate five-second budget within the request deadline. A successful response is HTTP 201 with `datasetId` and `url`. Repeating the same publication returns its link with HTTP 200. Reusing an ID for a different definition returns HTTP 409. All console roles can retrieve a saved link with `GET /api/v1/admin/workspace/looker/{id}`. Opening the link requires a separate reporting grant to read fields and rows.
 
 The public console origin accepts scoped reporting keys in `X-MLC-Token` on the connections, databases, collections, schema and query endpoints. The private gateway checks the key and current grants on each operation. [Team roles and password initialization](administration.md)
 
@@ -118,4 +118,4 @@ Owners and editors can send the same JSON body as preview to `POST /api/v1/admin
 | `PUT /api/v1/admin/mcp/tokens/{id}` | Set a new future `expiresAt` on an active key. |
 | `DELETE /api/v1/admin/mcp/tokens/{id}` | Revoke the key. |
 
-Owners and editors can list the 50 newest drafts with `GET /api/v1/admin/workspace/drafts`, open one with `GET /api/v1/admin/workspace/drafts/{id}`, and discard it with `DELETE` on the same path.
+Owners and editors can list the 50 newest drafts with `GET /api/v1/admin/workspace/drafts`, open one with `GET /api/v1/admin/workspace/drafts/{id}`, and discard it with `DELETE` on the same path. New list and detail records include `creatorId` (the public MCP key ID) and `expiresAt`. The gateway admits up to 10 active drafts per key and 50 per workspace. A distinct save at capacity returns a tool error with code `draft_quota`. New drafts expire after 30 days. An identical save during this period returns the original draft and preserves its expiration.

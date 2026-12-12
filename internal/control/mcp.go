@@ -26,6 +26,9 @@ type MCPStore interface {
 	AuthenticateMCP(context.Context, string) (Token, error)
 }
 
+// ValidMCPKey checks the issued wire format without accessing the catalog.
+func ValidMCPKey(raw string) bool { return bearerID(mcpPrefix, raw) != "" }
+
 type mcpSettings struct {
 	Enabled bool `firestore:"enabled" bson:"enabled"`
 }

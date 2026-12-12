@@ -60,6 +60,7 @@ services:
       <<: *mongo-config
       MLC_LOOKER_CONNECTOR_ID: ${MLC_LOOKER_CONNECTOR_ID:-}
       MLC_LOOKER_GATEWAY_ORIGIN: ${MLC_LOOKER_GATEWAY_ORIGIN:-}
+      MLC_MCP_ORIGIN: ${MLC_MCP_ORIGIN:-}
     volumes:
       - "${MLC_STATE_DIR}/control-uri:/run/secrets/control_uri:ro,z"
       - "${MLC_STATE_DIR}/encryption-key:/run/secrets/key:ro,z"
@@ -73,6 +74,7 @@ services:
     restart: unless-stopped
     environment:
       MLC_STANDALONE_UPSTREAM: http://gateway:8080
+      MLC_TRUSTED_PROXY_IP: ${MLC_TRUSTED_PROXY_IP:-}
     depends_on: [gateway]
     ports:
       - "127.0.0.1:${MLC_CONSOLE_PORT:-8091}:8080"

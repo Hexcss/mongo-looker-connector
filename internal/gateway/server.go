@@ -87,16 +87,17 @@ func (s *Server) listConnections(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string][]string{"connections": ids})
 }
 
-func (c connection) operationContext(parent context.Context) (context.Context, context.CancelFunc) {
+func (c connection) operationContext(parent context.Context, database string) (context.Context, context.CancelFunc) {
 	if len(c.endpoints) > 0 {
 		databases := make(map[string]engine.ReferenceDatabase, len(c.databases))
 		for name := range c.databases {
-			databases[name] = engine.ReferenceDatabase{Database: c.database(name), Preference: c.endpoint(name).readPreference}
+			endpoint := c.endpoint(name)
+			databases[name] = engine.ReferenceDatabase{Database: endpoint.client.Database(name), Preference: endpoint.readPreference, Timeout: endpoint.timeout}
 		}
 		parent = engine.WithReferenceDatabases(parent, databases)
 	}
-	if c.timeout > 0 {
-		return context.WithTimeout(parent, c.timeout)
+	if timeout := c.endpoint(database).timeout; timeout > 0 {
+		return context.WithTimeout(parent, timeout)
 	}
 	return context.WithCancel(parent)
 }
@@ -119,8 +120,6 @@ func (s *Server) listDatabases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeClient()
-	ctx, cancel := c.operationContext(r.Context())
-	defer cancel()
 	// A provider can expose one hostname per database. Discover only through
 	// endpoints for which this principal has at least one collection grant.
 	clients := make(map[*mongo.Client][]string)
@@ -130,7 +129,9 @@ func (s *Server) listDatabases(w http.ResponseWriter, r *http.Request) {
 	}
 	names := []string{}
 	for client, visible := range clients {
+		ctx, cancel := c.operationContext(r.Context(), visible[0])
 		found, err := client.ListDatabaseNames(discoveryContext{ctx}, bson.D{})
+		cancel()
 		if err != nil {
 			operationError(w, ctx, err)
 			return
@@ -172,7 +173,7 @@ func (s *Server) listCollections(w http.ResponseWriter, r *http.Request) {
 		notConfigured(w)
 		return
 	}
-	parent, cancel := c.operationContext(r.Context())
+	parent, cancel := c.operationContext(r.Context(), db)
 	defer cancel()
 	ctx := discoveryContext{parent}
 	database := c.database(db)
@@ -209,6 +210,7 @@ func (s *Server) listCollections(w http.ResponseWriter, r *http.Request) {
 }
 
 type reportRequest struct {
+	chartOrder *bool
 	connection string
 	database   string
 	collection string
@@ -226,7 +228,7 @@ func parseReport(body []byte) (reportRequest, error) {
 	var rawDates json.RawMessage
 	fields := map[string]any{
 		"connectionId": &req.connection, "database": &req.database, "collection": &req.collection,
-		"pipeline": &req.pipeline, "fields": &req.fields, "dateRange": &rawDates, "filters": &req.filters, "dimensionFilters": &req.dimensions,
+		"chartOrder": &req.chartOrder, "pipeline": &req.pipeline, "fields": &req.fields, "dateRange": &rawDates, "filters": &req.filters, "dimensionFilters": &req.dimensions,
 	}
 	if err := decodeReportObject(body, fields); err != nil {
 		return req, err
@@ -239,7 +241,7 @@ func parseReport(body []byte) (reportRequest, error) {
 		}
 		req.dateRange = dates
 	}
-	if (fields["dimensionFilters"] == nil && len(req.dimensions) == 0) || (fields["filters"] == nil && (req.filters == nil || req.connection != control.DatasetConnection)) || !reportConnectionID(req.connection) || !validName(req.database) || !validName(req.collection) ||
+	if (fields["chartOrder"] == nil && (req.chartOrder == nil || req.connection != control.DatasetConnection)) || (fields["dimensionFilters"] == nil && len(req.dimensions) == 0) || (fields["filters"] == nil && (req.filters == nil || req.connection != control.DatasetConnection)) || !reportConnectionID(req.connection) || !validName(req.database) || !validName(req.collection) ||
 		(fields["fields"] == nil && req.fields == nil) || (len(req.pipeline) > 0 && req.pipeline[0] != '[') {
 		return req, engine.ErrInvalid
 	}
@@ -283,7 +285,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req, err := parseReport(body)
-	if err != nil || (req.dimensions != nil && r.Pattern != "POST /api/v1/query") || (req.dateRange != nil && r.Pattern != "POST /api/v1/query" && !(r.Pattern == "POST /api/v1/admin/preview" && req.connection == control.DatasetConnection)) {
+	if err != nil || ((req.chartOrder != nil || req.dimensions != nil) && r.Pattern != "POST /api/v1/query") || (req.dateRange != nil && r.Pattern != "POST /api/v1/query" && !(r.Pattern == "POST /api/v1/admin/preview" && req.connection == control.DatasetConnection)) {
 		invalidRequest(w)
 		return
 	}
@@ -301,7 +303,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	}
 	defer closeClient()
 	coll := c.database(req.database).Collection(req.collection)
-	ctx, cancel := c.operationContext(r.Context())
+	ctx, cancel := c.operationContext(r.Context(), req.database)
 	defer cancel()
 	if r.Pattern == "POST /api/v1/schema" {
 		fields, err := engine.Schema(ctx, coll, req.pipeline)

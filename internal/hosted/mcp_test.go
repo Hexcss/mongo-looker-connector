@@ -62,3 +62,29 @@ func TestHostedMCP(t *testing.T) {
 		t.Fatal("MCP token ID must not appear in route logs")
 	}
 }
+
+func TestAuthenticatedMCPRequestsReleaseAdmission(t *testing.T) {
+	checked := 0
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		checked++
+		if checked <= 12 {
+			w.Header().Set("X-MLC-MCP-Authorized", "true")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(200)
+			return
+		}
+		w.WriteHeader(401)
+	}))
+	defer up.Close()
+	p := proxy{gateway: up.URL, client: up.Client()}
+	for i := 1; i <= 13; i++ {
+		r := httptest.NewRequest("POST", "/mcp", strings.NewReader("{}"))
+		r.Header.Set("Authorization", "Bearer mlcmcp_"+strings.Repeat("0", 32)+"."+strings.Repeat("A", 43))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, r)
+		if checked != i || i <= 12 && w.Code != 200 || i == 13 && w.Code != 401 {
+			t.Fatalf("request %d: upstream checks %d, HTTP %d", i, checked, w.Code)
+		}
+	}
+}

@@ -17,6 +17,73 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
+// FieldTypeError identifies a requested column without exposing a source value.
+type FieldTypeError struct{ Field string }
+
+func (e *FieldTypeError) Error() string {
+	return fmt.Sprintf("Field %q has incompatible values. Normalize it to one scalar type in a projection.", e.Field)
+}
+func (e *FieldTypeError) Unwrap() error { return ErrInvalid }
+
+// PublishedSchema checks every sampled value against the fixed scalar contract.
+// A nil selection publishes all discovered fields in schema order.
+func PublishedSchema(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, selected []string) ([]Field, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	cur, err := aggregate(ctx, coll, pipeline, sampleRows, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	return readPublishedSchema(ctx, cur, selected)
+}
+
+func readPublishedSchema(ctx context.Context, c *mongo.Cursor, selected []string) ([]Field, error) {
+	types := map[string]string{}
+	conflicts := map[string]bool{}
+	err := scan(ctx, c, sampleRows, func(_ int, doc map[string]bson.RawValue) error {
+		for name, v := range doc {
+			for i := range name {
+				if name[i] == '.' {
+					conflicts[name[:i]] = true
+				}
+			}
+			kind, _, ok := publishedCell(v)
+			if !ok || (kind != "" && types[name] != "" && types[name] != kind) {
+				conflicts[name] = true
+			}
+			types[name] = mergeType(types[name], kind)
+		}
+		if len(types) > maxFields {
+			return ErrLimit
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if selected == nil {
+		selected = slices.Sorted(maps.Keys(types))
+	}
+	fields := make([]Field, 0, len(selected))
+	for _, name := range selected {
+		kind, found := types[name]
+		if !found {
+			return nil, ErrInvalid
+		}
+		if conflicts[name] {
+			return nil, &FieldTypeError{Field: name}
+		}
+		fields = append(fields, Field{Name: name, Type: displayType(kind)})
+	}
+	if len(fields) > 0 {
+		if _, err := datasetTypes(fields); err != nil {
+			return nil, err
+		}
+	}
+	return fields, nil
+}
+
 func validDatasetPath(name string) bool {
 	if len(name) > maxNameBytes || !utf8.ValidString(name) || strings.ContainsAny(name, "\\\x00") {
 		return false
@@ -135,7 +202,17 @@ func datasetSelection(schema []Field, fields []string, dates *DateRange, filters
 		field := "$" + name
 		// Expression equality compares the complete scalar. A query predicate would
 		// also match elements of arrays. Keep strings starting with '$' literal.
-		terms = append(terms, bson.D{{Key: "$eq", Value: bson.A{field, bson.D{{Key: "$literal", Value: value}}}}})
+		literal := bson.D{{Key: "$literal", Value: value}}
+		equal := bson.D{{Key: "$eq", Value: bson.A{field, literal}}}
+		if text, ok := value.(string); ok {
+			// Byte position and length compare strings exactly even when the saved
+			// pipeline inherits a case- or accent-insensitive collection collation.
+			isString := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: "$type", Value: field}}, "string"}}}
+			length := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: "$strLenBytes", Value: field}}, len(text)}}}
+			prefix := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: "$indexOfBytes", Value: bson.A{field, literal}}}, 0}}}
+			equal = bson.D{{Key: "$cond", Value: bson.A{isString, bson.D{{Key: "$and", Value: bson.A{length, prefix}}}, false}}}
+		}
+		terms = append(terms, equal)
 		if types[name] == "NUMBER" {
 			// Decimal128 is exposed as TEXT even when its value equals a numeric literal.
 			terms = append(terms, bson.D{{Key: "$in", Value: bson.A{bson.D{{Key: "$type", Value: field}}, bson.A{"int", "long", "double"}}}})
@@ -156,9 +233,17 @@ func ValidateDatasetQuery(schema []Field, fields []string, dates *DateRange, fil
 	return err
 }
 
+type DatasetOrder int
+
+const (
+	PipelineOrder DatasetOrder = iota
+	IDOrder
+	ChartOrder
+)
+
 // DatasetQuery accepts the caller-visible schema. Its output projection uses generated
 // keys to preserve dotted paths, distinguish missing values, and exclude all other data.
-func DatasetQuery(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, schema []Field, fields []string, dates *DateRange, filters map[string]json.RawMessage, sortByID, preview bool, dimensions ...[]DimensionFilter) (Result, error) {
+func DatasetQuery(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, schema []Field, fields []string, dates *DateRange, filters map[string]json.RawMessage, order DatasetOrder, preview bool, dimensions ...[]DimensionFilter) (Result, error) {
 	types, selection, err := datasetSelection(schema, fields, dates, filters)
 	if err != nil {
 		return Result{}, err
@@ -171,11 +256,17 @@ func DatasetQuery(ctx context.Context, coll *mongo.Collection, pipeline json.Raw
 	if err != nil {
 		return Result{}, err
 	}
+	if order == ChartOrder {
+		stages, err = stableChartOrder(stages, schema, coll.Database().Name())
+		if err != nil {
+			return Result{}, err
+		}
+	}
 	stages = append(stages, selection...)
 	if len(plan.match) > 0 {
 		stages = append(stages, plan.match)
 	}
-	if sortByID {
+	if order == IDOrder {
 		stages = append(stages, bson.D{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}})
 	}
 	limit := maxRows + 1
@@ -210,18 +301,24 @@ func readDataset(ctx context.Context, c *mongo.Cursor, fields []string, types ma
 		row := make([]any, len(fields))
 		for i, name := range fields {
 			v := doc.Lookup("c" + strconv.Itoa(i))
-			switch v.Type {
-			case 0, bson.TypeNull, bson.TypeUndefined:
-				continue
-			case bson.TypeString, bson.TypeObjectID, bson.TypeBoolean, bson.TypeInt32, bson.TypeInt64, bson.TypeDouble, bson.TypeDecimal128, bson.TypeDateTime:
-				kind, value := cell(v)
-				if kind == types[name] && (v.Type != bson.TypeDateTime || kind == "YEAR_MONTH_DAY_SECOND") {
-					row[i] = value
-					continue
-				}
+			kind, value, ok := publishedCell(v)
+			if !ok || (kind != "" && kind != types[name]) {
+				return nil, &FieldTypeError{Field: name}
 			}
-			return nil, fmt.Errorf("%w: value conflicts with published field type", ErrInvalid)
+			row[i] = value
 		}
 		return row, nil
 	})
+}
+
+func publishedCell(v bson.RawValue) (string, any, bool) {
+	switch v.Type {
+	case 0, bson.TypeNull, bson.TypeUndefined:
+		return "", nil, true
+	case bson.TypeString, bson.TypeObjectID, bson.TypeBoolean, bson.TypeInt32, bson.TypeInt64, bson.TypeDouble, bson.TypeDecimal128, bson.TypeDateTime:
+		kind, value := cell(v)
+		return kind, value, v.Type != bson.TypeDateTime || kind == "YEAR_MONTH_DAY_SECOND"
+	default:
+		return "", nil, false
+	}
 }

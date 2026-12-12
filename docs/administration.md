@@ -6,6 +6,8 @@ The hosted console serves the pipeline workspace and team settings. In the sandb
 
 Open the Terraform `hosted_console_url` and sign in with the email and password supplied by your workspace owner. New accounts must replace their temporary password in **My account**, then sign in again. Console passwords are 12–72 bytes. Sessions expire after one hour. Changing a password or role, resetting a password, or disabling the account invalidates its active sessions on the next request.
 
+The console limits rejected sign-in submissions per client address. The gateway also limits credential failures per normalized email and runs up to four password checks concurrently per instance. Successful sign-ins and temporary service errors release their reservations. A busy client receives HTTP 429 with a `Retry-After` delay.
+
 ### Initialize the sandbox owner
 
 An allowlisted Google Cloud operator can create the primary owner once. Use the operator's email as the initial sign-in, or add `--email` to assign another address.

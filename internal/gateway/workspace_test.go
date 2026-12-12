@@ -14,11 +14,16 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
-type workspaceCatalog struct{ datasetTestCatalog }
+type workspaceCatalog struct {
+	datasetTestCatalog
+	saveDeadline time.Time
+}
 
-func (c *workspaceCatalog) SaveDataset(_ context.Context, d control.Dataset) (control.Dataset, error) {
+func (c *workspaceCatalog) SaveDataset(ctx context.Context, d control.Dataset) (control.Dataset, error) {
+	c.saveDeadline, _ = ctx.Deadline()
 	if d.ID == c.dataset.ID {
 		return d, control.ErrConflict
 	}
@@ -39,7 +44,7 @@ func TestPublishWorkspaceSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Disconnect(context.Background())
-	s := Server{mux: http.NewServeMux(), connections: map[string]connection{"demo": {client: client, generation: "source", databases: map[string][]string{"sales": {"orders"}}}}}
+	s := Server{mux: http.NewServeMux(), connections: map[string]connection{"demo": {client: client, timeout: time.Second, generation: "source", databases: map[string][]string{"sales": {"orders"}}}}}
 	s.routes("dev", "test")
 	c := new(workspaceCatalog)
 	s.EnableAdmin(c, func(context.Context, string) bool { return true }, http.NotFoundHandler())
@@ -63,6 +68,9 @@ func TestPublishWorkspaceSelection(t *testing.T) {
 	}
 	body := `{"id":"orders-daily",` + data + "}"
 	result := call("POST", "open", body, 201)
+	if time.Until(c.saveDeadline) < 2*time.Second {
+		t.Fatal("catalog write inherited short source deadline")
+	}
 	if c.dataset.SourceGeneration != "source" || string(c.dataset.Pipeline) != `[{"$limit":1}]` {
 		t.Fatal("lost pipeline or source generation")
 	}
@@ -95,9 +103,9 @@ func TestMCPPublishChecksSourceAndOutput(t *testing.T) {
 	batch := func(doc bson.M) bson.D {
 		return bson.D{{Key: "ok", Value: 1}, {Key: "cursor", Value: bson.M{"id": int64(0), "ns": "sales.orders", "firstBatch": bson.A{doc}}}}
 	}
-	raw, projected := batch(bson.M{"amount": 42, "other": "hidden from published schema"}), batch(bson.M{"c0": 42})
+	raw, projected := batch(bson.M{"amount": 42, "unselected.literal": "outside the published schema"}), batch(bson.M{"c0": 42})
 	opts := options.Client()
-	opts.Deployment = drivertest.NewMockDeployment(raw, raw, projected, raw, projected)
+	opts.Deployment = drivertest.NewMockDeployment(raw, raw, raw, projected, raw, projected)
 	client, err := mongo.Connect(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +131,7 @@ func TestMCPPublishChecksSourceAndOutput(t *testing.T) {
 	call(readonly, `["amount"]`, "[]", 403)
 	call(token, `["amount"]`, `[{"$lookup":{"from":"customers","localField":"customer","foreignField":"_id","as":"customer"}}]`, 404)
 	call(token, `["missing"]`, "[]", 400)
+	call(token, `["amount","amount"]`, "[]", 400)
 	call(token, `["amount"]`, "[]", 201)
 	call(token, `["amount"]`, "[]", 200)
 	if len(c.dataset.Fields) != 1 || c.dataset.Fields[0].Name != "amount" || c.dataset.Fields[0].Type != "NUMBER" {
