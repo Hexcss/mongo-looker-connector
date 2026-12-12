@@ -643,6 +643,20 @@ test('an editor reviews, previews and discards a saved agent pipeline', async t 
   await page.getByText('No agent drafts to review.').waitFor();
 });
 
+test('editors can attribute and discard a stale draft directly from the list', async t => {
+  const draft = { id: 'b'.repeat(64), name: 'Retired source', database: 'old', collection: 'records',
+    creatorId: 'fixture-key-id', expiresAt: '2027-01-01T10:00:00Z' };
+  const { page, reads } = await fixture(t, undefined, { start: 'workspace', role: 'editor', drafts: [draft] });
+  await page.getByText('Recent agent drafts', { exact: true }).click();
+  const row = page.getByRole('row').filter({ hasText: draft.name });
+  await row.getByText(draft.creatorId).waitFor();
+  assert.equal(await row.locator('time').getAttribute('datetime'), draft.expiresAt);
+  page.once('dialog', dialog => dialog.accept());
+  await row.getByRole('button', { name: 'Discard draft' }).click();
+  await page.getByText('No agent drafts to review.').waitFor();
+  assert.ok(!reads.some(r => r.resource === 'workspace' && r.action === draft.id));
+});
+
 test('named sign-in returns the reviewer to the exact draft', async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

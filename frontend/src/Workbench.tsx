@@ -177,15 +177,40 @@ function StageBuilder({ source, databases, sample, append }: {
   </form>;
 }
 
-type Draft = Source & { id: string; name: string; pipelineText?: string };
+type Draft = Source & { id: string; name: string; pipelineText?: string; creatorId?: string; expiresAt?: string };
 type WorkspaceProps = { items: Connection[]; initialID: string | null; owner: boolean };
 
+function DiscardDraft({ id, discarded }: { id: string; discarded: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function discard() {
+    if (!window.confirm(t('Discard this saved draft?'))) return;
+    setBusy(true);
+    setError('');
+    try { await api('workspace/drafts/' + encodeURIComponent(id), 'DELETE', '{}'); discarded(); }
+    catch (e) { setError(message(e)); }
+    finally { setBusy(false); }
+  }
+  return <><button className="danger-link" disabled={busy} onClick={discard}>{t('Discard draft')}</button>
+    {error && <Alert>{error}</Alert>}</>;
+}
+
 function DraftList() {
-  const { list, error } = useList<Draft>('workspace/drafts', 0, 'drafts');
+  const [revision, setRevision] = useState(0);
+  const { list, error } = useList<Draft>('workspace/drafts', revision, 'drafts');
   if (error) return <Alert>{error}</Alert>;
   if (!list) return <p role="status">{t('Loading…')}</p>;
   if (!list.length) return <p>{t('No agent drafts to review.')}</p>;
-  return <ul>{list.map(d => <li key={d.id}><a href={'#workspace?draft=' + encodeURIComponent(d.id)}>{d.name}</a> · {d.database}.{d.collection}</li>)}</ul>;
+  return <div className="table-scroll"><table className="token-table">
+    <thead><tr>{['Draft', 'Created by key', 'Expiration', 'Actions'].map(label => <th scope="col" key={label}>{t(label)}</th>)}</tr></thead>
+    <tbody>{list.map(d => <tr key={d.id}>
+      <td><a href={'#workspace?draft=' + encodeURIComponent(d.id)}>{d.name}</a><small>{d.database}.{d.collection}</small></td>
+      <td>{d.creatorId ?? t('Unavailable')}</td><td>{d.expiresAt
+        ? <time dateTime={d.expiresAt}>{new Date(d.expiresAt).toLocaleString(document.documentElement.lang)}</time>
+        : t('No expiration')}</td>
+      <td><DiscardDraft id={d.id} discarded={() => setRevision(n => n + 1)} /></td>
+    </tr>)}</tbody>
+  </table></div>;
 }
 
 export function Workbench({ draftID, ...props }: WorkspaceProps & { draftID: string | null }) {
@@ -213,7 +238,6 @@ function WorkspaceEditor({ items, initialID, owner, draft }: WorkspaceProps & { 
   const [db, setDB] = useState(draft?.database ?? '');
   const [coll, setColl] = useState(draft?.collection ?? '');
   const [showDrafts, setShowDrafts] = useState(false);
-  const [discardError, setDiscardError] = useState('');
   const connection = items.find(item => item.id === id) ?? items[0];
   const databases = Object.keys(connection?.databases ?? {});
   const database = databases.includes(db) ? db : databases[0];
@@ -224,11 +248,7 @@ function WorkspaceEditor({ items, initialID, owner, draft }: WorkspaceProps & { 
     <div className="work-heading"><h1 id="page-title" tabIndex={-1}>{t("Pipeline workspace")}</h1><p>{t("Build an aggregation and explore its output before connecting a report.")}</p></div>
     {draft && <section className="panel draft-review"><h2>{t('Review agent draft')} · {draft.name}</h2>
       <p>{t('Review the stages and preview the results before publishing this query.')}</p>
-      <button className="secondary" onClick={async () => {
-        if (!window.confirm(t('Discard this saved draft?'))) return;
-        try { await api('workspace/drafts/' + draft.id, 'DELETE', '{}'); location.hash = 'workspace'; }
-        catch (e) { setDiscardError(message(e)); }
-      }}>{t('Discard draft')}</button>{discardError && <Alert>{discardError}</Alert>}</section>}
+      <DiscardDraft id={draft.id} discarded={() => { location.hash = 'workspace'; }} /></section>}
     {!draft && <details className="panel draft-review" onToggle={e => setShowDrafts(e.currentTarget.open)}>
       <summary>{t('Recent agent drafts')}</summary>{showDrafts && <DraftList />}</details>}
     {!connection ? <section className="panel"><Empty icon="database" title={t("No connections yet")}>{owner ? <><a href="#connections">{t("Open Connections")}</a>{t(" to add a source.")}</> : t('Ask a workspace owner to add a source.')}</Empty></section> :
