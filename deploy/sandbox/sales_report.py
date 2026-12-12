@@ -62,6 +62,15 @@ def verify(host, token):
         rows = [[*r[:-1], Decimal(str(r[-1])) * 100] for r in response["rows"]]
         if response["fields"] != FIELDS or rows != expected:
             raise RuntimeError(f"{label} did not match the independently generated fixture buckets.")
+        # Looker fetches separate groups of fields for a wide chart.
+        batches = []
+        for batch in (FIELDS[:3], FIELDS[3:]):
+            result = request(host, "POST", "/api/v1/query", headers, dict(namespace, fields=batch, chartOrder=True, **selection))
+            if result["fields"] != batch:
+                raise RuntimeError(f"{label} returned different batch fields.")
+            batches.append(result["rows"])
+        if [a + b for a, b in zip(*batches, strict=True)] != response["rows"]:
+            raise RuntimeError(f"{label} field batches lost the publisher's row order.")
         print(f"{label}: {len(rows)} buckets, {sum(r[-2] for r in rows)} orders, "
               f"EUR {sum(r[-1] for r in rows) / 100:,.2f}.")
     request(host, "POST", "/api/v1/query", headers, dict(namespace, fields=["_id"]), (400, 403, 404))

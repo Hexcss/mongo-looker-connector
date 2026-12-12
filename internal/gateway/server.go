@@ -210,6 +210,7 @@ func (s *Server) listCollections(w http.ResponseWriter, r *http.Request) {
 }
 
 type reportRequest struct {
+	chartOrder *bool
 	connection string
 	database   string
 	collection string
@@ -227,7 +228,7 @@ func parseReport(body []byte) (reportRequest, error) {
 	var rawDates json.RawMessage
 	fields := map[string]any{
 		"connectionId": &req.connection, "database": &req.database, "collection": &req.collection,
-		"pipeline": &req.pipeline, "fields": &req.fields, "dateRange": &rawDates, "filters": &req.filters, "dimensionFilters": &req.dimensions,
+		"chartOrder": &req.chartOrder, "pipeline": &req.pipeline, "fields": &req.fields, "dateRange": &rawDates, "filters": &req.filters, "dimensionFilters": &req.dimensions,
 	}
 	if err := decodeReportObject(body, fields); err != nil {
 		return req, err
@@ -240,7 +241,7 @@ func parseReport(body []byte) (reportRequest, error) {
 		}
 		req.dateRange = dates
 	}
-	if (fields["dimensionFilters"] == nil && len(req.dimensions) == 0) || (fields["filters"] == nil && (req.filters == nil || req.connection != control.DatasetConnection)) || !reportConnectionID(req.connection) || !validName(req.database) || !validName(req.collection) ||
+	if (fields["chartOrder"] == nil && (req.chartOrder == nil || req.connection != control.DatasetConnection)) || (fields["dimensionFilters"] == nil && len(req.dimensions) == 0) || (fields["filters"] == nil && (req.filters == nil || req.connection != control.DatasetConnection)) || !reportConnectionID(req.connection) || !validName(req.database) || !validName(req.collection) ||
 		(fields["fields"] == nil && req.fields == nil) || (len(req.pipeline) > 0 && req.pipeline[0] != '[') {
 		return req, engine.ErrInvalid
 	}
@@ -284,7 +285,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req, err := parseReport(body)
-	if err != nil || (req.dimensions != nil && r.Pattern != "POST /api/v1/query") || (req.dateRange != nil && r.Pattern != "POST /api/v1/query" && !(r.Pattern == "POST /api/v1/admin/preview" && req.connection == control.DatasetConnection)) {
+	if err != nil || ((req.chartOrder != nil || req.dimensions != nil) && r.Pattern != "POST /api/v1/query") || (req.dateRange != nil && r.Pattern != "POST /api/v1/query" && !(r.Pattern == "POST /api/v1/admin/preview" && req.connection == control.DatasetConnection)) {
 		invalidRequest(w)
 		return
 	}

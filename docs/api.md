@@ -91,7 +91,7 @@ On `POST /api/v1/query`, add `"dateRange":{"field":"orderedAt","startDate":"2026
 
 Signed-in operators use `GET /api/v1/admin/datasets` to list definitions and `POST` on the same path to publish one. Update or delete with `PUT` or `DELETE /api/v1/admin/datasets/{id}` and the current `revision`. To grant dataset access, include `{"datasetId":"order-amounts","fields":["orderId","sales"]}` in the token's `grants` array.
 
-Reporting clients discover the virtual connection `@datasets` and database `published` under the usual discovery endpoints. Pass the dataset ID as the collection to `/schema` and `/query`. The published schema response includes `stableChartOrder: true` when the gateway can preserve row order across Looker field batches. Dataset queries accept a `filters` object containing exact scalar matches on granted fields. [Examples, field types, revision semantics and cache headers](datasets.md)
+Reporting clients discover the virtual connection `@datasets` and database `published` under the usual discovery endpoints. Pass the dataset ID as the collection to `/schema` and `/query`. The published schema response includes `stableChartOrder: true` when the gateway can preserve row order across Looker field batches. Dataset queries accept a `filters` object containing exact scalar matches on granted fields. When the dataset schema includes `"stableChartOrder":true`, send `"chartOrder":true` to `/query` to preserve the published ranking with deterministic row ties across field batches. Omit a caller-supplied sort for this mode. [Examples, field types, revision semantics and cache headers](datasets.md)
 
 ## Query workspace
 

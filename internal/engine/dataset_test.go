@@ -85,7 +85,7 @@ func TestManagedAggregateProjectsOnceAfterPublishedStages(t *testing.T) {
 		schema := []Field{{"amount", "NUMBER"}, {"info.label", "TEXT"}, {"visible", "TEXT"}, {"day", "YEAR_MONTH_DAY_SECOND"}}
 		fields := []string{"info.label", "amount"}
 		result, err := DatasetQuery(t.Context(), client.Database("test").Collection("orders"), json.RawMessage(`[{"$project":{"amount":1,"info":1,"visible":1,"day":1}}]`),
-			schema, fields, &DateRange{"day", "2026-01-01", "2026-01-02"}, map[string]json.RawMessage{"visible": json.RawMessage(`"$secret"`), "amount": json.RawMessage("42")}, true, preview)
+			schema, fields, &DateRange{"day", "2026-01-01", "2026-01-02"}, map[string]json.RawMessage{"visible": json.RawMessage(`"$secret"`), "amount": json.RawMessage("42")}, IDOrder, preview)
 		if err != nil || !reflect.DeepEqual(result, Result{fields, [][]any{{"value", int64(42)}}}) || len(commands) != 1 {
 			t.Fatalf("result %v, %d aggregates, err=%v", result, len(commands), err)
 		}
@@ -116,9 +116,12 @@ func TestManagedAggregateProjectsOnceAfterPublishedStages(t *testing.T) {
 		if err != nil || len(expr) != 4 {
 			t.Fatal("invalid predicate terms", err)
 		}
-		var equality bson.A
-		if err := expr[3].Document().Lookup("$eq").Unmarshal(&equality); err != nil || !reflect.DeepEqual(equality, bson.A{"$visible", bson.D{{Key: "$literal", Value: "$secret"}}}) {
-			t.Fatalf("literal equality %v: %v", equality, err)
+		var guarded bson.A
+		if err := expr[3].Document().Lookup("$cond").Unmarshal(&guarded); err != nil || len(guarded) != 3 {
+			t.Fatalf("expected type guarded exact string comparison: %v %v", guarded, err)
+		}
+		if raw := expr[3].Document().String(); !strings.Contains(raw, "$indexOfBytes") || !strings.Contains(raw, "$strLenBytes") || !strings.Contains(raw, "$literal") {
+			t.Fatal(raw)
 		}
 		if expr[0].Document().Lookup("$eq").Array().Index(0).Document().Lookup("$type").StringValue() != "$day" ||
 			expr[2].Document().Lookup("$in").Array().Index(0).Document().Lookup("$type").StringValue() != "$amount" {
@@ -138,7 +141,8 @@ func TestPublishedRowsStayTypedAndNeverStringifyContainers(t *testing.T) {
 	}
 	for _, v := range []any{int32(2), time.Now(), bson.D{}, bson.M{"child": "private"}, bson.A{"private"}} {
 		got, err := readDataset(t.Context(), cursor(t, bson.M{"c0": "ok"}, bson.M{"c0": v}), []string{"name"}, types)
-		if !errors.Is(err, ErrInvalid) || len(got.Rows) != 0 {
+		var conflict *FieldTypeError
+		if !errors.As(err, &conflict) || conflict.Field != "name" || len(got.Rows) != 0 {
 			t.Fatalf("drifted row returned %v, %v", got, err)
 		}
 	}

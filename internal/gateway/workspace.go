@@ -148,7 +148,7 @@ func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
 			operationError(w, ctx, err)
 			return
 		}
-		if _, err := engine.DatasetQuery(ctx, coll, in.Pipeline, fields, names, nil, nil, false, true); err != nil {
+		if _, err := engine.DatasetQuery(ctx, coll, in.Pipeline, fields, names, nil, nil, engine.PipelineOrder, true); err != nil {
 			operationError(w, ctx, err)
 			return
 		}
