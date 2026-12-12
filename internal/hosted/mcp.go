@@ -65,7 +65,9 @@ func (p *proxy) serveMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := p.client.Do(up)
-	finish(err != nil || res.Header.Get("X-MLC-MCP-Authorized") != "true")
+	// A disabled gateway still uses its catalog to check the MCP setting.
+	finish(err == nil && res.Header.Get("X-MLC-MCP-Authorized") != "true" &&
+		(res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusNotFound))
 	if err != nil {
 		proxyError(w, "The MCP gateway is unavailable.", 502)
 		return

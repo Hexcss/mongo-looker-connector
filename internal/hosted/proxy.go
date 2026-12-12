@@ -218,15 +218,17 @@ func (p *proxy) login(w http.ResponseWriter, r *http.Request) {
 		proxyError(w, "Too many sign-in attempts.", http.StatusTooManyRequests)
 		return
 	}
-	defer finish(true)
-	p.startSession(w, r, "/api/v1/hosted/login", "", "", bytes.NewReader(raw))
+	rejected := false
+	defer func() { finish(rejected) }()
+	rejected = p.startSession(w, r, "/api/v1/hosted/login", "", "", bytes.NewReader(raw))
 }
 
-func (p *proxy) startSession(w http.ResponseWriter, r *http.Request, path, authHeader, secret string, body io.Reader) {
+// startSession reports whether the gateway rejected the submitted credentials or login body.
+func (p *proxy) startSession(w http.ResponseWriter, r *http.Request, path, authHeader, secret string, body io.Reader) bool {
 	resp, err := p.upstream(r, "POST", path, authHeader, secret, body)
 	if err != nil {
 		proxyError(w, "The gateway is unavailable.", 502)
-		return
+		return false
 	}
 	defer resp.Body.Close()
 	diagnostic.AdoptUpstreamID(w, resp.Header)
@@ -239,7 +241,7 @@ func (p *proxy) startSession(w http.ResponseWriter, r *http.Request, path, authH
 		} else {
 			proxyError(w, "The gateway could not complete sign-in.", 502)
 		}
-		return
+		return resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusBadRequest
 	}
 	var result struct {
 		Session   string
@@ -247,15 +249,16 @@ func (p *proxy) startSession(w http.ResponseWriter, r *http.Request, path, authH
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&result) != nil || !key.MatchString(result.Session) {
 		proxyError(w, "Invalid gateway response.", 502)
-		return
+		return false
 	}
 	remaining := int(time.Until(result.ExpiresAt).Seconds())
 	if remaining < 1 {
 		proxyError(w, "Session expired.", 401)
-		return
+		return false
 	}
 	http.SetCookie(w, sessionCookie(result.Session, min(3600, remaining)))
 	w.WriteHeader(204)
+	return false
 }
 
 func (p *proxy) api(w http.ResponseWriter, r *http.Request, session string) {

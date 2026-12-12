@@ -105,9 +105,10 @@ func (s *Server) enableTeam(store control.TeamStore) {
 			loginBusy(w)
 			return
 		}
+		rejected := false
 		select {
 		case active <- struct{}{}:
-			defer func() { <-active; finish(true) }()
+			defer func() { <-active; finish(rejected) }()
 		default:
 			finish(false)
 			loginBusy(w)
@@ -126,6 +127,7 @@ func (s *Server) enableTeam(store control.TeamStore) {
 			candidate = dummy
 		}
 		if !candidate.PasswordMatches(body.Password) || err != nil || a.Disabled {
+			rejected = true
 			fail(w, 401, "unauthorized", "The email or password is incorrect.")
 			return
 		}
