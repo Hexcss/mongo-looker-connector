@@ -65,7 +65,7 @@ def verify():
         assert published["datasetId"] == name and dataset["fields"] == fields
         reader = issue([{"datasetId": name, "fields": ["region"]}])
         ns = {"connectionId": "@datasets", "database": "published", "collection": name}
-        restricted = dict(ns, fields=["region"])
+        restricted = dict(ns, fields=["region"], chartOrder=True)
         for cache in ("MISS", "HIT"):
             assert request(host, "POST", "/api/v1/query", reader, restricted, cache=cache)["rows"] == [["EU-South"]]
         request(host, "POST", "/api/v1/query", reader, dict(ns, fields=["amount"]), 400)

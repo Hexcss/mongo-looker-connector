@@ -277,9 +277,16 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 		return
 	}
 	sortByID, err := datasetSort(req.pipeline)
-	if err != nil {
+	chartOrder := req.chartOrder != nil && *req.chartOrder
+	if err != nil || (chartOrder && sortByID) {
 		invalidRequest(w)
 		return
+	}
+	order := engine.PipelineOrder
+	if sortByID {
+		order = engine.IDOrder
+	} else if chartOrder {
+		order = engine.ChartOrder
 	}
 	preview := r.Pattern == "POST /api/v1/admin/preview"
 	schema := r.Pattern == "POST /api/v1/schema"
@@ -297,7 +304,7 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 			invalidRequest(w)
 			return
 		}
-		reply(w, 200, map[string][]engine.Field{"fields": view.fields})
+		reply(w, 200, map[string]any{"fields": view.fields, "stableChartOrder": true})
 		return
 	}
 	var key [32]byte
@@ -312,7 +319,7 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 			}
 		}
 		keyData, err := json.Marshal([]any{principal, view.dataset.ID, view.dataset.Revision, view.source.Generation, view.source.Revision,
-			view.fields, req.fields, req.dateRange, req.filters, req.dimensions, sortByID})
+			view.fields, req.fields, req.dateRange, req.filters, req.dimensions, order})
 		if err != nil {
 			invalidRequest(w)
 			return
@@ -329,11 +336,11 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 		return
 	}
 	defer closeClient()
-	ctx, cancel := source.operationContext(r.Context())
-	defer cancel()
 	d := view.dataset
+	ctx, cancel := source.operationContext(r.Context(), d.Database)
+	defer cancel()
 	result, err := engine.DatasetQuery(ctx, source.database(d.Database).Collection(d.Collection), d.Pipeline,
-		view.fields, req.fields, req.dateRange, req.filters, sortByID, preview, req.dimensions...)
+		view.fields, req.fields, req.dateRange, req.filters, order, preview, req.dimensions...)
 	if err != nil {
 		operationError(w, ctx, err)
 		return

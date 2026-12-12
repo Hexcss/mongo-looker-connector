@@ -10,6 +10,7 @@ import (
 )
 
 var pipelineMessages = map[string]string{
+	"chart_sort_keys": "Include a unique row ID in the sort or use at most 31 sort keys for chart batches.",
 	"pipeline_size":   "Shorten the pipeline to at most 32 KiB.",
 	"pipeline_shape":  "Enter the pipeline as a JSON array of stages.",
 	"stage_count":     "Use at most 32 stages in the pipeline.",
@@ -20,6 +21,11 @@ var pipelineMessages = map[string]string{
 }
 
 func pipelineFailure(w http.ResponseWriter, err error) bool {
+	var field *engine.FieldTypeError
+	if errors.As(err, &field) {
+		diagnostic.Fail(w, http.StatusBadRequest, "invalid_request", field.Error(), "field_type", 0)
+		return true
+	}
 	var e *engine.PipelineError
 	if !errors.As(err, &e) {
 		return false

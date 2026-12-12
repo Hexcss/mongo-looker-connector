@@ -71,12 +71,12 @@ func TestNullOnlyAndDriftingTypesAfterSchemaSample(t *testing.T) {
 	for i := range docs {
 		docs[i] = bson.M{"a": true, "b": nil}
 	}
-	docs[100] = bson.M{"a": "changed", "b": 5}
+	docs[100] = bson.M{"a": "changed", "b": 5, "c": false}
 	if _, err := readQuery(context.Background(), cursor(t, docs...), []string{"a"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("late type conflict: %v", err)
 	}
-	r, err := readQuery(context.Background(), cursor(t, docs...), []string{"b"})
-	if err != nil || len(r.Rows) != 101 || r.Rows[100][0] != "5" {
+	r, err := readQuery(context.Background(), cursor(t, docs...), []string{"b", "c"})
+	if err != nil || len(r.Rows) != 101 || !reflect.DeepEqual(r.Rows[100], []any{int64(5), false}) {
 		t.Fatalf("null-only sample: %#v %v", r, err)
 	}
 }
@@ -89,5 +89,29 @@ func TestInvalidRequestsRejectedBeforeDatabase(t *testing.T) {
 	}
 	if _, err := Schema(context.Background(), nil, []byte(`[{"$merge":"output"}]`)); !errors.Is(err, ErrInvalid) {
 		t.Errorf("expected invalid schema query: %v", err)
+	}
+}
+
+func TestPublishedSampleChecksOnlySelectedScalarFields(t *testing.T) {
+	docs := make([]any, 100)
+	for i := range docs {
+		docs[i] = bson.M{"quantity": 1, "label": "ok", "other": true, "literal.dot": 3}
+	}
+	docs[99] = bson.M{"quantity": 2, "label": "later", "other": "changed", "tags": bson.A{"x"}}
+	got, err := readPublishedSchema(t.Context(), cursor(t, docs...), []string{"quantity", "label"})
+	if err != nil || !reflect.DeepEqual(got, []Field{{"quantity", "NUMBER"}, {"label", "TEXT"}}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	for _, name := range []string{"other", "tags"} {
+		_, err := readPublishedSchema(t.Context(), cursor(t, docs...), []string{name})
+		var conflict *FieldTypeError
+		if !errors.As(err, &conflict) || conflict.Field != name {
+			t.Fatalf("field %s: %v", name, err)
+		}
+	}
+	for _, names := range [][]string{{"unknown"}, {"quantity", "quantity"}, {`literal\.dot`}} {
+		if _, err := readPublishedSchema(t.Context(), cursor(t, docs...), names); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%v %v", names, err)
+		}
 	}
 }

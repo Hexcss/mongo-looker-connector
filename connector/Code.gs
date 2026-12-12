@@ -96,7 +96,7 @@ function requestText_(request) {
   return /^es(?:[-_]|$)/i.test(language) ? spanish_ : english_;
 }
 
-function gatewayDiagnostic_(response, status, text) {
+function gatewayDiagnostic_(response, status, text, fields) {
   const validId = id => typeof id === 'string' && id.length === 32 && /^[0-9a-f]{32}$/.test(id);
   const headers = response.getHeaders ? response.getHeaders() : {};
   const name = Object.keys(headers).find(k => k.toLowerCase() === 'x-request-id');
@@ -115,6 +115,11 @@ function gatewayDiagnostic_(response, status, text) {
       Number.isInteger(error.stage) && error.stage >= 1 && error.stage <= 32) {
     extra += text(' Stage ', ' Etapa ') + error.stage + '.';
   }
+  if (status === 400 && error?.code === 'invalid_request' && error.reason === 'field_type' && typeof error.message === 'string') {
+    const field = fields.find(f => error.message.startsWith('Field ' + JSON.stringify(f) + ' has incompatible values.'));
+    extra += text(' Normalize the field', ' Normaliza el campo') + (field ? ' ' + JSON.stringify(field) : '') +
+      text(' to one scalar type in a projection.', ' a un solo tipo escalar mediante una proyección.');
+  }
   if (validId(id)) extra += text(' Request ID ', ' ID de solicitud ') + id + '.';
   return extra;
 }
@@ -123,11 +128,12 @@ function read_(path, data, pipeline, {optionalSourceSchema = false, text = engli
   const key = PropertiesService.getUserProperties().getProperty(usesGatewayURL_() ? originKey_(selectedGateway) : keyProperty);
   if (!key) fail_(text('Authorize this connector with a reporting token.',
     'Autoriza este conector con un token de acceso a los informes.'));
+  const fields = data?.fields || [];
   // pipeline is a validated JSON array. Preserve BSON int64 literals and compound sort key order.
   if (pipeline !== undefined) data = JSON.stringify(data).slice(0, -1) + ',"pipeline":' + pipeline + '}';
   const response = gateway_(path, data, key, text);
   const status = response.getResponseCode();
-  const reject = message => fail_(message + gatewayDiagnostic_(response, status, text));
+  const reject = message => fail_(message + gatewayDiagnostic_(response, status, text, fields));
   if (usesGatewayURL_() && (status === 401 || status === 403)) reject(text('Access denied. Check the reporting token for this gateway.',
     'Acceso denegado. Comprueba el token de acceso para esta pasarela.'));
   if (status === 401 || status === 403) reject(text('Access denied. Check the reporting token and Cloud Run invoker permissions.',
@@ -465,9 +471,11 @@ function getData(request) {
     if (!field) fail_('A requested field is unavailable. Refresh the data source schema.');
     return field;
   });
-  // Looker may batch fields. The author controls ordering in custom aggregations.
+  // Published gateways advertise when they preserve the publisher's ranking across field batches.
   const workspaceDataset = usesGatewayURL_() && params.connectionId === '@datasets';
-  if (pipeline === undefined && !workspaceDataset) body.pipeline = [{$sort: {_id: 1}}];
+  const orderedDataset = params.connectionId === '@datasets' && sourceSchema.stableChartOrder === true;
+  if (orderedDataset) body.chartOrder = true;
+  if (pipeline === undefined && !orderedDataset && !workspaceDataset) body.pipeline = [{$sort: {_id: 1}}];
   body.fields = schema.map(field => field.label);
   let dateField;
   if (pipeline !== undefined) {

@@ -13,10 +13,14 @@ import (
 
 type memoryDraftCatalog struct {
 	testCatalog
-	drafts map[string]control.QueryDraft
+	drafts  map[string]control.QueryDraft
+	saveErr error
 }
 
 func (c *memoryDraftCatalog) SaveQueryDraft(_ context.Context, d control.QueryDraft) error {
+	if c.saveErr != nil {
+		return c.saveErr
+	}
 	c.drafts[d.ID] = d
 	return nil
 }
@@ -61,8 +65,12 @@ func TestAgentDraftReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	save(token, pipeline, 201)
-	if len(c.drafts) != 1 || draft.ReviewURL != "https://gateway.example/admin/#workspace?draft="+draft.ID || c.drafts[draft.ID].PipelineText != pipeline {
+	if len(c.drafts) != 1 || draft.ReviewURL != "https://gateway.example/admin/#workspace?draft="+draft.ID || c.drafts[draft.ID].PipelineText != pipeline || c.drafts[draft.ID].CreatorID != token.ID {
 		t.Fatal("draft retry, pipeline order or review URL changed")
+	}
+	c.saveErr = control.ErrDraftQuota
+	if body := save(token, pipeline, 429); !strings.Contains(body, "draft_quota") {
+		t.Fatal("missing actionable quota error", body)
 	}
 	path := "/api/v1/admin/workspace/drafts/" + draft.ID
 	get := httptest.NewRequest("GET", path, nil)

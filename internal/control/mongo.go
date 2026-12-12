@@ -82,6 +82,15 @@ func (s *MongoStore) createIndexes(ctx context.Context) error {
 		{Keys: bson.D{{Key: "key", Value: 1}}, Options: options.Index().SetUnique(true)},
 		{Keys: bson.D{{Key: "expiresAt", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
 	})
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Collection("queryDrafts").Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "createdAt", Value: -1}}},
+		{Keys: bson.D{{Key: "expiresAt", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
+		{Keys: bson.D{{Key: "workspaceSlot", Value: 1}}, Options: options.Index().SetUnique(true).SetPartialFilterExpression(bson.M{"workspaceSlot": bson.M{"$exists": true}})},
+		{Keys: bson.D{{Key: "creatorId", Value: 1}, {Key: "creatorSlot", Value: 1}}, Options: options.Index().SetUnique(true).SetPartialFilterExpression(bson.M{"creatorSlot": bson.M{"$exists": true}})},
+	})
 	return err
 }
 

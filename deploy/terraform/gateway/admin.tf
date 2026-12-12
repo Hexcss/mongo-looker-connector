@@ -75,6 +75,15 @@ resource "google_firestore_database" "metadata" {
   }
 }
 
+resource "google_firestore_field" "query_draft_ttl" {
+  count      = local.admin_enabled ? 1 : 0
+  project    = var.project_id
+  database   = google_firestore_database.metadata[0].name
+  collection = "queryDrafts"
+  field      = "expiresAt"
+  ttl_config {}
+}
+
 resource "google_project_iam_member" "metadata_writer" {
   count   = local.admin_enabled ? 1 : 0
   project = var.project_id

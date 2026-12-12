@@ -130,6 +130,8 @@ func TestNamedFirestoreSessions(t *testing.T) {
 	if err = store.CheckSession(ctx, raw); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal("stale session allowed", err)
 	}
+	checkResetRevokesSessions(t, ctx, &store, &a)
+
 	raw, _, err = store.MintAccountSession(ctx, a)
 	if err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Hexcss/mongo-looker-connector/internal/diagnostic"
 )
@@ -57,7 +58,16 @@ func (p *proxy) serveMCP(w http.ResponseWriter, r *http.Request) {
 			up.Header.Add(h, v)
 		}
 	}
+	finish := p.mcpBudget.Begin(p.clientAddress(r), 2*time.Second, 8, 8)
+	if finish == nil {
+		w.Header().Set("Retry-After", "2")
+		proxyError(w, "Too many MCP authentication attempts. Try again shortly.", http.StatusTooManyRequests)
+		return
+	}
 	res, err := p.client.Do(up)
+	// A disabled gateway still uses its catalog to check the MCP setting.
+	finish(err == nil && res.Header.Get("X-MLC-MCP-Authorized") != "true" &&
+		(res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusNotFound))
 	if err != nil {
 		proxyError(w, "The MCP gateway is unavailable.", 502)
 		return
@@ -67,6 +77,9 @@ func (p *proxy) serveMCP(w http.ResponseWriter, r *http.Request) {
 	if res.StatusCode < 300 && res.Header.Get("X-MLC-MCP-Authorized") != "true" || res.StatusCode >= 300 && res.StatusCode < 400 {
 		proxyError(w, "Unexpected MCP gateway response.", 502)
 		return
+	}
+	if res.StatusCode == http.StatusTooManyRequests {
+		w.Header().Set("Retry-After", "2")
 	}
 	if res.StatusCode == http.StatusUnauthorized {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="gateway-mcp"`)

@@ -175,10 +175,10 @@ func readQuery(ctx context.Context, c *mongo.Cursor, fields []string) (Result, e
 		row := make([]any, len(fields))
 		for i, name := range fields {
 			kind, value := cell(doc[name])
-			if index < sampleRows {
+			if index < sampleRows || types[i] == "" {
 				types[i] = mergeType(types[i], kind)
 			} else if expected := displayType(types[i]); kind != "" && expected != "TEXT" && kind != expected {
-				return nil, fmt.Errorf("%w: field type changed after schema sample", ErrInvalid)
+				return nil, &FieldTypeError{Field: name}
 			}
 			row[i] = value
 		}
@@ -188,7 +188,7 @@ func readQuery(ctx context.Context, c *mongo.Cursor, fields []string) (Result, e
 		return Result{}, err
 	}
 
-	// Resolve mixed and null-only sample columns to TEXT across the complete result.
+	// Mixed sample columns use their text representation throughout the result.
 	for _, row := range result.Rows {
 		for i, v := range row {
 			if v != nil && displayType(types[i]) == "TEXT" {

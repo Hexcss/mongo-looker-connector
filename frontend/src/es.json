@@ -381,5 +381,8 @@
   "Review the stages and preview the results before publishing this query.": "Revisa las etapas y la vista previa de los resultados antes de publicar esta consulta.",
   "Discard this saved draft?": "¿Descartar este borrador guardado?",
   "Discard draft": "Descartar borrador",
-  "Recent agent drafts": "Borradores recientes de agentes"
+  "Recent agent drafts": "Borradores recientes de agentes",
+  "Created by key": "Clave de origen",
+  "Draft": "Borrador",
+  "No expiration": "Sin caducidad"
 }
