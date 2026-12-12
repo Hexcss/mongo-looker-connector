@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/Hexcss/mongo-looker-connector/internal/control"
 	"github.com/Hexcss/mongo-looker-connector/internal/engine"
@@ -111,7 +113,7 @@ func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeClient()
-	ctx, cancel := db.operationContext(r.Context())
+	ctx, cancel := db.operationContext(r.Context(), in.Database)
 	defer cancel()
 	coll := db.database(in.Database).Collection(in.Collection)
 	if r.Pattern == "POST /api/v1/admin/workspace/explain" {
@@ -123,25 +125,15 @@ func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, stats)
 		return
 	}
-	fields, err := engine.Schema(ctx, coll, in.Pipeline)
+	var fields []engine.Field
+	if publish {
+		fields, err = engine.PublishedSchema(ctx, coll, in.Pipeline, in.Fields)
+	} else {
+		fields, err = engine.Schema(ctx, coll, in.Pipeline)
+	}
 	if err != nil {
 		operationError(w, ctx, err)
 		return
-	}
-	if token != nil {
-		if err := engine.ValidateDatasetQuery(fields, in.Fields, nil, nil); err != nil {
-			operationError(w, ctx, err)
-			return
-		}
-		byName := make(map[string]engine.Field, len(fields))
-		for _, f := range fields {
-			byName[f.Name] = f
-		}
-		selected := make([]engine.Field, 0, len(in.Fields))
-		for _, name := range in.Fields {
-			selected = append(selected, byName[name])
-		}
-		fields = selected
 	}
 	names := make([]string, len(fields))
 	for i, f := range fields {
@@ -162,9 +154,12 @@ func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
 		}
 		definition := control.Dataset{ID: in.ID, ConnectionID: source.ID, Database: in.Database, Collection: in.Collection, SourceGeneration: source.Generation, Pipeline: in.Pipeline, Fields: fields}
 		status := http.StatusCreated
-		_, err = s.admin.store.SaveDataset(ctx, definition)
+		// Source URI timeouts only govern reads from the source database.
+		catalogCtx, stop := context.WithTimeout(r.Context(), 5*time.Second)
+		defer stop()
+		_, err = s.admin.store.SaveDataset(catalogCtx, definition)
 		if errors.Is(err, control.ErrConflict) {
-			existing, lookupErr := s.admin.store.GetDataset(ctx, in.ID)
+			existing, lookupErr := s.admin.store.GetDataset(catalogCtx, in.ID)
 			if lookupErr != nil {
 				controlError(w, lookupErr)
 				return

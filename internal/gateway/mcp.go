@@ -299,7 +299,7 @@ func (s *Server) explainMCPQuery(w http.ResponseWriter, r *http.Request, _ mcpPi
 		return
 	}
 	defer closeClient()
-	ctx, cancel := c.operationContext(r.Context())
+	ctx, cancel := c.operationContext(r.Context(), req.database)
 	defer cancel()
 	stats, err := engine.Explain(ctx, c.database(req.database).Collection(req.collection), req.pipeline, c.endpoint(req.database).readPreference)
 	if err != nil {

@@ -93,7 +93,7 @@ func TestDatasetWarmCacheFollowsLivePermissions(t *testing.T) {
 	request("mlc_narrow", "/api/v1/connections/%40datasets/databases", "", 200, "")
 	request("mlc_narrow", "/api/v1/collections?connectionId=%40datasets&database=published", "", 200, "")
 	visible := string(request("mlc_narrow", "/api/v1/schema", prefix+"}", 200, ""))
-	if visible != `{"fields":[{"name":"_id","type":"TEXT"}]}` {
+	if visible != `{"fields":[{"name":"_id","type":"TEXT"}],"stableChartOrder":true}` {
 		t.Fatalf("private fields in schema %s", visible)
 	}
 	request("mlc_narrow", query, `{"connectionId":"demo","database":"analytics","collection":"orders","fields":["sales"]}`, 404, "")

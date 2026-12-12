@@ -66,7 +66,7 @@ def verify():
             raise RuntimeError("Dataset discovery did not respect the token grant")
         for headers, visible in ((wide, fields), (limited, fields[:1])):
             result = request(host, "POST", API + "schema", headers, namespace)
-            if result != {"fields": visible}:
+            if result != {"fields": visible, "stableChartOrder": True}:
                 raise RuntimeError("Published schema did not match the token field grants")
         query(wide, base_query, all_ids, "MISS")
         query(wide, base_query, all_ids, "HIT")

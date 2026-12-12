@@ -297,7 +297,7 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 			invalidRequest(w)
 			return
 		}
-		reply(w, 200, map[string][]engine.Field{"fields": view.fields})
+		reply(w, 200, map[string]any{"fields": view.fields, "stableChartOrder": true})
 		return
 	}
 	var key [32]byte
@@ -329,9 +329,9 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 		return
 	}
 	defer closeClient()
-	ctx, cancel := source.operationContext(r.Context())
-	defer cancel()
 	d := view.dataset
+	ctx, cancel := source.operationContext(r.Context(), d.Database)
+	defer cancel()
 	result, err := engine.DatasetQuery(ctx, source.database(d.Database).Collection(d.Collection), d.Pipeline,
 		view.fields, req.fields, req.dateRange, req.filters, sortByID, preview, req.dimensions...)
 	if err != nil {
