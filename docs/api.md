@@ -60,7 +60,7 @@ curl --fail-with-body http://127.0.0.1:8080/api/v1/query --json '{
 
 ## Limits and errors
 
-The API accepts bodies up to 256 KiB. Discovery runs for up to 15 seconds. Schema and query operations run for up to 10 seconds. Each selected database endpoint enforces its URI `timeoutMS` during discovery, queries and reference reads, including Explain. An earlier caller deadline or disconnect ends the operation. See the pipeline syntax, BSON conversions and result limits in the [query reference](query.md).
+The API accepts bodies up to 256 KiB. Discovery runs for up to 15 seconds. Schema and query operations run for up to 10 seconds. Each selected database endpoint enforces its URI `timeoutMS` during discovery, queries and reference reads, including Explain. A reference read can shorten the base query budget with its own deadline. All stages and cursor reads share the remaining operation budget, and a caller disconnect cancels outstanding work. See the pipeline syntax, BSON conversions and result limits in the [query reference](query.md).
 
 A handled error looks like `{"error":{"code":"not_found","message":"Connection or namespace is unavailable."}}`.
 
