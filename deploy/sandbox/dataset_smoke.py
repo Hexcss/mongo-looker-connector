@@ -66,7 +66,7 @@ def verify():
             raise RuntimeError("Dataset discovery did not respect the token grant")
         for headers, visible in ((wide, fields), (limited, fields[:1])):
             result = request(host, "POST", API + "schema", headers, namespace)
-            if result != {"fields": visible}:
+            if result != {"fields": visible, "stableChartOrder": True}:
                 raise RuntimeError("Published schema did not match the token field grants")
         query(wide, base_query, all_ids, "MISS")
         query(wide, base_query, all_ids, "HIT")
@@ -80,7 +80,7 @@ def verify():
         query(wide, dict(base_query, filters={"sales": 42}), [["order-001"]], "MISS")
         query(wide, dict(base_query, filters={"sales": 17}), [["order-002"]], "MISS")
         query(wide, dict(base_query, filters={"sales": 0}), [], "MISS")
-        if request(host, "POST", API + "schema", wide, namespace) != {"fields": fields}:
+        if request(host, "POST", API + "schema", wide, namespace) != {"fields": fields, "stableChartOrder": True}:
             raise RuntimeError("Published schema changed after an empty result")
         date_only = dict(base_query, dateRange=dated["dateRange"])
         query(wide, date_only, [["order-002"]], "MISS")

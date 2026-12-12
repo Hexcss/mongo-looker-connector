@@ -47,7 +47,7 @@ func TestDatasetWarmCacheFollowsLivePermissions(t *testing.T) {
 		"id": int64(0), "ns": "analytics.orders", "firstBatch": bson.A{bson.M{"c0": "one"}},
 	}}}
 	opts := options.Client()
-	opts.Deployment = drivertest.NewMockDeployment(reply, reply, reply, reply, reply)
+	opts.Deployment = drivertest.NewMockDeployment(reply, reply, reply, reply, reply, reply)
 	client, err := mongo.Connect(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestDatasetWarmCacheFollowsLivePermissions(t *testing.T) {
 	request("mlc_narrow", "/api/v1/connections/%40datasets/databases", "", 200, "")
 	request("mlc_narrow", "/api/v1/collections?connectionId=%40datasets&database=published", "", 200, "")
 	visible := string(request("mlc_narrow", "/api/v1/schema", prefix+"}", 200, ""))
-	if visible != `{"fields":[{"name":"_id","type":"TEXT"}]}` {
+	if visible != `{"fields":[{"name":"_id","type":"TEXT"}],"stableChartOrder":true}` {
 		t.Fatalf("private fields in schema %s", visible)
 	}
 	request("mlc_narrow", query, `{"connectionId":"demo","database":"analytics","collection":"orders","fields":["sales"]}`, 404, "")
@@ -117,10 +117,18 @@ func TestDatasetWarmCacheFollowsLivePermissions(t *testing.T) {
 	request("mlc_wide", query, filtered, 200, "MISS")
 	request("mlc_wide", query, filtered, 200, "HIT")
 	request("mlc_wide", query, strings.Replace(filtered, "[42]", "[43]", 1), 200, "MISS")
+	const ranked = prefix + `,"fields":["_id"],"chartOrder":true}`
+	request("mlc_wide", query, ranked, 200, "MISS")
+	request("mlc_wide", query, ranked, 200, "HIT")
+	for _, extra := range []string{`"chartOrder":null`, `"chartOrder":"true"`, `"chartOrder":true,"pipeline":[{"$sort":{"_id":1}}]`} {
+		request("mlc_wide", query, prefix+`,"fields":["_id"],`+extra+"}", 400, "")
+	}
+	request("mlc_wide", "/api/v1/schema", ranked, 400, "")
 	// Shrink the live allowlist without rotating the source. Existing grants,
 	// discovery, schema, and warm cached rows must all respect the joined source.
 	srv.connections["demo"].databases["analytics"] = []string{"orders"}
 	request("mlc_wide", query, ids, 404, "")
+	request("mlc_wide", query, ranked, 404, "")
 	request("mlc_wide", query, filtered, 404, "")
 	request("mlc_wide", "/api/v1/schema", prefix+"}", 404, "")
 	if got := string(request("mlc_wide", "/api/v1/connections", "", 200, "")); got != `{"connections":[]}` {

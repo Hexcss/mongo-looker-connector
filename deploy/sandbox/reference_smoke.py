@@ -9,6 +9,26 @@ from benchmark_seed import order, ORDER_COUNT
 from report_smoke import request, sandbox_clients
 
 
+def verify_sparse_chart(host, headers, namespace):
+    # Looker's schema sample sees the populated rows first. Its chart query sees
+    # 100 null rows before the first populated amount and boolean.
+    selected = {"$match": {"_id": {"$gte": order(1)["_id"], "$lte": order(110)["_id"]}}}
+    populated = {"$gt": ["$_id", order(100)["_id"]]}
+    projection = {"$project": {"_id": 0, "amount": {"$cond": [populated, "$amountCents", None]},
+                               "active": {"$cond": [populated, True, None]}}}
+    def pipeline(direction):
+        return [selected, {"$sort": {"_id": direction}}, projection]
+    schema = request(host, "POST", "/api/v1/schema", headers, dict(namespace, pipeline=pipeline(-1)))["fields"]
+    assert {f["name"]: f["type"] for f in schema} == {"amount": "NUMBER", "active": "BOOLEAN"}
+    query = dict(namespace, pipeline=pipeline(1), fields=["amount", "active"],
+                 dateRange={"field": "orderedAt", "startDate": "2026-11-01", "endDate": "2026-11-30"})
+    rows = request(host, "POST", "/api/v1/query", headers, query)["rows"]
+    assert rows[:100] == [[None, None]] * 100
+    assert len(rows) == 110 and all(row[0] == order(i)["amountCents"] and row[1] is True
+                                    for i, row in enumerate(rows[100:], 101))
+    print("Verified numeric and boolean chart values following 100 null rows in a dated read.")
+
+
 def verify():
     host, transport, admin = sandbox_clients()
     base = {"connectionId": "sales-lab", "database": "mlc-sandbox", "collection": "bench_orders"}
@@ -46,6 +66,7 @@ def verify():
             return {**transport, "X-MLC-Token": response["secret"]}
 
         both, partial = issue([base, target]), issue([base])
+        verify_sparse_chart(host, partial, base)
         assert request(host, "POST", "/api/v1/query", both, dict(body, fields=fields))["rows"] == expected
         request(host, "POST", "/api/v1/query", partial, dict(body, fields=fields), (403, 404))
         request(host, "POST", "/api/v1/schema", partial, body, (403, 404))

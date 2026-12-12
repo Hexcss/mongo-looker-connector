@@ -10,11 +10,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/Hexcss/mongo-looker-connector/internal/admission"
 	"github.com/Hexcss/mongo-looker-connector/internal/console"
 	"github.com/Hexcss/mongo-looker-connector/internal/diagnostic"
 	"golang.org/x/oauth2"
@@ -37,10 +40,13 @@ var script string
 var style string
 
 type proxy struct {
-	gateway    string
-	client     *http.Client
-	assets     http.Handler
-	standalone bool
+	gateway                string
+	client                 *http.Client
+	assets                 http.Handler
+	standalone             bool
+	cloudRunIngress        bool
+	trustedProxy           netip.Addr
+	loginBudget, mcpBudget admission.Budget
 }
 
 func Open(ctx context.Context, upstream string) (http.Handler, error) {
@@ -56,7 +62,7 @@ func Open(ctx context.Context, upstream string) (http.Handler, error) {
 		Transport: &oauth2.Transport{Source: source}, Timeout: 25 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &proxy{gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler())}, nil
+	return &proxy{gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), cloudRunIngress: os.Getenv("K_SERVICE") != ""}, nil
 }
 
 // OpenStandalone uses only the upstream selected at service startup. The
@@ -67,7 +73,15 @@ func OpenStandalone(upstream string) (http.Handler, error) {
 		return nil, errors.New("MLC_STANDALONE_UPSTREAM must be an HTTP(S) origin")
 	}
 	client := &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &proxy{gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), standalone: true}, nil
+	p := &proxy{gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), standalone: true}
+	if value := os.Getenv("MLC_TRUSTED_PROXY_IP"); value != "" {
+		addr, err := netip.ParseAddr(value)
+		if err != nil || addr.Zone() != "" {
+			return nil, errors.New("MLC_TRUSTED_PROXY_IP must identify one reverse proxy IP address")
+		}
+		p.trustedProxy = addr.Unmap()
+	}
+	return p, nil
 }
 
 func (p *proxy) sameOrigin(r *http.Request) bool {
@@ -198,14 +212,23 @@ func (p *proxy) login(w http.ResponseWriter, r *http.Request) {
 		proxyError(w, "Request too large.", 413)
 		return
 	}
-	p.startSession(w, r, "/api/v1/hosted/login", "", "", bytes.NewReader(raw))
+	finish := p.loginBudget.Begin(p.clientAddress(r), 2*time.Second, 8, 2)
+	if finish == nil {
+		w.Header().Set("Retry-After", "2")
+		proxyError(w, "Too many sign-in attempts.", http.StatusTooManyRequests)
+		return
+	}
+	rejected := false
+	defer func() { finish(rejected) }()
+	rejected = p.startSession(w, r, "/api/v1/hosted/login", "", "", bytes.NewReader(raw))
 }
 
-func (p *proxy) startSession(w http.ResponseWriter, r *http.Request, path, authHeader, secret string, body io.Reader) {
+// startSession reports whether the gateway rejected the submitted credentials or login body.
+func (p *proxy) startSession(w http.ResponseWriter, r *http.Request, path, authHeader, secret string, body io.Reader) bool {
 	resp, err := p.upstream(r, "POST", path, authHeader, secret, body)
 	if err != nil {
 		proxyError(w, "The gateway is unavailable.", 502)
-		return
+		return false
 	}
 	defer resp.Body.Close()
 	diagnostic.AdoptUpstreamID(w, resp.Header)
@@ -218,7 +241,7 @@ func (p *proxy) startSession(w http.ResponseWriter, r *http.Request, path, authH
 		} else {
 			proxyError(w, "The gateway could not complete sign-in.", 502)
 		}
-		return
+		return resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusBadRequest
 	}
 	var result struct {
 		Session   string
@@ -226,15 +249,16 @@ func (p *proxy) startSession(w http.ResponseWriter, r *http.Request, path, authH
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&result) != nil || !key.MatchString(result.Session) {
 		proxyError(w, "Invalid gateway response.", 502)
-		return
+		return false
 	}
 	remaining := int(time.Until(result.ExpiresAt).Seconds())
 	if remaining < 1 {
 		proxyError(w, "Session expired.", 401)
-		return
+		return false
 	}
 	http.SetCookie(w, sessionCookie(result.Session, min(3600, remaining)))
 	w.WriteHeader(204)
+	return false
 }
 
 func (p *proxy) api(w http.ResponseWriter, r *http.Request, session string) {

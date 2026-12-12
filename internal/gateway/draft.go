@@ -5,10 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"regexp"
-	"time"
 
 	"github.com/Hexcss/mongo-looker-connector/internal/control"
 )
@@ -54,8 +54,12 @@ func (s *Server) createMCPDraft(w http.ResponseWriter, r *http.Request) {
 	payload, _ := json.Marshal([]string{token.ID, source.Generation, in.Name, in.ConnectionID, in.Database, in.Collection, string(in.Pipeline)})
 	digest := sha256.Sum256(payload)
 	id := hex.EncodeToString(digest[:])
-	d := control.QueryDraft{ID: id, Name: in.Name, ConnectionID: in.ConnectionID, Database: in.Database, Collection: in.Collection, PipelineText: string(in.Pipeline), SourceGeneration: source.Generation, CreatedAt: time.Now().UTC()}
+	d := control.QueryDraft{ID: id, Name: in.Name, ConnectionID: in.ConnectionID, Database: in.Database, Collection: in.Collection, PipelineText: string(in.Pipeline), SourceGeneration: source.Generation, CreatorID: token.ID}
 	if err := s.admin.store.SaveQueryDraft(r.Context(), d); err != nil {
+		if errors.Is(err, control.ErrDraftQuota) {
+			fail(w, http.StatusTooManyRequests, "draft_quota", "The agent key or workspace has reached its draft limit. Discard a draft or wait for one to expire.")
+			return
+		}
 		controlError(w, err)
 		return
 	}

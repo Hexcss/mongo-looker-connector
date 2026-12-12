@@ -70,7 +70,7 @@ function connector(origins) {
           'collections?connectionId=%40datasets&database=published': {collections: ['weekly']},
           'connections/demo/databases': {databases: ['sales']},
           'collections?connectionId=demo&database=sales': {collections: ['daily orders']},
-          schema: {fields: data?.pipeline ? (settings.outputFields ?? settings.fields) : settings.fields},
+          schema: {stableChartOrder: settings.stableChartOrder, fields: data?.pipeline ? (settings.outputFields ?? settings.fields) : settings.fields},
           query: {rows: settings.rows || [[42, 'order-001']]}
         };
         body = routes[url.slice((host + '/api/v1/').length)];
@@ -264,6 +264,11 @@ test('published datasets have no custom mode and keep their configured pipeline 
   assert.equal(config.stepped, false);
   api.getData({configParams: published, fields: [{name: 'amount'}, {name: '_id'}], dateRange: range});
   assert.deepEqual(calls.at(-1).data.pipeline, [{$sort: {_id: 1}}]);
+  settings.rows = [[42]];
+  settings.stableChartOrder = true;
+  api.getData({configParams: published, fields: [{name: 'amount'}], dateRange: range});
+  assert.equal(calls.at(-1).data.pipeline, undefined);
+  assert.equal(calls.at(-1).data.chartOrder, true);
   const before = calls.length;
   const forged = {configParams: {...published, queryMode: 'custom', pipeline: '[]'}};
   assert.throws(() => api.getSchema(forged), /published dataset/i);
@@ -372,11 +377,12 @@ test('PATH_KEY keeps each reporting token on its registered HTTPS gateway', () =
   const ready = api.getConfig({configParams: saved});
   assert.equal(ready.stepped, false);
   assert.equal(ready.dateRequired, false);
+  settings.stableChartOrder = true;
   const dated = {...saved, dateField: 'order.date'};
   assert.equal(api.getConfig({configParams: dated}).dateRequired, true);
   settings.rows = [[42]];
   api.getData({configParams: saved, fields: [{name: 'amount'}], dateRange: range});
-  assert.deepEqual(calls.at(-1).data, {connectionId: '@datasets', database: 'published', collection: 'weekly', fields: ['amount']});
+  assert.deepEqual(calls.at(-1).data, {connectionId: '@datasets', database: 'published', collection: 'weekly', chartOrder: true, fields: ['amount']});
   api.getData({configParams: dated, fields: [{name: 'amount'}], dateRange: range});
   assert.deepEqual(calls.at(-1).data.dateRange, {field: 'order.date', ...range});
   api.getSchema({configParams: saved});

@@ -105,7 +105,7 @@ Nested documents flatten to dotted names, such as `customer.address.city`. A lit
 | String, ObjectId | `TEXT` and the original string or 24-character lowercase hexadecimal ID |
 | Array, empty document, out-of-range date or other BSON type | `TEXT` containing the driver's Extended JSON representation. Arrays stay in a single cell unless the pipeline unwinds them. |
 
-Mixed non-null types in the first 100 results resolve to `TEXT`. Query stringifies every non-null value for that column. Mixed numeric values use the same decimal formatting as Looker Studio for chart filters (for example, `1000000`). If a column inferred as numeric, boolean or datetime changes type after the sample, query returns an error. A pipeline projection can normalize heterogeneous values before sampling.
+Mixed non-null types in the first 100 results resolve to `TEXT`. Query stringifies every non-null value for that column. Mixed numeric values use the same decimal formatting as Looker Studio for chart filters (for example, `1000000`). A column with only nulls or missing values in the data sample takes its type from the first later non-null value. If a column inferred as numeric, boolean or datetime changes type after the sample, query identifies the conflicting field. A pipeline projection can normalize heterogeneous values before sampling.
 
 ## Limits
 

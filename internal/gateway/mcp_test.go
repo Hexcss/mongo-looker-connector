@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Hexcss/mongo-looker-connector/internal/control"
@@ -20,7 +21,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/drivertest"
 )
 
-const testMCPKey = "mlcmcp_fixture"
+var testMCPKey = "mlcmcp_" + strings.Repeat("0", 32) + "." + strings.Repeat("A", 43)
 
 type mcpQueryFixture struct {
 	datasetTestCatalog
@@ -80,6 +81,7 @@ func TestMCPRequiresCurrentDedicatedCredential(t *testing.T) {
 		code   int
 	}{
 		{"missing", http.Header{}, 401},
+		{"incomplete key", http.Header{"Authorization": {"Bearer mlcmcp_fixture"}}, 401},
 		{"reporting bearer", http.Header{"Authorization": {"Bearer mlc_valid"}}, 401},
 		{"wrong authentication scheme", http.Header{"Authorization": {testMCPKey}}, 401},
 		{"admin assertion", http.Header{"X-Mlc-Admin-Assertion": {"proof"}}, 401},
@@ -207,7 +209,7 @@ func TestMCPClientQueriesRespectLiveGrants(t *testing.T) {
 	f.dataset = control.Dataset{ID: "revenue", Revision: "r1", SourceGeneration: "v1", ConnectionID: "demo", Database: "sales", Collection: "orders", Pipeline: json.RawMessage("[]"), Fields: []engine.Field{{Name: "region", Type: "TEXT"}, {Name: "amount", Type: "NUMBER"}}}
 	f.credential.Grants = []control.Grant{{ConnectionID: control.DatasetConnection, Database: control.DatasetDatabase, Collection: "revenue", Generation: "r1", Fields: []string{"region"}}}
 	const ds = `{"connectionId":"@datasets","database":"published","collection":"revenue"`
-	if data := call("get_schema", ds+"}", false); data != `{"fields":[{"name":"region","type":"TEXT"}]}` {
+	if data := call("get_schema", ds+"}", false); data != `{"fields":[{"name":"region","type":"TEXT"}],"stableChartOrder":true}` {
 		t.Fatal(data)
 	}
 	call("run_query", ds+`,"fields":["amount"]}`, true)
@@ -254,5 +256,59 @@ func TestMCPPublishRequiresIndependentPermissionAndNamespace(t *testing.T) {
 		if w.Code != 200 || (f.credential.AllowPublish && !(strings.Contains(w.Body.String(), `"isError":true`) && strings.Contains(w.Body.String(), "not_found"))) || (!f.credential.AllowPublish && !strings.Contains(w.Body.String(), `"error":`)) {
 			t.Fatalf("publish should be hidden or its namespace refused: %s", w.Body.String())
 		}
+	}
+}
+
+func TestMCPCanonicalBrowserOriginAtTLSProxy(t *testing.T) {
+	t.Setenv("MLC_MCP_ORIGIN", "https://gateway.example.org")
+	s, _ := mcpTestGateway(t)
+	const body = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+	for _, tc := range []struct {
+		origin string
+		status int
+	}{
+		{"https://gateway.example.org", 200}, {"https://other.example.org", 403},
+		{"http://example.com", 403}, {"", 200},
+	} {
+		h := http.Header{"Authorization": {"Bearer " + testMCPKey}, "X-Forwarded-Proto": {"https"}, "X-Forwarded-Host": {"other.example.org"}}
+		if tc.origin != "" {
+			h.Set("Origin", tc.origin)
+		}
+		if got := mcpPost(s, body, h).Code; got != tc.status {
+			t.Fatalf("origin %q: HTTP %d, want %d", tc.origin, got, tc.status)
+		}
+	}
+}
+
+type holdingMCPAuth struct {
+	catalog
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (f *holdingMCPAuth) AuthenticateMCP(ctx context.Context, raw string) (control.Token, error) {
+	f.entered <- struct{}{}
+	select {
+	case <-f.release:
+		return f.catalog.AuthenticateMCP(ctx, raw)
+	case <-ctx.Done():
+		return control.Token{}, ctx.Err()
+	}
+}
+
+func TestMCPBoundsConcurrentCatalogChecks(t *testing.T) {
+	s, f := mcpTestGateway(t)
+	hold := &holdingMCPAuth{catalog: f, entered: make(chan struct{}, 5), release: make(chan struct{})}
+	s.admin.store = hold
+	var finished sync.WaitGroup
+	defer func() { close(hold.release); finished.Wait() }()
+	const body = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+	header := http.Header{"Authorization": {"Bearer " + testMCPKey}}
+	for range 4 {
+		finished.Go(func() { mcpPost(s, body, header) })
+		<-hold.entered
+	}
+	if w := mcpPost(s, body, header); w.Code != 429 || w.Header().Get("Retry-After") == "" || len(hold.entered) != 0 {
+		t.Fatalf("busy catalog returned HTTP %d", w.Code)
 	}
 }
