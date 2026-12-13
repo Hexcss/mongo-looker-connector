@@ -52,7 +52,8 @@ def fixture(directory, cleanup):
         admin.createUser({user: 'setup', pwd: root, roles: ['root']});
         if (!admin.auth('setup', root).ok) quit(1);
         const sales = db.getSiblingDB('sales');
-        sales.orders.insertMany([{_id:'c', amount:5, note:'C'}, {_id:'z', amount:42, note:'Z'}, {_id:'b', amount:5, note:'B'}]);
+        sales.orders.insertMany([{_id:'c', amount:5, note:'C'}, {_id:'z', amount:42, note:'Z', orderedAt:ISODate('2026-11-01T12:00:00Z')}, {_id:'b', amount:5, note:'B'}]);
+        sales.shipping_zones.insertOne({_id:'z', region:'EU-South'});
         sales.createUser({user: 'reader', pwd: require('fs').readFileSync('/seed/password','utf8'), roles: ['read']});
     """)
     uid, gid = os.getuid(), os.getgid()
@@ -74,7 +75,7 @@ def fixture(directory, cleanup):
     return source, cert, f'mongodb://reader:{password}@orders-db:27017/sales?tls=true&directConnection=true'
 
 
-def request(port, method, path, body=None, expected=200, **headers):
+def request(port, method, path, body=None, expected=200, cache=None, **headers):
     conn = client.HTTPConnection('127.0.0.1', port, timeout=20)
     try:
         conn.request(method, path, json.dumps(body) if body is not None else None, headers={
@@ -84,6 +85,11 @@ def request(port, method, path, body=None, expected=200, **headers):
         data = response.read()
         if response.status != expected:
             raise RuntimeError(f'{method} {path}: HTTP {response.status}, expected {expected}')
+        disposition = response.getheader('X-MLC-Cache')
+        if cache is not None:
+            assert disposition == cache
+        if expected >= 400:
+            assert disposition != 'HIT'
         if path == '/session/login' and expected == 204:
             cookie = cookies.SimpleCookie(response.getheader('Set-Cookie'))['__Host-mlc-session']
             return cookie.key + '=' + cookie.value
@@ -207,6 +213,19 @@ class Installation:
         assert self.query(self.active)['rows'] == ROWS
         self.query(self.active, 400, ['note'])
         self.query(self.revoked, 401)
+
+
+def continuity(live, uri):
+    sys.path.insert(0, str(ROOT / 'deploy/sandbox'))
+    import continuity_smoke
+
+    def admin(method, path, body=None, expected=200):
+        return live.admin(path, body, expected, method)
+
+    def query(secret, body, expected=200, cache=None):
+        return request(live.console, 'POST', '/api/v1/query', body, expected, cache, **{'X-MLC-Token': secret})
+
+    continuity_smoke.verify(admin, query, uri, 'sales')
 
 
 def recover_and_restore(live, restored, archive, source):
@@ -347,6 +366,7 @@ def main():
         source, cert, uri = fixture(root / 'fixture', cleanup)
         live.install(args.candidate, source, cert, uri)
         live.verify(CURRENT)
+        continuity(live, uri)
         docker('stop', live.service('console'), live.service('gateway'))
         live.run('up')
         live.verify(CURRENT)
