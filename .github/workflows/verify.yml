@@ -72,14 +72,16 @@ jobs:
           asset=mongo-looker-connector-linux-amd64.tar.gz
           mkdir "$work/previous" "$work/current"
           curl --fail --silent --show-error --location --retry 3 \
-            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v0.14.0/$asset" \
+            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v0.15.0/$asset" \
             --output "$work/previous/$asset"
-          echo "fef77070e8f3964074d64f7bccfafec8d386d51e42d258d702794f55b127e5b0  $asset" > "$work/previous/SHA256SUMS"
+          echo "d94b8cbe5c11021f8c58efa16f9de449c91d24f69db00a1f34ad1cddf8049f9a  $asset" > "$work/previous/SHA256SUMS"
           (cd "$work/previous" && sha256sum --check --strict SHA256SUMS)
           image="mongo-looker-connector:$(cat VERSION)"
           docker build --build-arg "REVISION=$GITHUB_SHA" -t "$image" .
           docker save "$image" | gzip -n > "$work/current/$asset"
           (cd "$work/current" && sha256sum "$asset" > SHA256SUMS)
+          python3 -B tests/providers/check_test.py
+          python3 -B tests/providers/check.py native "$work/current/$asset"
           python3 -B tests/selfhost_smoke.py "$work/current/$asset" "$work/previous/$asset"
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         if: hashFiles('deploy/terraform/**/*.tf') != ''
