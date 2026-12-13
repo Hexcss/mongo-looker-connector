@@ -10,7 +10,7 @@ import (
 func routeTemplate(path string) string {
 	switch path {
 	case "/", "/mcp", "/session/login", "/session/logout", "/session/redeem",
-		"/api/v1/connections", "/api/v1/collections", "/api/v1/query", "/api/v1/schema":
+		"/api/v1/admin/datasets/validate", "/api/v1/connections", "/api/v1/collections", "/api/v1/query", "/api/v1/schema":
 		return path
 	case "/admin/", "/admin/console.js", "/admin/console.css", "/admin/mark.svg", "/admin/inter.woff2", "/login.css", "/login.js":
 		return "console_asset"

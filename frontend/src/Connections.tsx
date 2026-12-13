@@ -3,10 +3,12 @@ import { useRef, useState } from 'react';
 import { api, lines } from './api';
 import type { Connection } from './api';
 import { Button, ActionForm, Badge, Empty, Icon, PageHeading } from './ui';
+import { ChangeImpact, DeleteReview, readImpact, type Impact } from './ChangeImpact';
 
 function ConnectionForm({ source, close, saved }: { source?: Connection; close: () => void; saved: (id: string) => void }) {
   const [id, setID] = useState(source?.id ?? '');
   const [uri, setURI] = useState('');
+  const [impact, setImpact] = useState<Impact | null>(null);
   const [rows, setRows] = useState(() => Object.entries(source?.databases ?? { '': [] }).map(([database, collections], key) => ({ key, database, collections: collections.join('\n') })));
   const nextKey = useRef(rows.length);
   function change(key: number, field: 'database' | 'collections', value: string) {
@@ -22,13 +24,23 @@ function ConnectionForm({ source, close, saved }: { source?: Connection; close: 
       if (new Set(collections).size !== collections.length) throw new Error(t('Each collection must appear only once within its database.'));
       databases[name] = collections;
     }
+    if (source && !impact) {
+      // The preview only needs to know whether the credential changes.
+      setImpact(await readImpact(JSON.stringify({ connection: { id, revision: source.revision, databases, rotateCredential: !!uri } })));
+      return;
+    }
     const body = source ? { revision: source.revision, databases, ...(uri && { uri }) } : { id, uri, databases };
     const path = source ? 'connections/' + encodeURIComponent(source.id) : 'connections';
     await api(path, source ? 'PUT' : 'POST', JSON.stringify(body));
     setURI('');
     saved(id);
   }
-  return <ActionForm title={source ? t('Edit connection') : t('Add connection')} confirm={t("Save connection")} close={close} submit={save}>
+  if (impact) return <ActionForm key="review" title={t('Review changes')} confirm={t('Save connection')} close={close} back={() => setImpact(null)} submit={save}>
+    <p>{t('Connection')} · <strong>{id}</strong></p>
+    {uri && <p className="warning">{t('Saving replaces the stored database credential.')}</p>}
+    <ChangeImpact impact={impact} />
+  </ActionForm>;
+  return <ActionForm title={source ? t('Edit connection') : t('Add connection')} confirm={source ? t('Review changes') : t("Save connection")} close={close} submit={save}>
     <label>{t("Connection ID")}<input autoFocus value={id} onChange={event => setID(event.target.value)} disabled={!!source} required maxLength={64} pattern="[A-Za-z0-9_\-]{1,64}" placeholder={t("e.g. reporting")} spellCheck={false} /></label>
     <label>{t("Connection URI")}<input type="password" autoComplete="new-password" value={uri} onChange={event => setURI(event.target.value)} required={!source} placeholder={source ? t('Enter a new URI to rotate credentials') : t('mongodb://… or mongodb+srv://…')} spellCheck={false} /></label>
     <p className="field-note">{source ? t('Leave blank to keep the stored credential. Replacing it invalidates existing reporting grants for this connection.') : t('Use a read-only identity. SRV URIs use TLS by default. For mongodb:// URIs, include tls=true.')}</p>
@@ -86,9 +98,8 @@ export function Connections({ items, refresh }: { items: Connection[]; refresh: 
       </> : <Empty icon="layers" title={t("No connection selected")}>{t("Choose a connection from the directory to inspect its namespaces.")}</Empty>}</section>
     </div>
     {(modal?.action === 'add' || modal?.action === 'edit') && <ConnectionForm source={modal.action === 'edit' ? modal.source : undefined} close={() => setModal(null)} saved={saved} />}
-    {modal?.action === 'delete' && <ActionForm title={t("Delete connection")} confirm={t("Delete connection")} danger close={() => setModal(null)} submit={async () => {
-      await api('connections/' + encodeURIComponent(modal.source.id), 'DELETE', JSON.stringify({ revision: modal.source.revision }));
+    {modal?.action === 'delete' && <DeleteReview kind="connection" item={modal.source} close={() => setModal(null)} deleted={() => {
       setNotice(t('Deleted connection ') + modal.source.id + '.'); setModal(null); refresh();
-    }}><p>{t("Delete ")}<strong>{modal.source.id}</strong>{t("? Reports using this connection will lose access to its collections.")}</p></ActionForm>}
+    }} />}
   </>;
 }

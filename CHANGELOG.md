@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.14.0)
+
+- Preview the datasets, joins, schema changes and reporting or MCP grants affected by an edit. Owners can see partial access and direct collection grants that expose additional fields.
+- Validate a publication against the chart query, including values beyond the sample. Try a date range and filter-only fields in the console. Publication now rejects incompatible values and oversized results.
+- Set an expiration on new or existing reporting keys. Rotate with an overlap period, review changed grants explicitly and test each data source before revoking the original. Existing undated keys keep working.
+- Upgrade a standalone installation from v0.12.0 or v0.13.0. [Upgrade and rollback guide](deploy/selfhost/README.md)
+
 ## [0.13.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0)
 
 - Install the standalone gateway and console from a checksum-verified Linux/amd64 image. Select `--demo` explicitly for a local build with sample data. Restarts preserve ports and Looker Studio settings.

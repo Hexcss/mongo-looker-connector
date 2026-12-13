@@ -59,3 +59,17 @@ func TestProxyAndGatewayShareGeneratedRequestID(t *testing.T) {
 		}
 	}
 }
+
+func TestContinuityIngress(t *testing.T) {
+	const base = "/api/v1/admin/"
+	for input, want := range map[string]string{
+		"tokens/" + strings.Repeat("a", 32) + "/rotate": base + "tokens/{id}/rotate",
+		"tokens/bad/rotate":                             "unmatched",
+		"impact":                                        base + "impact",
+		"datasets/validate":                             base + "datasets/validate",
+	} {
+		if got := routeTemplate(base + input); got != want {
+			t.Errorf("%s: %s, want %s", input, got, want)
+		}
+	}
+}

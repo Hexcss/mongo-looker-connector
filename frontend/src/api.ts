@@ -7,7 +7,10 @@ export type DatasetField = { name: string; type: string };
 export type Dataset = { id: string; connectionId: string; database: string; collection: string; pipelineText: string; fields: DatasetField[]; revision: string };
 export type DatasetGrant = { datasetId: string; fields: string[] };
 export type Grant = CollectionGrant | DatasetGrant;
-export type Token = { id: string; label: string; grants: Grant[]; createdAt: string; revoked: boolean };
+export type Token = {
+  id: string; label: string; grants: Grant[]; createdAt: string; revoked: boolean; expiresAt?: string;
+  replaces?: string; staleGrants?: Grant[]; approval?: string
+};
 export type Result = { fields: string[]; rows: (string | number | boolean | null)[][] };
 
 export function signInPath() {
@@ -31,6 +34,13 @@ export async function api(path: string, method = 'GET', body?: string, signal?: 
       const prefix = Number.isSafeInteger(error.stage) && error.stage > 0 ? `Stage ${error.stage}. ` : '';
       if (prefix && error.message.startsWith(prefix)) {
         throw new Error(`${t('Stage')} ${error.stage}. ${t(error.message.slice(prefix.length))}${reference}`);
+      }
+      if (error.reason === 'field_type') {
+        const field = /^Field (".*") has incompatible values\./.exec(error.message);
+        if (field) {
+          const template = t('Field {name} has incompatible values. Normalize it to one scalar type in a projection.');
+          throw new Error(template.replace('{name}', () => field[1]) + reference);
+        }
       }
       throw new Error(t(error.message) + reference);
     }
