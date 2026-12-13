@@ -29,7 +29,9 @@ type catalog interface {
 	DeleteConnection(context.Context, string, string) error
 	URI(context.Context, control.Connection) (string, error)
 	Tokens(context.Context) ([]control.Token, error)
-	Issue(context.Context, string, []control.Grant) (control.Token, string, error)
+	GetReportingToken(context.Context, string) (control.Token, error)
+	IssueReportingToken(context.Context, string, []control.Grant, *time.Time, string) (control.Token, string, error)
+	SetReportingTokenExpiry(context.Context, string, time.Time) error
 	Revoke(context.Context, string) error
 	Authenticate(context.Context, string) (control.Token, error)
 }

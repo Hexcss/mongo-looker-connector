@@ -16,7 +16,7 @@ The sandbox includes 10,000 synthetic orders, 20,000 line items, 500 customers a
 
 ### Start a new workspace
 
-On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for a local demo, a candidate build or an upgrade from v0.12.0.
+On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for a local demo, a candidate build or an upgrade from v0.12.0 or v0.13.0.
 
 ```sh
 python3 deploy/selfhost/init.py --owner admin@example.org \
@@ -28,6 +28,8 @@ The installer creates a MongoDB catalog without sample data and generates a firs
 ## Publish a managed dataset
 
 Turn a collection into a reporting view with a saved aggregation and a fixed schema. In the admin console, publish a dataset, then issue a token for its permitted fields. In Looker Studio, choose **Published datasets → your dataset**. Repeated identical gateway queries can use a token-isolated cache for up to 60 seconds. [Publish the orders example](docs/datasets.md)
+
+Before publishing, **Validate report** checks the full result and shows the schema and access changes. An owner can [rotate a reporting token](docs/administration.md#rotate-a-reporting-token) while the previous key still works, then revoke it after checking every data source.
 
 Report authors with a raw collection grant can also choose **Custom aggregation** during Looker Studio data source setup and paste a MongoDB pipeline. That data source uses the pipeline’s output fields in charts. [Try a custom aggregation](docs/looker-studio.md#enter-a-custom-aggregation)
 

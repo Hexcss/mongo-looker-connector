@@ -100,5 +100,14 @@ class ConsoleSessionTest(unittest.TestCase):
             self.assertEqual(self.local("/admin/", headers=session).status, 403)
 
 
+class ContinuityRoutesTest(unittest.TestCase):
+    def test_allowed_routes(self):
+        token = "/api/v1/admin/tokens/" + "a" * 32
+        for path in ("/api/v1/admin/impact", "/api/v1/admin/datasets/validate", token + "/rotate"):
+            self.assertTrue(console.ROUTES["POST"].fullmatch(path))
+        self.assertTrue(console.ROUTES["PUT"].fullmatch(token))
+        self.assertFalse(console.ROUTES["POST"].fullmatch(token[:-1] + "/rotate"))
+
+
 if __name__ == "__main__":
     unittest.main()

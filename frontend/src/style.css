@@ -150,6 +150,21 @@ dialog::backdrop { background: #0c212484; }
 .detail-actions, .form-actions, .editor-actions, .session-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .detail-actions, .form-actions, .editor-actions { border-top: 1px solid var(--line); padding: 14px 20px; }
 .form-actions { justify-content: flex-end; background: var(--gray-1); }
+.form-actions .back { margin-right: auto; }
+.form-fields .check { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.form-fields .check input { margin-top: 1px; }
+.form-fields .warning { color: var(--amber-12); background: var(--amber-2); padding: 10px 12px; border-left: 3px solid var(--amber-9); }
+.inventory-table small.warning { color: var(--amber-11); font-weight: 580; }
+.test-report > div { display: grid; gap: 12px; padding-top: 10px; }
+.test-report p, .change-impact p { color: var(--muted); }
+.report-dates { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); }
+.change-impact { display: grid; gap: 8px; }
+.change-impact h3:not(:first-child) { margin-top: 8px; }
+.change-impact ul { list-style: none; padding: 0; border-block: 1px solid var(--line); }
+.change-impact li { display: flex; gap: 2px 8px; align-items: baseline; flex-wrap: wrap; padding: 8px 0; overflow-wrap: anywhere; }
+.change-impact li + li { border-top: 1px solid var(--gray-4); }
+.change-impact li span { margin-left: auto; font-size: 12px; font-weight: 550; }
+.change-impact li small { width: 100%; font-size: 12px; color: var(--muted); }
 .form-fields, .editor-fields { padding: 20px; display: grid; gap: 16px; font-size: 13px; grid-template-columns: minmax(0,1fr); }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 label { display: grid; gap: 6px; min-width: 0; color: var(--gray-12); font-weight: 540; font-size: 13px; line-height: 1.4; }

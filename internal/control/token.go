@@ -25,6 +25,7 @@ type Grant struct {
 }
 
 type Token struct {
+	Replaces     string     `json:"replaces,omitempty" firestore:"replaces,omitempty" bson:"replaces,omitempty"`
 	AllowDrafts  bool       `json:"allowDrafts,omitempty" firestore:"allowDrafts,omitempty" bson:"allowDrafts,omitempty"`
 	AllowPublish bool       `json:"allowPublish,omitempty" firestore:"allowPublish,omitempty" bson:"allowPublish,omitempty"`
 	ExpiresAt    *time.Time `json:"expiresAt,omitempty" firestore:"expiresAt,omitempty" bson:"expiresAt,omitempty"`
@@ -73,9 +74,14 @@ func bearerID(prefix, raw string) string {
 	return id
 }
 
+// Active uses an exclusive expiration. Older reporting keys can have no expiry.
+func (t Token) Active(now time.Time) bool {
+	return !t.Revoked && (t.ExpiresAt == nil || now.Before(*t.ExpiresAt))
+}
+
 func (r tokenRecord) matches(raw string) bool {
 	hash := sha256.Sum256([]byte(raw))
-	return !r.Revoked && (r.ExpiresAt == nil || time.Now().Before(*r.ExpiresAt)) &&
+	return r.Active(time.Now()) &&
 		subtle.ConstantTimeCompare(r.Digest, hash[:]) == 1
 }
 
@@ -118,6 +124,13 @@ func newTokenRecord(prefix string, token Token, precision time.Duration) (tokenR
 	}
 	if (token.AllowDrafts || token.AllowPublish) && (prefix != mcpPrefix || !slices.ContainsFunc(token.Grants, func(g Grant) bool { return g.ConnectionID != DatasetConnection })) {
 		return tokenRecord{}, "", ErrInvalid
+	}
+	if token.ExpiresAt != nil {
+		end, err := tokenExpiry(*token.ExpiresAt)
+		if err != nil {
+			return tokenRecord{}, "", err
+		}
+		token.ExpiresAt = &end
 	}
 	row, raw := newBearer(prefix)
 	token.ID = row.ID
