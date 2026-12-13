@@ -10,6 +10,10 @@ variables {
 run "private_monitoring" {
   command = plan
   assert {
+    condition     = try(one(google_monitoring_alert_policy.incident["audit"].conditions).condition_matched_log[0].filter == "resource.type=\"cloud_run_revision\" AND resource.labels.location=\"europe-west1\" AND resource.labels.service_name=\"example-gateway\" AND jsonPayload.error_code=\"audit_incomplete\"", false)
+    error_message = "Audit completion failures need an independent gateway alert even when the HTTP response succeeded."
+  }
+  assert {
     condition     = google_cloud_scheduler_job.ready[0].http_target[0].oidc_token[0].audience == var.gateway_url && google_cloud_scheduler_job.ready[0].http_target[0].uri == "${var.gateway_url}/ready" && google_cloud_run_v2_service_iam_member.ready[0].role == "roles/run.invoker"
     error_message = "Readiness needs an authenticated probe with the service origin audience."
   }

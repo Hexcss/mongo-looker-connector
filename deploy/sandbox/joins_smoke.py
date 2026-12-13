@@ -6,6 +6,7 @@ import secrets
 from contextlib import ExitStack
 
 from console import _gcloud
+from reviewed_grants import reviewed_grants
 from report_smoke import request, sandbox_clients
 
 
@@ -36,13 +37,15 @@ def verify():
         cleanup.callback(lambda: operate("DELETE", "connections/" + name, {"revision": record["revision"]}, 204))
 
         def issue(grants):
-            token = operate("POST", "tokens", {"label": name, "grants": grants}, 201)
+            reviewed = reviewed_grants(grants, lambda path: operate("GET", path))
+            token = operate("POST", "tokens", {"label": name, "grants": reviewed}, 201)
             cleanup.callback(operate, "DELETE", "tokens/" + token["token"]["id"], None, 204)
             return {**transport, "X-MLC-Token": token["secret"]}
 
         both = issue([source, dict(source, collection=foreign)])
         only_orders = issue([source])
-        assert operate("POST", "workspace/preview", body) == {"fields": fields, "rows": [[42, "EU-South"]]}
+        assert operate("POST", "workspace/preview", body) == {
+            "fields": fields, "rows": [[42, "EU-South"]], "filterableFields": ["amount", "region"]}
         plan = operate("POST", "workspace/explain", body)
         assert type(plan["documentsExamined"]) is int and plan["documentsExamined"] > 0, plan
         assert plan["indexesUsed"], plan

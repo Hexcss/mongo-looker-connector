@@ -65,15 +65,16 @@ func (s *Server) EnableAdmin(store catalog, verify func(context.Context, string)
 }
 
 type connectionInfo struct {
-	ID        string              `json:"id"`
-	Databases map[string][]string `json:"databases"`
-	Revision  string              `json:"revision"`
-	Managed   bool                `json:"managed"`
+	GrantRevision string              `json:"grantRevision,omitempty"`
+	ID            string              `json:"id"`
+	Databases     map[string][]string `json:"databases"`
+	Revision      string              `json:"revision"`
+	Managed       bool                `json:"managed"`
 }
 
 func (s *Server) info(c control.Connection) connectionInfo {
 	_, bootstrap := s.connections[c.ID]
-	return connectionInfo{c.ID, c.Databases, c.Revision, !bootstrap}
+	return connectionInfo{ID: c.ID, Databases: c.Databases, Revision: c.Revision, Managed: !bootstrap}
 }
 func (s *Server) adminConnections(w http.ResponseWriter, r *http.Request) {
 	records, err := s.records(r.Context())
@@ -83,7 +84,11 @@ func (s *Server) adminConnections(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]connectionInfo, 0, len(records))
 	for _, c := range records {
-		items = append(items, s.info(c))
+		info := s.info(c)
+		if currentAccount(r).Role == control.RoleOwner {
+			info.GrantRevision = sourceGrantRevision(c)
+		}
+		items = append(items, info)
 	}
 	reply(w, 200, map[string]any{"connections": items})
 }
@@ -232,11 +237,12 @@ func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 }
 
 type scope struct {
-	ConnectionID string   `json:"connectionId,omitempty"`
-	Database     string   `json:"database,omitempty"`
-	Collection   string   `json:"collection,omitempty"`
-	DatasetID    string   `json:"datasetId,omitempty"`
-	Fields       []string `json:"fields,omitempty"`
+	GrantRevision string   `json:"grantRevision,omitempty"`
+	ConnectionID  string   `json:"connectionId,omitempty"`
+	Database      string   `json:"database,omitempty"`
+	Collection    string   `json:"collection,omitempty"`
+	DatasetID     string   `json:"datasetId,omitempty"`
+	Fields        []string `json:"fields,omitempty"`
 }
 type tokenInfo struct {
 	Replaces     string     `json:"replaces,omitempty"`
@@ -269,6 +275,10 @@ func (s *Server) adminTokens(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	s.listTokenGrants(w, r, tokens, reportingInfo)
+}
+
+func (s *Server) listTokenGrants(w http.ResponseWriter, r *http.Request, tokens []control.Token, describe func(control.Token, map[string]control.Connection, map[string]control.Dataset) tokenInfo) {
 	sources, datasets, err := s.grantInventory(r.Context())
 	if err != nil {
 		controlError(w, err)
@@ -278,7 +288,7 @@ func (s *Server) adminTokens(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	for _, t := range tokens {
 		if t.Active(now) {
-			items = append(items, reportingInfo(t, sources, datasets))
+			items = append(items, describe(t, sources, datasets))
 		} else {
 			items = append(items, publicToken(t))
 		}
@@ -296,10 +306,18 @@ func (s *Server) issueToken(w http.ResponseWriter, r *http.Request) {
 	}
 	grants, err := s.tokenGrants(r.Context(), in.Label, in.Grants)
 	if err != nil {
-		controlError(w, err)
+		grantError(w, err)
 		return
 	}
 	s.createReportingToken(w, r, in.Label, grants, in.ExpiresAt, "")
+}
+
+func grantError(w http.ResponseWriter, err error) {
+	if errors.Is(err, control.ErrConflict) || errors.Is(err, control.ErrNotFound) {
+		fail(w, http.StatusConflict, "approval_required", "A selected source or dataset changed. Refresh the page and review access before issuing a key.")
+		return
+	}
+	controlError(w, err)
 }
 
 func (s *Server) tokenGrants(ctx context.Context, label string, scopes []scope) ([]control.Grant, error) {
@@ -328,6 +346,9 @@ func (s *Server) tokenGrants(ctx context.Context, label string, scopes []scope) 
 				return nil, err
 			}
 			records[c.ID] = c
+		}
+		if g.GrantRevision == "" || g.GrantRevision != sourceGrantRevision(c) {
+			return nil, control.ErrConflict
 		}
 		if !slices.Contains(c.Databases[g.Database], g.Collection) {
 			return nil, control.ErrInvalid

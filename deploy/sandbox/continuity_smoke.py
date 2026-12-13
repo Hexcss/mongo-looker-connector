@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from audit_smoke import events, successful
 from console import _gcloud
+from reviewed_grants import reviewed_grants
 from report_smoke import request, sandbox_clients
 
 
@@ -64,6 +65,8 @@ def verify(admin, query, uri, database, origin=None):
                 active.remove(key)
 
         def issue(path="tokens", **body):
+            if path == "tokens":
+                body["grants"] = reviewed_grants(body["grants"], lambda resource: admin("GET", resource))
             result = admin("POST", path, dict(label=name, **body), 201)
             key = result["token"]["id"]
             active.add(key)
@@ -130,7 +133,9 @@ def verify(admin, query, uri, database, origin=None):
         assert preview["fields"] == [{"name": "_id", "after": "TEXT"}]
         assert {"invalidated", "raw"} <= {g["status"] for g in preview["grants"]}
         warm(replacement)
+        prior = reviewed_grants(grants, lambda path: admin("GET", path))
         revisions[joined] = admin("PUT", "datasets/" + joined, proposal)["revision"]
+        admin("POST", "tokens", dict(label=name, grants=prior), 409)
         query(replacement, chart, 404)
         warm(replacement, other)
         rotate = "tokens/" + new + "/rotate"

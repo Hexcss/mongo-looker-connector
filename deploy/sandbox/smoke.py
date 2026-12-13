@@ -7,6 +7,8 @@ import subprocess
 import urllib.error
 import urllib.request
 
+from reviewed_grants import reviewed_grants
+
 project = os.environ["PROJECT_ID"]
 account = os.environ["OPERATOR_ACCOUNT"]
 region = os.environ.get("TF_VAR_region", "europe-west1")
@@ -103,7 +105,8 @@ def verify_console():
     issued = []
 
     def issue():
-        out = request(tokens, "POST", {"label": name, "grants": [grant]}, admin, 201)
+        reviewed = reviewed_grants([grant], lambda path: request(connections, headers=admin))
+        out = request(tokens, "POST", {"label": name, "grants": reviewed}, admin, 201)
         issued.append(out["token"]["id"])
         return {**transport, "Authorization": "Bearer " + out["secret"]}
 

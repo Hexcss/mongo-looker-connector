@@ -28,6 +28,11 @@ func TestMongoCatalogAndSessions(t *testing.T) {
 	}
 	defer s.Close()
 	defer s.db.Drop(ctx)
+	peer, err := OpenMongo(ctx, uri, db, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
 	wrong := make([]byte, 32)
 	rand.Read(wrong)
 	if other, err := OpenMongo(ctx, uri, db, wrong); err == nil {
@@ -82,7 +87,7 @@ func TestMongoCatalogAndSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	readToken, err := s.Authenticate(ctx, bearer)
+	readToken, err := peer.Authenticate(ctx, bearer)
 	if err != nil || !reflect.DeepEqual(token, readToken) {
 		t.Fatal("grant changed", err)
 	}
@@ -90,7 +95,7 @@ func TestMongoCatalogAndSessions(t *testing.T) {
 	if err = s.Revoke(ctx, token.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Authenticate(ctx, bearer); !errors.Is(err, ErrUnauthorized) {
+	if _, err = peer.Authenticate(ctx, bearer); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal("revoked grant", err)
 	}
 
@@ -109,7 +114,7 @@ func TestMongoCatalogAndSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if signed, err := s.SessionAccount(ctx, session); err != nil || signed.ID != a.ID {
+	if signed, err := peer.SessionAccount(ctx, session); err != nil || signed.ID != a.ID {
 		t.Fatal("named session", err)
 	}
 	prev := a.Revision
@@ -119,7 +124,7 @@ func TestMongoCatalogAndSessions(t *testing.T) {
 	if err = s.UpdateAccount(ctx, a, prev); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.CheckSession(ctx, session); !errors.Is(err, ErrUnauthorized) {
+	if err = peer.CheckSession(ctx, session); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal("old session accepted", err)
 	}
 
@@ -163,5 +168,23 @@ func TestMongoCatalogAndSessions(t *testing.T) {
 	}
 	if err = s.CheckSession(ctx, won[0]); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal("ended session accepted", err)
+	}
+	checkConcurrentOwnerEdits(t, ctx, s)
+}
+
+func TestCatalogOverridesUnsafeReadAndWriteOptions(t *testing.T) {
+	opts := catalogClientOptions("mongodb://localhost/?directConnection=true&readPreference=secondaryPreferred&w=0&journal=false")
+	if err := opts.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if opts.Direct != nil && *opts.Direct {
+		t.Fatal("catalog must discover the primary")
+	}
+	if opts.ReadPreference == nil || opts.ReadPreference.String() != "primary" {
+		t.Fatal("catalog must read the primary")
+	}
+	wc := opts.WriteConcern
+	if wc == nil || wc.W != "majority" || wc.Journal == nil || !*wc.Journal {
+		t.Fatal("catalog must require durable majority writes")
 	}
 }

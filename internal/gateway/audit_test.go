@@ -93,7 +93,7 @@ func TestAuditOwner(t *testing.T) {
 		return key
 	}
 	owner := control.Account{ID: strings.Repeat("a2", 32), Email: "owner@example.invalid", Role: control.RoleOwner}
-	target := control.Account{ID: strings.Repeat("b", 64), Email: "viewer@example.invalid", Role: control.RoleViewer}
+	target := control.Account{ID: strings.Repeat("b", 64), Email: "viewer@example.invalid", Role: control.RoleViewer, Revision: "first"}
 	named, viewer := session(owner), session(target)
 	editor := session(control.Account{ID: strings.Repeat("c", 64), Role: control.RoleEditor})
 	pending := session(control.Account{ID: strings.Repeat("d", 64), Role: control.RoleOwner, MustChangePassword: true})
@@ -107,7 +107,7 @@ func TestAuditOwner(t *testing.T) {
 	}
 	auditRequest(t, s, named, "PUT", "audit", `{"retentionDays":0}`, 400)
 	auditRequest(t, s, named, "PUT", "audit", `{"retentionDays":21}`, 204)
-	changed := auditRequest(t, s, named, "PUT", "users/"+target.ID, `{"role":"editor","disabled":false}`, 200)
+	changed := auditRequest(t, s, named, "PUT", "users/"+target.ID, `{"role":"editor","disabled":false,"revision":"first"}`, 200)
 	records.original = control.Token{ID: "old", Label: "confidential-label", Grants: []control.Grant{{ConnectionID: "demo", Database: "analytics", Collection: "orders", Generation: s.connections["demo"].generation}}}
 	auditRequest(t, s, "signed", "POST", "tokens/old/rotate", `{"secret":"invalid-secret"}`, 400)
 	rotated := auditRequest(t, s, "signed", "POST", "tokens/old/rotate", `{}`, 201)

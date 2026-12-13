@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from benchmark_seed import FIXTURE, ORDER_COUNT, order
 from console import _gcloud
+from reviewed_grants import reviewed_grants
 from reference_seed import REGIONS
 from report_smoke import request, sandbox_clients
 
@@ -85,9 +86,10 @@ def publish(key_file):
                      "mlc-console", "--region=" + os.getenv("TF_VAR_region", "europe-west1"), "--format=value(status.url)")
     if unquote(config["gatewayOrigin"]) != origin:
         raise RuntimeError("The sandbox returned an unexpected reporting origin.")
+    reviewed = reviewed_grants([{"datasetId": DATASET, "fields": FIELDS}], lambda path: request(host, "GET", root + path, admin))
     issued = request(host, "POST", root + "tokens", admin, {
         "label": "November sales report" if key_file else "Verify November sales",
-        "grants": [{"datasetId": DATASET, "fields": FIELDS}]}, 201)
+        "grants": reviewed}, 201)
     saved = False
     try:
         verify(urlsplit(origin).netloc, issued["secret"])

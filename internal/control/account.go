@@ -20,15 +20,16 @@ const (
 )
 
 type Account struct {
-	ID                 string `json:"id" firestore:"id" bson:"_id"`
-	Email              string `json:"email" firestore:"email" bson:"email"`
-	Role               string `json:"role" firestore:"role" bson:"role"`
-	Revision           string `json:"-" firestore:"revision" bson:"revision"`
-	PasswordHash       []byte `json:"-" firestore:"passwordHash" bson:"passwordHash"`
-	MustChangePassword bool   `json:"mustChangePassword" firestore:"mustChangePassword" bson:"mustChangePassword"`
-	Disabled           bool   `json:"disabled" firestore:"disabled" bson:"disabled"`
-	Primary            bool   `json:"primary" firestore:"primary" bson:"primary"`
-	Operator           bool   `json:"operator" firestore:"-" bson:"-"`
+	ID                         string     `json:"id" firestore:"id" bson:"_id"`
+	Email                      string     `json:"email" firestore:"email" bson:"email"`
+	Role                       string     `json:"role" firestore:"role" bson:"role"`
+	Revision                   string     `json:"revision" firestore:"revision" bson:"revision"`
+	PasswordHash               []byte     `json:"-" firestore:"passwordHash" bson:"passwordHash"`
+	MustChangePassword         bool       `json:"mustChangePassword" firestore:"mustChangePassword" bson:"mustChangePassword"`
+	TemporaryPasswordExpiresAt *time.Time `json:"temporaryPasswordExpiresAt,omitempty" firestore:"temporaryPasswordExpiresAt,omitempty" bson:"temporaryPasswordExpiresAt,omitempty"`
+	Disabled                   bool       `json:"disabled" firestore:"disabled" bson:"disabled"`
+	Primary                    bool       `json:"primary" firestore:"primary" bson:"primary"`
+	Operator                   bool       `json:"operator" firestore:"-" bson:"-"`
 }
 
 type TeamStore interface {
@@ -85,12 +86,35 @@ func (a *Account) SetPassword(password string, temporary bool) error {
 	}
 	a.PasswordHash = hash
 	a.MustChangePassword = temporary
+	a.TemporaryPasswordExpiresAt = nil
+	if temporary {
+		end := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Millisecond)
+		a.TemporaryPasswordExpiresAt = &end
+	}
 	a.Revision = rand.Text()
 	return nil
 }
 
 func (a Account) PasswordMatches(password string) bool {
-	return len(password) <= 72 && bcrypt.CompareHashAndPassword(a.PasswordHash, []byte(password)) == nil
+	return len(password) <= 72 && bcrypt.CompareHashAndPassword(a.PasswordHash, []byte(password)) == nil && a.passwordActive(time.Now())
+}
+
+// Pre-upgrade temporary credentials have no issuance date. Require a reset
+// instead of silently extending their activation period.
+func (a Account) passwordActive(now time.Time) bool {
+	return !a.MustChangePassword || (a.TemporaryPasswordExpiresAt != nil && now.Before(*a.TemporaryPasswordExpiresAt))
+}
+
+func (a Account) sessionEnd() (time.Time, error) {
+	now := time.Now().UTC()
+	if a.Disabled || a.ID == "" || a.Revision == "" || a.Operator || !ValidRole(a.Role) || !a.passwordActive(now) {
+		return time.Time{}, ErrUnauthorized
+	}
+	end := now.Add(time.Hour).Truncate(time.Millisecond)
+	if a.MustChangePassword && a.TemporaryPasswordExpiresAt.Before(end) {
+		end = *a.TemporaryPasswordExpiresAt
+	}
+	return end, nil
 }
 
 func (s *Store) accountDoc(id string) *firestore.DocumentRef {

@@ -69,36 +69,23 @@ func Schema(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessag
 	return readSchema(ctx, cur)
 }
 
-func Query(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, fields []string, dates *DateRange, dimensions ...[]DimensionFilter) (Result, error) {
-	return query(ctx, coll, pipeline, fields, maxRows+1, dates, dimensions...)
-}
-
-// Preview returns at most 50 rows, inferring columns when the editor omits them.
-func Preview(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, fields []string) (Result, error) {
-	if len(fields) == 0 {
-		schema, err := Schema(ctx, coll, pipeline)
-		if err != nil {
-			return Result{}, err
-		}
-		for _, f := range schema {
-			fields = append(fields, f.Name)
-		}
-		if len(fields) == 0 {
-			return Result{Fields: []string{}, Rows: [][]any{}}, nil
-		}
-	}
-	return query(ctx, coll, pipeline, fields, previewRows, nil)
-}
-func query(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, fields []string, limit int64, dates *DateRange, dimensions ...[]DimensionFilter) (Result, error) {
+func validateFields(fields []string) error {
 	if len(fields) == 0 || len(fields) > maxFields {
-		return Result{}, fmt.Errorf("%w: select 1 to %d fields", ErrInvalid, maxFields)
+		return fmt.Errorf("%w: select 1 to %d fields", ErrInvalid, maxFields)
 	}
 	seen := make(map[string]bool, len(fields))
 	for _, name := range fields {
 		if name == "" || len(name) > maxNameBytes || seen[name] {
-			return Result{}, fmt.Errorf("%w: invalid or duplicate requested field", ErrInvalid)
+			return fmt.Errorf("%w: invalid or duplicate requested field", ErrInvalid)
 		}
 		seen[name] = true
+	}
+	return nil
+}
+
+func Query(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, fields []string, dates *DateRange, dimensions ...[]DimensionFilter) (Result, error) {
+	if err := validateFields(fields); err != nil {
+		return Result{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -106,7 +93,7 @@ func query(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage
 	if err != nil {
 		return Result{}, err
 	}
-	cur, err := aggregate(ctx, coll, pipeline, limit, dates, plan.match)
+	cur, err := aggregate(ctx, coll, pipeline, maxRows+1, dates, plan.match)
 	if err != nil {
 		return Result{}, err
 	}
@@ -130,7 +117,11 @@ func aggregate(ctx context.Context, coll *mongo.Collection, raw json.RawMessage,
 		}
 		p = append(mongo.Pipeline{match}, p...)
 	}
-	p, err = expandReferences(ctx, coll, p)
+	return aggregateStages(ctx, coll, p, limit, outputMatch...)
+}
+
+func aggregateStages(ctx context.Context, coll *mongo.Collection, p mongo.Pipeline, limit int64, outputMatch ...bson.D) (*mongo.Cursor, error) {
+	p, err := expandReferences(ctx, coll, p)
 	if err != nil {
 		return nil, err
 	}
@@ -191,11 +182,7 @@ func readQuery(ctx context.Context, c *mongo.Cursor, fields []string) (Result, e
 	// Mixed sample columns use their text representation throughout the result.
 	for _, row := range result.Rows {
 		for i, v := range row {
-			if v != nil && displayType(types[i]) == "TEXT" {
-				if _, ok := v.(string); !ok {
-					row[i] = scalarText(v)
-				}
-			}
+			row[i] = normalizeCell(types[i], v)
 		}
 	}
 	encoded, err := json.Marshal(result)
@@ -239,6 +226,13 @@ func collectRows(ctx context.Context, c *mongo.Cursor, fields []string, decode f
 		return Result{}, err
 	}
 	return result, nil
+}
+
+func normalizeCell(kind string, value any) any {
+	if _, text := value.(string); value != nil && !text && displayType(kind) == "TEXT" {
+		return scalarText(value)
+	}
+	return value
 }
 
 func mergeType(old, kind string) string {

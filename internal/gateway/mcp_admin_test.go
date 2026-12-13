@@ -13,7 +13,7 @@ import (
 )
 
 type mcpAdminFixture struct {
-	testCatalog
+	datasetTestCatalog
 	enabled bool
 	issued  control.Token
 }
@@ -67,7 +67,11 @@ func TestMCPAdminSettingsAndGrants(t *testing.T) {
 	if !store.enabled {
 		t.Fatal("settings were not persisted")
 	}
-	body := `{"label":"sales","allowPublish":true,"grants":[{"connectionId":"demo","database":"analytics","collection":"orders"}],"expiresAt":"2099-12-01T22:00:00Z"}`
+	c, err := s.record(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"label":"sales","allowPublish":true,"grants":[{"connectionId":"demo","database":"analytics","collection":"orders","grantRevision":"` + sourceGrantRevision(c) + `"}],"expiresAt":"2099-12-01T22:00:00Z"}`
 	request("POST", "/tokens", strings.Replace(body, "orders", "unlisted", 1), 400)
 	issued := request("POST", "/tokens", body, 201)
 	var response struct {
@@ -82,6 +86,30 @@ func TestMCPAdminSettingsAndGrants(t *testing.T) {
 	if strings.Contains(list.Body.String(), "secret") || strings.Contains(list.Body.String(), "generation") {
 		t.Fatal("listed internal credential material")
 	}
+	checkStale := func(want int) {
+		t.Helper()
+		var result struct{ Tokens []tokenInfo }
+		if err := json.Unmarshal(request("GET", "/tokens", "", 200).Body.Bytes(), &result); err != nil || len(result.Tokens) != 1 {
+			t.Fatal("invalid inventory", err)
+		}
+		key := result.Tokens[0]
+		if len(key.StaleGrants) != want || key.Approval != "" || key.Revoked != store.issued.Revoked {
+			t.Fatalf("expected %d stale MCP grants without reporting rotation approval", want)
+		}
+	}
+	checkStale(0)
+	store.issued.Grants = append(store.issued.Grants, control.Grant{ConnectionID: control.DatasetConnection, Database: control.DatasetDatabase, Collection: "sales", Generation: "old", Fields: []string{"amount"}})
+	checkStale(1)
+	store.issued.Grants[0].Generation = "rotated"
+	checkStale(2)
+	request("PUT", "", `{"enabled":false}`, 200)
+	checkStale(2)
+	store.issued.Revoked = true
+	checkStale(0)
+	store.issued.Revoked = false
+	past := time.Now().Add(-time.Hour)
+	store.issued.ExpiresAt = &past
+	checkStale(0)
 	for _, role := range []string{control.RoleViewer, control.RoleEditor} {
 		account := control.Account{Role: role}
 		for method, path := range map[string]string{"GET": "/tokens", "POST": "/tokens", "PUT": "", "DELETE": "/tokens/123"} {

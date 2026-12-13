@@ -32,6 +32,7 @@ A [scheduled OIDC request](https://docs.cloud.google.com/run/docs/triggering/usi
 | --- | --- | --- |
 | Catalog outage | `catalog_unavailable` | Check catalog name, IAM, region and database status. Compare `GET /health` (process) with `GET /ready` (two-second catalog check). Restore access and require readiness 200. |
 | Source outage | `source_unavailable` | Use the test request ID. Check network, TLS, allowed collection and credential pin. Verify an unrelated report and repeat the five-second source test after repair. Source checks are on demand. |
+| Incomplete audit | Gateway logs `audit_incomplete`, even on HTTP success | Match the request ID to [audit history](audit.md) and check the actual resource state. Reconcile aged pending entries, preserve the evidence and restore catalog writes. Never replay a mutation solely because its audit entry is pending. |
 | Other failures | Other HTTP 5xx | Trace the request through the proxy and gateway. Check pending audit entries before retrying a change. |
 | High latency | A request takes at least five seconds | Compare revisions and query plans. Check warm and cold latency and the number of documents examined. |
 | Missing readiness | No successful sample for 15 minutes after the metric is active | Inspect the Scheduler execution, invoker and OIDC audience. Run an authenticated readiness check, then verify the next scheduled check. |

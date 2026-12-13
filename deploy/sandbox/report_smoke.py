@@ -7,6 +7,7 @@ import re
 import secrets
 
 from console import _gcloud, admin_tokens, service_url
+from reviewed_grants import reviewed_grants
 
 
 def request(host, method, path, headers, body=None, expected=200, cache=None):
@@ -65,8 +66,9 @@ def main():
     request(host, "GET", "/api/v1/connections", transport, expected=401)
     tokens = "/api/v1/admin/tokens"
     grant = {"connectionId": "demo", "database": "mlc-sandbox", "collection": "orders"}
+    reviewed = reviewed_grants([grant], lambda path: request(host, "GET", "/api/v1/admin/" + path, admin))
     issued = request(host, "POST", tokens, admin, {
-        "label": "verify-report-" + secrets.token_hex(8), "grants": [grant]}, expected=201)
+        "label": "verify-report-" + secrets.token_hex(8), "grants": reviewed}, expected=201)
     try:
         reporting = {**transport, "Authorization": "Bearer " + issued["secret"]}
         public = _gcloud(os.environ["PROJECT_ID"], os.environ["OPERATOR_ACCOUNT"], "run", "services",

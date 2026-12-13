@@ -20,9 +20,12 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'deploy/sandbox'))
+from reviewed_grants import reviewed_grants
+
 SELFHOST = ROOT / 'deploy/selfhost'
 CURRENT = (ROOT / 'VERSION').read_text().strip()
-PREVIOUS = '0.15.0'
+PREVIOUS = '0.16.0'
 MONGO = (ROOT / 'tests/local/Dockerfile').read_text().split()[1]
 OWNER = 'owner@example.invalid'
 HANDOFF = {'MLC_LOOKER_CONNECTOR_ID': 'fixture-connector', 'MLC_LOOKER_GATEWAY_ORIGIN': 'https://reports.example.invalid'}
@@ -168,8 +171,9 @@ class Installation:
         self.login(self.password)
         assert not self.admin('me')['mustChangePassword']
 
-    def issue(self, label):
-        return self.admin('tokens', {'label': label, 'grants': GRANTS}, 201)
+    def issue(self, label, previous=False):
+        grants = GRANTS if previous else reviewed_grants(GRANTS, self.admin)
+        return self.admin('tokens', {'label': label, 'grants': grants}, 201)
 
     def query(self, token, expected=200, fields=None):
         body = {'connectionId': '@datasets', 'database': 'published', 'collection': 'revenue',
@@ -180,7 +184,7 @@ class Installation:
         return self.admin('workspace/open', {'id': name, 'connectionId': 'shop', 'database': 'sales',
                                              'collection': 'orders', 'pipeline': PIPELINE}, 201)
 
-    def install(self, archive, source, cert, uri):
+    def install(self, archive, source, cert, uri, previous=False):
         self.run('up', *self.ports, '--owner', OWNER, '--archive', archive, '--ca-file', cert, **HANDOFF)
         self.attach(source)
         self.change_password('initial-owner-password')
@@ -195,13 +199,14 @@ class Installation:
         self.editor = self.admin('users', {'email': 'editor@example.invalid', 'role': 'editor'}, 201)
         self.connection = self.admin('connections', {'id': 'shop', 'databases': {'sales': ['orders']}, 'uri': uri}, 201)
         assert self.connection['managed'] and 'uri' not in self.connection
+        self.connection, = self.admin('connections')['connections']
         self.link = self.publish('revenue')
         params = parse_qs(urlsplit(self.link['url']).query)
         assert params['connectorId'] == [HANDOFF['MLC_LOOKER_CONNECTOR_ID']]
         assert json.loads(params['connectorConfig'][0])['gatewayOrigin'] == quote(HANDOFF['MLC_LOOKER_GATEWAY_ORIGIN'], safe='')
         self.dataset, = self.admin('datasets')['datasets']
         assert json.dumps(self.dataset['pipeline']) == json.dumps(PIPELINE)
-        self.active, self.revoked = self.issue('report'), self.issue('retired')
+        self.active, self.revoked = self.issue('report', previous), self.issue('retired', previous)
         assert self.query(self.revoked)['rows'] == ROWS
         self.admin('tokens/' + self.revoked['token']['id'], {}, 204, 'DELETE')
 
@@ -209,8 +214,13 @@ class Installation:
         assert request(self.gateway, 'GET', '/version')['version'] == version
         self.login(self.password)
         assert sorted(u['role'] for u in self.admin('users')['users'] if not u['disabled']) == ['editor', 'owner']
-        assert self.admin('connections')['connections'] == [self.connection]
-        assert self.admin('datasets')['datasets'] == [self.dataset]
+        for resource, saved in [('connections', self.connection), ('datasets', self.dataset)]:
+            actual, = self.admin(resource)[resource]
+            stamp = actual.pop('grantRevision', None)
+            assert bool(stamp) == (version == CURRENT)
+            if 'grantRevision' in saved:
+                assert stamp == saved['grantRevision']
+            assert actual == {k: v for k, v in saved.items() if k != 'grantRevision'}
         assert self.admin('workspace/looker/revenue') == self.link
         grants = {k['id']: k['grants'] for k in self.admin('tokens')['tokens'] if not k['revoked']}
         assert grants == {self.active['token']['id']: GRANTS}
@@ -220,7 +230,6 @@ class Installation:
 
 
 def continuity(live, uri):
-    sys.path.insert(0, str(ROOT / 'deploy/sandbox'))
     import continuity_smoke
 
     def admin(method, path, body=None, expected=200):
@@ -258,7 +267,7 @@ def recover_and_restore(live, restored, archive, source):
     live.verify(CURRENT)
     live.admin('mcp', {'enabled': True}, method='PUT')
     expiry = datetime.now(timezone.utc) + timedelta(hours=1)
-    agent = live.admin('mcp/tokens', {'label': 'agent', 'grants': GRANTS, 'expiresAt': expiry.isoformat()}, 201)
+    agent = live.admin('mcp/tokens', {'label': 'agent', 'grants': reviewed_grants(GRANTS, live.admin), 'expiresAt': expiry.isoformat()}, 201)
     print('PASS owner recovery, forced password change, session invalidation, key rotation and retired-key refusal', flush=True)
 
     directory = live.state.parent
@@ -306,10 +315,11 @@ def recover_and_restore(live, restored, archive, source):
     # Team members exposes Reset password only after the owner enables the account.
     editor = live.editor['user']
     path = 'users/' + editor['id']
-    restored.admin(path, {'role': 'editor', 'disabled': False}, method='PUT')
+    stale = next(u for u in restored.admin('users')['users'] if u['id'] == editor['id'])
+    enabled = restored.admin(path, {'role': 'editor', 'disabled': False, 'revision': stale['revision']}, method='PUT')
     request(restored.console, 'POST', '/session/login',
             {'email': editor['email'], 'password': live.editor['temporaryPassword']}, 401)
-    reset = restored.admin(path + '/reset-password', {})
+    reset = restored.admin(path + '/reset-password', {'revision': enabled['user']['revision']})
     restored.session = request(restored.console, 'POST', '/session/login',
                                {'email': editor['email'], 'password': reset['temporaryPassword']}, 204)
     assert restored.admin('me')['mustChangePassword']
@@ -376,7 +386,7 @@ def main():
         live.verify(CURRENT)
         print('PASS release install, TLS read-only source, publication, field limits and restart with handoff', flush=True)
         recover_and_restore(live, restored, args.candidate, source)
-        legacy.install(args.previous, source, cert, uri)
+        legacy.install(args.previous, source, cert, uri, previous=True)
         legacy.verify(PREVIOUS)
         upgrade_and_rollback(legacy, args.candidate)
 

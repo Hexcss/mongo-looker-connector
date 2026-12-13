@@ -40,13 +40,13 @@ async function fixture(t, viewport, {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
-  const connections = [{ id: source, managed: false, revision: '', databases: { reporting: ['orders', 'regions'] } }];
+  const connections = [{ id: source, grantRevision: 'warehouse-v1', managed: false, revision: '', databases: { reporting: ['orders', 'regions'] } }];
   const mcpTokens = [];
   let mcpEnabled = false;
   const requests = [];
   const reads = [];
   const fields = [{ name: 'order_id', type: 'TEXT' }, { name: 'region', type: 'TEXT' }, { name: 'amount', type: 'NUMBER' }];
-  const sample = { fields, rows: [['SO-1048', 'West', 127], ['SO-1052', 'South', 86], ['SO-1045', 'North', 42]] };
+  const sample = { fields, filterableFields: fields.map(f => f.name), rows: [['SO-1048', 'West', 127], ['SO-1052', 'South', 86], ['SO-1045', 'North', 42]] };
   const launch = id => ({ datasetId: id, url: 'https://lookerstudio.google.com/datasources/create?connectorId=example&connectorConfig=' + encodeURIComponent(JSON.stringify({ collection: id })) });
   await page.route('**/api/v1/admin/**', async route => {
     const request = route.request();
@@ -83,6 +83,7 @@ async function fixture(t, viewport, {
       if (method === 'GET') return result({ users });
       const user = id ? users.find(u => u.id === id) : { id: String(users.length), email: body.email, role: body.role || 'owner', primary: resource === 'bootstrap-owner', mustChangePassword: true };
       if (!id) users.push(user);
+      user.revision = id ? 'updated' : 'created';
       if (method === 'PUT') { Object.assign(user, body); return result({ user }); }
       return result({ user, temporaryPassword: 'fixture-temporary-password' });
     }
@@ -102,7 +103,7 @@ async function fixture(t, viewport, {
     }
     if (resource === 'impact') return result(impact);
     if (resource === 'datasets') {
-      if (method === 'GET') return result({ datasets });
+      if (method === 'GET') return result({ datasets: datasets.map(d => ({ grantRevision: 'dataset-v1', ...d })) });
       if (id === 'validate') return result(validation);
       if (method === 'POST') datasets.push({ ...body, pipelineText: body.pipeline.length ? '[{"$match":{"serial":9007199254740993}}]' : '[]', revision: 'ds1' });
       if (method === 'PUT') Object.assign(datasets.find(d => d.id === id), body, { revision: 'ds2' });
@@ -229,8 +230,8 @@ test('issue and revoke a narrowly scoped token at mobile width', async t => {
   await dialog.getByLabel('Token secret').waitFor();
   assert.equal(await dialog.getByLabel('Token secret').inputValue(), 'mlc_browser_test_value');
   assert.deepEqual(requests[0].body.grants, [
-    { connectionId: 'warehouse', database: 'reporting', collection: 'orders' },
-    { connectionId: 'warehouse', database: 'reporting', collection: 'regions' }
+    { connectionId: 'warehouse', database: 'reporting', collection: 'orders', grantRevision: 'warehouse-v1' },
+    { connectionId: 'warehouse', database: 'reporting', collection: 'regions', grantRevision: 'warehouse-v1' }
   ]);
   await dialog.getByRole('button', { name: 'Done' }).click();
   assert.equal(await page.getByLabel('Token secret').count(), 0);
@@ -326,7 +327,7 @@ test('publish a stable schema, issue a field-scoped grant, republish and delete 
   await dialog.getByRole('group', { name: 'sales', exact: true }).getByLabel('amount', { exact: true }).check();
   await dialog.getByRole('button', { name: 'Issue token' }).click();
   await dialog.getByRole('button', { name: 'Done' }).click();
-  assert.deepEqual(requests.at(-1).body.grants, [{ datasetId: 'sales', fields: ['amount'] }]);
+  assert.deepEqual(requests.at(-1).body.grants, [{ datasetId: 'sales', fields: ['amount'], grantRevision: 'dataset-v1' }]);
   await navigateOnPhone(page, 'Datasets');
   await page.getByRole('button', { name: 'Edit dataset sales' }).click();
   assert.equal(await dialog.getByLabel('Saved pipeline').inputValue(), pipeline);
@@ -416,7 +417,7 @@ test('bootstrap a primary owner, manage a member, and dismiss each one-time cred
   await page.getByRole('button', { name: 'Create primary owner' }).click();
   await dialog.getByLabel('Email address').fill('owner@example.invalid');
   await button('Create primary owner').click();
-  await dialog.getByLabel('One-time password').waitFor();
+  await dialog.getByLabel('Temporary password').waitFor();
   assert.equal(requests.at(-1).resource, 'bootstrap-owner');
   await button('Done').click();
   await page.getByRole('button', { name: 'Add member' }).click();
@@ -427,14 +428,15 @@ test('bootstrap a primary owner, manage a member, and dismiss each one-time cred
   assert.deepEqual(requests.at(-1).body, { email: 'editor@example.invalid', role: 'editor' });
   await page.getByRole('button', { name: 'Reset password for editor@example.invalid' }).click();
   await button('Reset password').click();
+  assert.deepEqual(requests.at(-1).body, { revision: 'created' });
   await button('Done').click();
-  assert.equal(await page.getByLabel('One-time password').count(), 0);
+  assert.equal(await page.getByLabel('Temporary password').count(), 0);
   await page.getByRole('button', { name: 'Edit editor@example.invalid' }).click();
   await dialog.getByRole('combobox', { name: 'Role', exact: true }).selectOption('viewer');
   await dialog.getByLabel('Status').selectOption('disabled');
   await button('Save changes').click();
   await page.getByText('Disabled', { exact: true }).waitFor();
-  assert.deepEqual(requests.at(-1).body, { role: 'viewer', disabled: true });
+  assert.deepEqual(requests.at(-1).body, { role: 'viewer', disabled: true, revision: 'updated' });
 });
 
 test('viewers browse dataset references without reading raw connections; password rotation restricts navigation', async t => {
@@ -576,6 +578,34 @@ test('Spanish workspace preserves edited MongoDB syntax and remembers the select
   assert.equal(await page.locator('html').getAttribute('lang'), 'es');
 });
 
+test('stage builder requires a current BSON-compatible sample for comparisons', async t => {
+  const { page } = await fixture(t, { width: 1280, height: 900 }, { start: 'workspace' });
+  await page.getByRole('region', { name: 'Preview results' }).waitFor();
+  const hex = '1234567890abcdef12345678';
+  await page.route('**/workspace/preview', route => route.fulfill({ json: {
+    fields: [{ name: 'when', type: 'YEAR_MONTH_DAY_SECOND' }, { name: 'oid', type: 'TEXT' },
+      { name: 'mixed', type: 'TEXT' }, { name: 'identifier', type: 'TEXT' }],
+    rows: [['20261112163000', hex, hex, hex]], filterableFields: ['identifier']
+  } }));
+  const editor = page.getByLabel('Aggregation pipeline', { exact: true });
+  const add = page.getByRole('button', { name: 'Add stage' });
+  const field = page.getByPlaceholder('Field name', { exact: true });
+  await editor.fill('[{"$limit":51}]');
+  await field.fill('amount');
+  assert.ok(await add.isDisabled());
+  await page.getByRole('button', { name: 'Run preview' }).click();
+  await page.getByRole('region', { name: 'Preview results' }).waitFor();
+  for (const name of ['when', 'oid', 'mixed', 'unknown']) {
+    await field.fill(name);
+    assert.ok(await add.isDisabled());
+    assert.equal(await page.getByLabel('Comparison').count(), 0);
+  }
+  await field.fill('identifier');
+  await page.getByLabel('Comparison').selectOption('$ne');
+  await add.click();
+  assert.deepEqual(JSON.parse(await editor.inputValue())[1], { $match: { identifier: { $ne: hex } } });
+});
+
 test('stage builder stores a typed MongoDB range predicate', async t => {
   const { page } = await fixture(t, { width: 1280, height: 900 }, { start: 'workspace' });
   await page.getByRole('combobox', { name: 'Operation', exact: true }).selectOption('$match');
@@ -618,7 +648,7 @@ test('owners control MCP independently, issue a scoped expiring key and revoke i
   assert.equal(issued.body.expiresAt, expectedExpiry);
   assert.equal(issued.body.allowDrafts, false);
   assert.equal(issued.body.allowPublish, true);
-  assert.deepEqual(issued.body.grants, [{ connectionId: 'warehouse', database: 'reporting', collection: 'orders' }]);
+  assert.deepEqual(issued.body.grants, [{ connectionId: 'warehouse', database: 'reporting', collection: 'orders', grantRevision: 'warehouse-v1' }]);
   await dialog.getByRole('button', { name: 'Done' }).click();
   await page.getByText('Can publish datasets', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Edit expiration for Agent workflow' }).click();
@@ -650,6 +680,24 @@ test('editors and viewers cannot open MCP settings by URL', async t => {
     assert.equal(await page.getByRole('link', { name: 'MCP access' }).count(), 0);
     assert.ok(!reads.some(r => r.resource === 'mcp'));
   }
+});
+
+test('MCP inventory distinguishes paused keys from partial or stale access', async t => {
+  const { page } = await fixture(t, undefined, { start: 'mcp' });
+  const sales = { datasetId: 'sales', fields: ['amount'] };
+  const key = { grants: [sales], staleGrants: [sales], createdAt: '2026-01-01T10:00:00Z', expiresAt: '2099-01-01T10:00:00Z' };
+  await page.route('**/api/v1/admin/mcp/tokens', route => route.fulfill({ json: { tokens: [
+    { ...key, id: 'one', label: 'Superseded' },
+    { ...key, id: 'two', label: 'Mixed', grants: [sales, { datasetId: 'orders', fields: ['count'] }] },
+    { ...key, id: 'three', label: 'Retired', revoked: true }
+  ] } }));
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  const row = label => page.getByRole('row').filter({ hasText: label });
+  await row('Superseded').getByText('Paused', { exact: true }).waitFor();
+  await row('Superseded').getByText('Stale', { exact: true }).waitFor();
+  await row('Mixed').getByText('Partial access', { exact: true }).waitFor();
+  await row('Retired').getByText('Revoked', { exact: true }).waitFor();
+  assert.equal(await row('Retired').getByText('Stale', { exact: true }).count(), 0);
 });
 
 test('an MCP key becomes expired while the page is open and cannot be extended', async t => {

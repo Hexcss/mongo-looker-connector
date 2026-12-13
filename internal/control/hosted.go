@@ -92,13 +92,13 @@ func (s *Store) ExchangeTicket(ctx context.Context, ticket string) (string, time
 }
 
 func (s *Store) MintAccountSession(ctx context.Context, a Account) (string, time.Time, error) {
-	if a.ID == "" || a.Revision == "" || a.Disabled || a.Operator || !ValidRole(a.Role) {
-		return "", time.Time{}, ErrUnauthorized
+	end, err := a.sessionEnd()
+	if err != nil {
+		return "", time.Time{}, err
 	}
-	end := time.Now().Add(time.Hour)
 	raw := hostedKey()
 	doc, _ := s.loginDoc("session", raw)
-	_, err := doc.Create(ctx, hostedLogin{ExpiresAt: end, AccountID: a.ID, Revision: a.Revision})
+	_, err = doc.Create(ctx, hostedLogin{ExpiresAt: end, AccountID: a.ID, Revision: a.Revision})
 	return raw, end, err
 }
 
@@ -119,7 +119,7 @@ func (s *Store) SessionAccount(ctx context.Context, session string) (Account, er
 		return Account{}, ErrUnauthorized
 	}
 	a, err := s.Account(ctx, row.AccountID)
-	if errors.Is(err, ErrNotFound) || (err == nil && (a.Disabled || a.Revision != row.Revision)) {
+	if errors.Is(err, ErrNotFound) || (err == nil && (a.Disabled || a.Revision != row.Revision || !a.passwordActive(time.Now()))) {
 		return Account{}, ErrUnauthorized
 	}
 	return a, err

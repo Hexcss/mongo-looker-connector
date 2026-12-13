@@ -57,6 +57,10 @@ The operator launcher requests a ticket valid for up to five minutes. Start a fr
 | Editor | Browse configured source namespaces, build and preview pipelines, publish and update datasets, and open them in Looker Studio. |
 | Viewer | Browse published dataset IDs and open their Looker Studio setup links. |
 
+Temporary passwords expire 24 hours after issuance, including bootstrap and recovery. Signing in does not extend the deadline. After upgrading, replace unused temporary passwords issued by an older version. Owners can issue a fresh password for an enabled member. For a primary owner, use the operator session or [standalone recovery](../deploy/selfhost/README.md#recover-the-primary-owner).
+
+A teammate may have changed a member while you had their details open. If an edit or password reset conflicts, reload Team members and review the current role and status before trying again.
+
 In **Team members**, choose **Add member**, enter an email and select a role. Share the generated temporary password privately. To revoke console access, disable the member and remove their portal IAM grants. Review operator permissions separately. An operator can still enter as owner while authorized to mint a new ticket. The primary owner always retains the owner role. For reports in Looker Studio, each reporting token separately determines which sources and fields the connector can read.
 
 ## Check the catalog and audit history
@@ -107,6 +111,8 @@ A reporting token with a dataset grant sees the dataset ID under the `@datasets`
 
 In **Access tokens**, give the token a label and check the published fields its reports need under **Dataset field access**. To grant direct collection access, select a collection under **Source collection access**. That grant exposes every field the collection can return, even if a dataset grant on the same token restricts its published fields. Copy the secret when it is issued. The gateway persists its hash and verifies the token and current grants on each reporting request. Revocation takes effect on the next request, including on another gateway instance. Recreating a managed connection with a previously used ID does not revive old grants.
 
+Both reporting and MCP keys use the source or dataset version shown when you reviewed access. If the definition changes, refresh the page, review the new pipeline, collections and fields, and select the intended grants again. An MCP key can be active with **Partial access** or entirely **Stale** grants. Check both the credential and its grants before sharing.
+
 Choose **Set expiration** to issue a dated key. The console displays dates in local time and flags active reporting tokens within seven days of expiration. Existing undated keys keep working. Choose **Edit expiration** to schedule their retirement without changing a key. An active deadline can move to another future time. It cannot be cleared. Expired and revoked keys require fresh issuance.
 
 In an admin-enabled private deployment, a reporting client needs **both** a Cloud Run invoker identity and a scoped reporting token. Send the Google ID token in `X-Serverless-Authorization` and the reporting credential in `Authorization`. Supply both through your client’s secret store. This example expects the two credentials to be available in the calling shell.
@@ -143,8 +149,8 @@ All admin API routes use `/api/v1/admin`. For writes and preview, send JSON and 
 | POST | `/bootstrap-owner` | Operator only. Supply `email` to initialize the primary owner and receive its temporary password. |
 | GET | `/users` | List team members and their roles and status |
 | POST | `/users` | Create a member with `email` and `role`; returns `user` and `temporaryPassword` |
-| PUT | `/users/{id}` | Set `role` and `disabled`. Requires an owner. |
-| POST | `/users/{id}/reset-password` | Supply `{}` to issue a temporary replacement |
+| PUT | `/users/{id}` | Supply `role`, `disabled` and the reviewed member `revision`. Requires an owner. |
+| POST | `/users/{id}/reset-password` | Supply the reviewed member `revision` to issue a temporary replacement |
 | POST | `/password` | Supply `currentPassword` and `newPassword` for your own account |
 | GET | `/connections` | List IDs, namespaces, management source, and revision |
 | POST | `/connections` | Create with `id`, `databases`, and `uri` |
@@ -158,7 +164,7 @@ All admin API routes use `/api/v1/admin`. For writes and preview, send JSON and 
 | DELETE | `/datasets/{id}` | Supply the current `revision` |
 | POST | `/preview` | Use the [query request](api.md) with optional output fields |
 | GET | `/tokens` | List grants, optional `expiresAt`, `replaces`, `staleGrants`, `approval` and revocation status |
-| POST | `/tokens` | Supply a `label`, `grants` and optional future `expiresAt`. Dataset grants take `datasetId` and explicit `fields`. Collection grants take `connectionId`, `database` and `collection`. The response includes the one-time secret. |
+| POST | `/tokens` | Supply a `label`, `grants` and optional future `expiresAt`. Include the reviewed `grantRevision` from the owner’s connection or dataset inventory in each grant. Dataset grants take `datasetId` and explicit `fields`. Collection grants take `connectionId`, `database` and `collection`. The response includes the one-time secret. |
 | PUT | `/tokens/{id}` | Supply a future RFC 3339 `expiresAt` for an active reporting token |
 | POST | `/tokens/{id}/rotate` | [Create a replacement](api.md#rotate-reporting-credentials) and return its secret once |
 | DELETE | `/tokens/{id}` | Revoke the token |

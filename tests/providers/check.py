@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(SANDBOX))
 import selfhost_smoke as local
 from rehearsal import DrillError
+from reviewed_grants import reviewed_grants
 
 MONGO_8 = "mongo:8.0@sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908"
 
@@ -60,8 +61,9 @@ def check_reporting(api, admin, database):
 
     with ExitStack() as cleanup:
         def issue(*grants):
+            reviewed = reviewed_grants(list(grants), lambda path: admin("GET", path, None, 200))
             created = admin("POST", "tokens", {
-                "label": "provider-" + secrets.token_hex(8), "grants": list(grants), "expiresAt": expires
+                "label": "provider-" + secrets.token_hex(8), "grants": reviewed, "expiresAt": expires
             }, 201)
             cleanup.callback(admin, "DELETE", "tokens/" + created["token"]["id"], {}, 204)
             return created["secret"]

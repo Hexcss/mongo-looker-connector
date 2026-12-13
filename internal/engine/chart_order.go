@@ -19,6 +19,10 @@ func stableChartOrder(stages mongo.Pipeline, fields []Field, database string) (m
 		return nil, err
 	}
 	private := "__mlcOrder"
+	// Discovery has no schema to check for collisions with source columns.
+	if fields == nil {
+		private += bson.NewObjectID().Hex()
+	}
 	for i := 1; bytes.Contains(encoded, []byte(private)); i++ {
 		private = "__mlcOrder" + strconv.Itoa(i)
 	}
@@ -88,6 +92,10 @@ func stableChartOrder(stages mongo.Pipeline, fields []Field, database string) (m
 		}
 	}
 	ensureOrder()
+	if fields == nil && identity == private {
+		// Discovery reads whole documents instead of projecting declared fields.
+		out = append(out, bson.D{{Key: "$project", Value: bson.D{{Key: private, Value: 0}, {Key: index, Value: 0}}}})
+	}
 	return out, nil
 }
 
