@@ -7,7 +7,8 @@ x-meta: &mongo-config
   MLC_CONTROL_MONGO_KEY_FILE: /run/secrets/key
 services:
   mongo:
-    image: mongo:7@sha256:a814f930db8c4514f5fe5dc3e489f58637fb7ee32a7b9bb0b7064d3274e90b8e
+    image: ${MLC_CATALOG_IMAGE:?Run init.py to build the catalog}
+    pull_policy: never
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: bootstrap
@@ -23,7 +24,8 @@ services:
       retries: 40
 
   provision:
-    image: mongo:7@sha256:a814f930db8c4514f5fe5dc3e489f58637fb7ee32a7b9bb0b7064d3274e90b8e
+    image: ${MLC_CATALOG_IMAGE:?Run init.py to build the catalog}
+    pull_policy: never
     profiles: [init]
     entrypoint: [mongosh, --quiet, --nodb, --file, /init/provision.js]
     volumes:
@@ -69,10 +71,22 @@ services:
     restart: unless-stopped
     environment:
       MLC_STANDALONE_UPSTREAM: http://gateway:8080
+      MLC_HOSTED_MODE: "${MLC_SELFHOST_CONSOLE_MODE-admin}"
+    depends_on: [gateway]
+    ports:
+      - "127.0.0.1:${MLC_CONSOLE_PORT:-8093}:8080"
+
+  reporting:
+    <<: *gateway-image
+    command: ["serve-standalone-reporting"]
+    restart: unless-stopped
+    environment:
+      MLC_STANDALONE_UPSTREAM: http://gateway:8080
+      MLC_HOSTED_MODE: reporting
       MLC_TRUSTED_PROXY_IP: ${MLC_TRUSTED_PROXY_IP:-}
     depends_on: [gateway]
     ports:
-      - "127.0.0.1:${MLC_CONSOLE_PORT:-8091}:8080"
+      - "127.0.0.1:${MLC_REPORTING_PORT:-8091}:8080"
 
 volumes:
   metadata:

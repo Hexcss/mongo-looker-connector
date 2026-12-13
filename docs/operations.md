@@ -2,10 +2,23 @@
 
 [Production Terraform](../deploy/terraform/production/README.md) · [Sandbox launcher](../deploy/sandbox/README.md) · [Audit history](audit.md) · [Private rehearsal](../deploy/terraform/rehearsal/README.md)
 
+## Release compatibility
+
+| Component | v0.17 support and upgrade boundary |
+| --- | --- |
+| Standalone | Linux/amd64, Docker BuildKit and Compose. [Migrate from v0.16.1](../deploy/selfhost/README.md#upgrade-and-roll-back) with a paired cold backup. MongoDB 7.0.25 moves forward to the pinned 7.0.50 catalog. Keep the patched catalog on application rollback. Older installers and backups require a separate rehearsal. |
+| Google Cloud | Separate admin, reporting and gateway services with a Firestore catalog. Use the same image digest for all three services. Rehearse a compatible rollback without restoring old grants. The [production root](../deploy/terraform/production/README.md) needs its own live acceptance run. |
+| HTTP clients and agents | Keep the v0.16.1 [v1 API](api.md) revision checks, scoped grants and expiration rules. Preserve unknown response fields when forwarding. Draft links are relative when no admin origin is configured. Clients should resolve them only on the private console. |
+| Looker Studio | Retain the existing deployment IDs and credentials. The sandbox used generic version 5 and pinned version 8 with v0.16.1. No connector source changes in v0.17. Compare a fresh report request after each gateway upgrade. |
+| Reporting sources | [Tested provider versions](roadmap/production.md#v016-provider-and-viewer-tests). The local metadata server is a separate dependency. Its patch version does not expand reporting source coverage. |
+
+Use one trusted team per workspace. Apply the [maintenance policy](../SECURITY.md) and review the [changelog](../CHANGELOG.md) for each 0.x transition. Do not assume compatibility across minor releases. Upgrade the application with the matching checkout and preserve the original installation state. Keep backups private and test recovery before making changes.
+
 ## Access boundaries
 
 | Caller | Endpoint | Required access |
 | --- | --- | --- |
+| Standalone team | Localhost or SSH tunnel on port 8093 | Host access and named workspace login |
 | Production team | Admin origin | Organization account with MFA enforced by your identity provider, IAP membership and a named workspace login |
 | Sandbox team | Local launcher with `--team` | Google Cloud portal invocation and discovery, then a named login |
 | Sandbox operator | Local launcher | Explicit gateway, portal and proof-minting permissions |

@@ -10,6 +10,7 @@ import (
 )
 
 func TestSignInAssets(t *testing.T) {
+	t.Setenv("MLC_HOSTED_MODE", "admin")
 	handler, err := OpenStandalone("http://localhost:8080")
 	if err != nil {
 		t.Fatal(err)
@@ -19,7 +20,7 @@ func TestSignInAssets(t *testing.T) {
 		"/admin/inter.woff2": "font/woff2",
 	} {
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://localhost"+path, nil))
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != mime || w.Body.Len() == 0 {
 			t.Errorf("%s: expected %s, got %d %q", path, mime, w.Code, w.Header().Get("Content-Type"))
 		}
@@ -29,7 +30,7 @@ func TestSignInAssets(t *testing.T) {
 	}
 	for _, path := range []string{"/admin/console.js", "/admin/console.css", "/admin/other.svg", "/admin/other.woff2"} {
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://localhost"+path, nil))
 		if w.Code != http.StatusUnauthorized {
 			t.Errorf("%s: expected 401 without a session, got %d", path, w.Code)
 		}
@@ -112,6 +113,7 @@ func TestBrowserProxy(t *testing.T) {
 }
 
 func TestPasswordLoginUsesProtectedCookie(t *testing.T) {
+	t.Setenv("MLC_HOSTED_MODE", "admin")
 	session := strings.Repeat("Q", 43)
 	calls := 0
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

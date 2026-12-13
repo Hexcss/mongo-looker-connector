@@ -25,7 +25,7 @@ from reviewed_grants import reviewed_grants
 
 SELFHOST = ROOT / 'deploy/selfhost'
 CURRENT = (ROOT / 'VERSION').read_text().strip()
-PREVIOUS = '0.16.0'
+PREVIOUS = '0.16.1'
 MONGO = (ROOT / 'tests/local/Dockerfile').read_text().split()[1]
 OWNER = 'owner@example.invalid'
 HANDOFF = {'MLC_LOOKER_CONNECTOR_ID': 'fixture-connector', 'MLC_LOOKER_GATEWAY_ORIGIN': 'https://reports.example.invalid'}
@@ -110,22 +110,27 @@ class Installation:
     def __init__(self, state, cleanup):
         self.state = state
         self.project = 'mlc-' + hashlib.sha256(os.fsencode(state)).hexdigest()[:12]
-        with socket.socket() as gateway, socket.socket() as console:
+        with socket.socket() as gateway, socket.socket() as console, socket.socket() as reporting:
             gateway.bind(('127.0.0.1', 0))
             console.bind(('127.0.0.1', 0))
+            reporting.bind(('127.0.0.1', 0))
+            self.reporting = reporting.getsockname()[1]
             self.gateway, self.console = gateway.getsockname()[1], console.getsockname()[1]
-        self.ports = ['--gateway-port', str(self.gateway), '--console-port', str(self.console)]
+        self.ports = ['--gateway-port', str(self.gateway), '--console-port', str(self.console),
+                      '--reporting-port', str(self.reporting)]
+        self.installer = SELFHOST
+        self.combined = False
         cleanup.callback(self.down)
 
     def down(self):
-        env = dict(os.environ, MLC_SELFHOST_IMAGE='unused', MLC_STATE_DIR=str(self.state),
+        env = dict(os.environ, MLC_SELFHOST_IMAGE='unused', MLC_CATALOG_IMAGE='unused', MLC_STATE_DIR=str(self.state),
                    MLC_INSTALL_UID=str(os.getuid()), MLC_INSTALL_GID=str(os.getgid()))
         subprocess.run(['docker', 'compose', '-p', self.project, '-f', SELFHOST / 'compose.yaml',
                         'down', '--volumes'], check=True, env=env, capture_output=True)
 
     def run(self, action, *options, fail=False, **settings):
         env = {k: v for k, v in os.environ.items() if not k.startswith(('MLC_', 'COMPOSE_'))}
-        cmd = [sys.executable, '-B', SELFHOST / 'init.py', action, '--state-dir', self.state, *options]
+        cmd = [sys.executable, '-B', self.installer / 'init.py', action, '--state-dir', self.state, *options]
         result = subprocess.run(cmd, env={**env, **settings}, capture_output=True, timeout=180, text=True)
         # Never include secret files or raw command output in CI logs, even for an expected failure.
         for name in ('initial-owner-password', 'recovery-password', 'control-password', 'root-password', 'encryption-key'):
@@ -133,7 +138,7 @@ class Installation:
             if path.is_file():
                 assert path.read_text().strip() not in result.stdout + result.stderr
         if bool(result.returncode) != fail:
-            stages = re.findall(self.project + r'-(mongo|console|gateway|maintenance|provision)-', result.stderr)
+            stages = re.findall(self.project + r'-(mongo|console|reporting|gateway|maintenance|provision)-', result.stderr)
             stage = stages[-1] if stages else 'no Compose service reported'
             phases = re.findall(r'^Backup failed during (preflight|state copy|service shutdown|database shutdown|'
                                 r'archive creation|database restart|service restart)\.$', result.stderr, re.MULTILINE)
@@ -171,21 +176,28 @@ class Installation:
         self.login(self.password)
         assert not self.admin('me')['mustChangePassword']
 
-    def issue(self, label, previous=False):
-        grants = GRANTS if previous else reviewed_grants(GRANTS, self.admin)
+    def issue(self, label):
+        grants = reviewed_grants(GRANTS, self.admin)
         return self.admin('tokens', {'label': label, 'grants': grants}, 201)
 
     def query(self, token, expected=200, fields=None):
         body = {'connectionId': '@datasets', 'database': 'published', 'collection': 'revenue',
                 'fields': fields or GRANTS[0]['fields'], 'chartOrder': True}
-        return request(self.console, 'POST', '/api/v1/query', body, expected, **{'X-MLC-Token': token['secret']})
+        return request(self.console if self.combined else self.reporting, 'POST', '/api/v1/query', body, expected, **{'X-MLC-Token': token['secret']})
 
     def publish(self, name):
         return self.admin('workspace/open', {'id': name, 'connectionId': 'shop', 'database': 'sales',
                                              'collection': 'orders', 'pipeline': PIPELINE}, 201)
 
     def install(self, archive, source, cert, uri, previous=False):
-        self.run('up', *self.ports, '--owner', OWNER, '--archive', archive, '--ca-file', cert, **HANDOFF)
+        self.combined = previous
+        ports = self.ports
+        if self.installer != SELFHOST:
+            # Exercise the actual old installer on what will become the public listener.
+            self.private = self.console
+            self.console = self.reporting
+            ports = ['--gateway-port', str(self.gateway), '--console-port', str(self.console)]
+        self.run('up', *ports, '--owner', OWNER, '--archive', archive, '--ca-file', cert, **HANDOFF)
         self.attach(source)
         self.change_password('initial-owner-password')
         assert self.admin('connections')['connections'] == []
@@ -206,18 +218,19 @@ class Installation:
         assert json.loads(params['connectorConfig'][0])['gatewayOrigin'] == quote(HANDOFF['MLC_LOOKER_GATEWAY_ORIGIN'], safe='')
         self.dataset, = self.admin('datasets')['datasets']
         assert json.dumps(self.dataset['pipeline']) == json.dumps(PIPELINE)
-        self.active, self.revoked = self.issue('report', previous), self.issue('retired', previous)
+        self.active, self.revoked = self.issue('report'), self.issue('retired')
         assert self.query(self.revoked)['rows'] == ROWS
         self.admin('tokens/' + self.revoked['token']['id'], {}, 204, 'DELETE')
 
     def verify(self, version):
+        self.combined = version == PREVIOUS
         assert request(self.gateway, 'GET', '/version')['version'] == version
         self.login(self.password)
         assert sorted(u['role'] for u in self.admin('users')['users'] if not u['disabled']) == ['editor', 'owner']
         for resource, saved in [('connections', self.connection), ('datasets', self.dataset)]:
             actual, = self.admin(resource)[resource]
             stamp = actual.pop('grantRevision', None)
-            assert bool(stamp) == (version == CURRENT)
+            assert stamp
             if 'grantRevision' in saved:
                 assert stamp == saved['grantRevision']
             assert actual == {k: v for k, v in saved.items() if k != 'grantRevision'}
@@ -227,6 +240,18 @@ class Installation:
         assert self.query(self.active)['rows'] == ROWS
         self.query(self.active, 400, ['note'])
         self.query(self.revoked, 401)
+        if not self.combined:
+            request(self.console, 'GET', '/', expected=404, Host='reports.example.invalid')
+            request(self.console, 'GET', '/api/v1/connections', expected=404,
+                    **{'X-MLC-Token': self.active['secret']})
+            request(self.console, 'POST', '/mcp', {}, 404)
+            request(self.reporting, 'GET', '/api/v1/connections', expected=401)
+            for path in ('/', '/admin/console.js', '/api/v1/admin/me', '/api/v1/admin/tokens'):
+                request(self.reporting, 'GET', path, expected=404, Cookie=self.session,
+                        **{'X-MLC-Token': self.active['secret'], 'X-MLC-Request': 'console'})
+            request(self.reporting, 'POST', '/session/login', {}, 404)
+            assert docker('exec', self.service('mongo'), 'mongod', '--version').splitlines()[0] == 'db version v7.0.50'
+
 
 
 def continuity(live, uri):
@@ -236,7 +261,7 @@ def continuity(live, uri):
         return live.admin(path, body, expected, method)
 
     def query(secret, body, expected=200, cache=None):
-        return request(live.console, 'POST', '/api/v1/query', body, expected, cache, **{'X-MLC-Token': secret})
+        return request(live.reporting, 'POST', '/api/v1/query', body, expected, cache, **{'X-MLC-Token': secret})
 
     continuity_smoke.verify(admin, query, uri, 'sales')
 
@@ -275,6 +300,8 @@ def recover_and_restore(live, restored, archive, source):
     catalog = directory / 'catalog.tar.gz'
     snapshot = ['--backup', catalog, '--state-backup', state_backup]
     live.run('backup', *snapshot)
+    subprocess.run([sys.executable, '-B', SELFHOST / 'health.py', *live.ports,
+                    '--snapshot', state_backup / 'snapshot.json', '--max-age-hours', '1'], check=True)
     assert catalog.stat().st_size > 0 and not catalog.stat().st_mode & 0o077
     assert not state_backup.stat().st_mode & 0o077
     live.publish('after-backup')
@@ -327,12 +354,31 @@ def recover_and_restore(live, restored, archive, source):
     print('PASS re-enabled editor must replace a fresh password and cannot reuse the previous one', flush=True)
 
 
-def upgrade_and_rollback(legacy, archive):
+def assert_closed(port):
+    with socket.socket() as probe:
+        probe.settimeout(2)
+        assert probe.connect_ex(('127.0.0.1', port)) != 0, 'Legacy public listener is still serving'
+
+
+def upgrade_and_rollback(legacy, archive, source, copy):
     backup = legacy.state.parent / 'before-upgrade.tar.gz'
     private = legacy.state.parent / 'before-upgrade-state'
     legacy.run('backup', '--backup', backup, '--state-backup', private)
     assert backup.stat().st_size > 0 and (private / 'snapshot.json').is_file()
     legacy.verify(PREVIOUS)
+    migration = legacy.installer != SELFHOST
+    legacy.installer = SELFHOST
+    if migration:
+        assert json.loads((private / 'snapshot.json').read_text())['server'] == 'db version v7.0.25'
+        copy.run('restore', '--backup', backup, '--state-backup', private, *copy.ports, '--archive', archive)
+        copy.attach(source)
+        copy.change_password('recovery-password')
+        copy.query(legacy.active, 401)
+        assert copy.query(copy.issue('replacement'))['rows'] == ROWS
+        docker('network', 'disconnect', copy.project + '_default', source)
+        copy.down()
+        legacy.console = legacy.private
+        print('PASS v0.16.1 paired backup restored onto the patched catalog', flush=True)
     # Interrupt the upgrade after Compose updates the gateway but before updating
     # the console. Real Docker handles the retry and rollback without this shim.
     shim = legacy.state.parent / 'docker'
@@ -347,19 +393,27 @@ if sys.argv[1] == 'compose' and 'up' in sys.argv and 'gateway' in sys.argv and '
 os.execv(os.environ['REAL_DOCKER'], sys.argv)
 """)
     shim.chmod(0o700)
-    legacy.run('upgrade', '--archive', archive, fail=True,
+    legacy.run('upgrade', '--console-port', str(legacy.console), '--archive', archive, fail=True,
                PATH=str(shim.parent) + os.pathsep + os.environ['PATH'], REAL_DOCKER=shutil.which('docker'))
     pending = json.loads((legacy.state / 'pending.json').read_text())
     old, new = (pending[side]['release']['image'] for side in ('from', 'to'))
     assert old != new
     legacy.run('up', fail=True)
     assert docker('inspect', '--format', '{{.Image}}', legacy.service('gateway')) == new
-    assert docker('inspect', '--format', '{{.Image}}', legacy.service('console')) == old
+    if migration:
+        assert not docker('ps', '-q', '--filter', 'label=com.docker.compose.project=' + legacy.project,
+                          '--filter', 'label=com.docker.compose.service=console')
+    else:
+        assert docker('inspect', '--format', '{{.Image}}', legacy.service('console')) == old
+    assert_closed(legacy.reporting)
     legacy.run('upgrade', '--archive', archive)
     assert not (legacy.state / 'pending.json').exists()
     legacy.verify(CURRENT)
     legacy.run('rollback')
     legacy.verify(PREVIOUS)
+    assert_closed(legacy.reporting)
+    legacy.run('upgrade', '--archive', archive)
+    legacy.verify(CURRENT)
     print(f'PASS v{PREVIOUS} backup, interrupted v{CURRENT} upgrade, retry and rollback with original users, '
           'roles, grants, pipeline and report', flush=True)
 
@@ -370,6 +424,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('candidate', type=Path, help=f'v{CURRENT} Docker save archive with adjacent SHA256SUMS')
     parser.add_argument('previous', type=Path, help=f'v{PREVIOUS} archive with adjacent SHA256SUMS')
+    parser.add_argument('--previous-installer', type=Path, help='Trusted v0.16.1 deploy/selfhost directory')
     args = parser.parse_args()
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='mlc-selfhost-') as tmp, ExitStack() as cleanup:
@@ -386,9 +441,11 @@ def main():
         live.verify(CURRENT)
         print('PASS release install, TLS read-only source, publication, field limits and restart with handoff', flush=True)
         recover_and_restore(live, restored, args.candidate, source)
+        if args.previous_installer:
+            legacy.installer = args.previous_installer.resolve()
         legacy.install(args.previous, source, cert, uri, previous=True)
         legacy.verify(PREVIOUS)
-        upgrade_and_rollback(legacy, args.candidate)
+        upgrade_and_rollback(legacy, args.candidate, source, Installation(root / 'copy', cleanup))
 
 
 if __name__ == '__main__':

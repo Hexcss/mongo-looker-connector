@@ -15,13 +15,14 @@ import time
 import urllib.error
 import urllib.request
 
+import catalog
 from release_image import inspect_image
 
 HERE = Path(__file__).resolve().parent
-MONGO = 'mongo:7@sha256:a814f930db8c4514f5fe5dc3e489f58637fb7ee32a7b9bb0b7064d3274e90b8e'
 SETTINGS = ('MLC_LOOKER_CONNECTOR_ID', 'MLC_LOOKER_GATEWAY_ORIGIN', 'MLC_MCP_ORIGIN', 'MLC_TRUSTED_PROXY_IP')
-LEGACY, CURRENT = '0.12.0', '0.16.1'
-PREVIOUS = (LEGACY, '0.13.0', '0.14.0', '0.15.0', '0.16.0')
+LEGACY, CURRENT = '0.12.0', '0.17.0'
+COMBINED = (LEGACY, '0.13.0', '0.14.0', '0.15.0', '0.16.0', '0.16.1')
+PREVIOUS = COMBINED
 SUPPORTED = (*PREVIOUS, CURRENT)
 ORIGIN = re.compile(r'https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[1-9][0-9]{0,4})?')
 
@@ -111,21 +112,46 @@ def settings(previous, updates):
 
 
 def ports(args, current):
-    gateway = args.gateway_port if args.gateway_port is not None else current.get('gateway', 8092)
-    console = args.console_port if args.console_port is not None else current.get('console', 8091)
-    require(gateway != console and all(1 <= p <= 65535 for p in (gateway, console)),
-            'Choose two different TCP ports.')
-    return {'gateway': gateway, 'console': console}
+    """Reserve every former reverse-proxy destination, including across rollback."""
+    previous = current.get('reporting', current.get('console'))
+    reserved = set(current.get('retired_reporting_ports', []))
+    if previous is not None:
+        reserved.add(previous)
+    gateway = current.get('gateway', 8092)
+    reporting = previous if previous is not None else 8091
+    if 'reporting' in current:
+        console = current['console']
+    else:
+        # Older releases forwarded the entire console. Move private access
+        # even if no Apps Script or MCP origin has been configured.
+        console = next(p for p in range(8093, 8096) if p not in (gateway, reporting))
+    result = dict(gateway=gateway, console=console, reporting=reporting)
+    for service in result:
+        override = getattr(args, service + '_port', None)
+        if override is not None:
+            result[service] = override
+    require(len(set(result.values())) == 3 and all(1 <= p <= 65535 for p in result.values()),
+            'Choose three different TCP ports.')
+    require(not reserved.intersection((result['console'], result['gateway'])),
+            'Keep private listeners off current and previous reporting ports.')
+    retired = reserved - {result['reporting']}
+    if retired or 'retired_reporting_ports' in current:
+        result['retired_reporting_ports'] = sorted(retired)
+    return result
 
 
-def wait_ready(url, expected=None):
+def wait_ready(url, expected=None, status=200):
     for _ in range(60):
         try:
             with urllib.request.urlopen(url, timeout=2) as response:
-                if response.status == 200:
+                if response.status == status:
                     if expected:
                         require(json.load(response)['version'] == expected, 'Unexpected gateway version.')
                     return
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code == status:
+                return
         except (OSError, urllib.error.URLError):
             pass
         time.sleep(1)
@@ -141,17 +167,22 @@ class Stack:
         self.state = state
         self.project = project_for(state)
         self.volume = self.project + '_metadata'
-        self.config = config
+        self.config = config = dict(config, **ports(None, config))
         require(config['format'] == 1 and config['project'] == self.project
                 and config['release']['version'] in SUPPORTED,
                 'Wrong state path or unsupported installation format. Use restore for a new path.')
         self.env = os.environ.copy()  # Keep the caller's Docker context.
+        self.split = config['release']['version'] not in COMBINED
+        self.services = ('gateway', 'console', 'reporting') if self.split else ('gateway', 'console')
+        self.env.update(MLC_REPORTING_PORT=str(config['reporting']),
+                        MLC_SELFHOST_CONSOLE_MODE='admin' if self.split else '')
         self.env.update(settings({}, config['settings']), MLC_STATE_DIR=str(state),
                         MLC_INSTALL_UID=str(os.getuid()), MLC_INSTALL_GID=str(os.getgid()),
                         MLC_GATEWAY_PORT=str(config['gateway']), MLC_CONSOLE_PORT=str(config['console']),
                         MLC_SELFHOST_IMAGE=config['release']['image'])
 
     def compose(self, *args, capture=False):
+        self.env['MLC_CATALOG_IMAGE'] = catalog.image_id()
         result = subprocess.run(['docker', 'compose', '-p', self.project, '-f', str(HERE / 'compose.yaml'), *args],
                                 env=self.env, stdout=subprocess.PIPE if capture else None, check=True, text=True)
         return result.stdout.strip() if capture else None
@@ -178,10 +209,22 @@ class Stack:
                 labels.get('com.docker.compose.volume') == 'metadata', 'Unexpected metadata volume ownership.')
         return True
 
-    def mongo(self):
+    def mongo(self, *, upgrade=False):
         # Do not silently provision an empty database when state was moved or a volume was lost.
         if (self.state / 'initialized').exists():
             require(self.has_volume(), 'Metadata volume is missing. Restore the matching backup.')
+        if upgrade:
+            # Upgrade only after the new gateway passes catalog preflight and
+            # the transition journal exists. Rollback keeps the patched server.
+            from snapshot import stop_database
+            version = self.compose('exec', '-T', 'mongo', 'mongod', '--version', capture=True).splitlines()[0]
+            require(version in (catalog.LEGACY_SERVER, catalog.SERVER), 'Unsupported catalog patch upgrade.')
+            cid = self.compose('ps', '-q', 'mongo', capture=True)
+            if docker('inspect', '-f', '{{.Image}}', cid) != catalog.image_id():
+                self.compose('stop', 'reporting', 'console', 'gateway')
+                stop_database(self)
+                self.compose('up', '--wait', '-d', '--no-deps', 'mongo')
+            return
         self.compose('up', '--wait', '--no-recreate', '-d', 'mongo')
 
     def bootstrap(self):
@@ -210,13 +253,24 @@ class Stack:
 
     def start(self):
         self.verify_image()
-        self.compose('up', '-d', '--no-build', '--pull', 'never', '--no-deps', 'gateway', 'console')
-        for service in ('gateway', 'console'):
+        if not self.split:
+            self.compose('stop', 'reporting')
+        up = ('up', '-d', '--no-build', '--pull', 'never', '--no-deps')
+        # Recreate the console on its private port before handing the
+        # previous reverse-proxy destination to the reporting service.
+        self.compose(*up, 'gateway', 'console')
+        if self.split:
+            self.compose(*up, 'reporting')
+        for service in self.services:
             cid = self.compose('ps', '-q', service, capture=True)
             require(cid and docker('inspect', '-f', '{{.Image}}', cid) == self.config['release']['image'],
                     'Unexpected running image.')
         wait_ready(f"http://127.0.0.1:{self.config['gateway']}/version", self.config['release']['version'])
         wait_ready(f"http://127.0.0.1:{self.config['console']}/")
+        if self.split:
+            origin = f"http://127.0.0.1:{self.config['reporting']}"
+            wait_ready(origin + '/', status=404)
+            wait_ready(origin + '/api/v1/connections', status=401)
 
     def reset_owner(self, restored=False):
         write_private(self.state / 'recovery-password', secrets.token_urlsafe(32))

@@ -104,11 +104,11 @@ def login(gateway, console, transport, admin):
     request(console, "GET", ADMIN + "me", browser, expected=401, trace="Reject closed session")
 
 
-def report(gateway, transport, admin, source, *, previous=False):
+def report(gateway, transport, admin, source):
     path = ADMIN + "tokens"
     grant = {"connectionId": source, "database": "mlc-sandbox", "collection": "orders"}
     expiry = datetime.now(timezone.utc) + timedelta(minutes=5)
-    grants = [grant] if previous else reviewed_grants(
+    grants = reviewed_grants(
         [grant], lambda resource: request(gateway, "GET", ADMIN + resource, admin)[0])
     issued, _ = request(gateway, "POST", path, admin, {
         "label": "rehearsal-" + secrets.token_hex(6), "grants": grants, "expiresAt": expiry.isoformat(),
@@ -185,7 +185,7 @@ def recover(target, gateway, transport, admin, cloud, fixture_uid):
 def run(command):
     target = Target(os.environ["PROJECT_ID"], os.getenv("TF_VAR_region", "europe-west1"), os.environ["TF_VAR_image_uri"])
     version, revision = os.environ["EXPECTED_VERSION"], os.getenv("EXPECTED_REVISION")
-    require(version == "0.16.1" or (command == "check" and version == "0.16.0"), "Unexpected rehearsal version.")
+    require(version == "0.17.0" or (command == "check" and version == "0.16.1"), "Unexpected rehearsal version.")
 
     def gcloud(*args):
         return _gcloud(target.project, os.environ["OPERATOR_ACCOUNT"], *args)
@@ -218,7 +218,7 @@ def run(command):
         recover(target, gateway, transport, admin, cloud, uid)
     else:
         login(gateway, console, transport, admin)
-        report(gateway, transport, admin, "demo", previous=version == "0.16.0")
+        report(gateway, transport, admin, "demo")
         print("Verified console sign-in, session termination, scoped orders and key revocation.")
 
 

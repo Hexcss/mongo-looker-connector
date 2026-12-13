@@ -73,7 +73,7 @@ func TestAgentDraftReview(t *testing.T) {
 	if retry := save(token, pipeline, 201); retry != first {
 		t.Fatal("draft retry changed response")
 	}
-	if len(c.drafts) != 1 || draft.ReviewURL != "https://gateway.example/admin/#workspace?draft="+draft.ID || c.drafts[draft.ID].PipelineText != pipeline || c.drafts[draft.ID].CreatorID != token.ID {
+	if len(c.drafts) != 1 || draft.ReviewURL != "/admin/#workspace?draft="+draft.ID || c.drafts[draft.ID].PipelineText != pipeline || c.drafts[draft.ID].CreatorID != token.ID {
 		t.Fatal("draft retry, pipeline order or review URL changed")
 	}
 	t.Setenv("MLC_ADMIN_ORIGIN", "https://admin.example")
