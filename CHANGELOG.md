@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.17.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0)
+
+- **Standalone upgrade requires a proxy check.** Pause forwarding, [back up and upgrade](deploy/selfhost/README.md#upgrade-and-roll-back). The old public port serves only reporting and MCP. The private console moves to 8093 by default. Rolling back disables public reporting until you upgrade again.
+- Build the reduced MongoDB 7.0.50 catalog locally with Docker BuildKit. Migrate paired 7.0.25 backups and keep the patched catalog during a gateway rollback.
+- [Recover a Google Cloud owner](deploy/terraform/production/README.md) using the temporary matching identity. The example uses the measured single-instance settings.
+- Verify [first-chart totals](docs/setup-check.md) against an isolated fixture. The workspace explains how to set up a missing public MCP origin.
+- Check the release archive, Go and npm dependencies, both runtime images and dependency inventories in CI. Use the [private reporting channel](SECURITY.md) for security issues.
+
 ## [0.16.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1)
 
 - Protect team changes, password resets and new reporting and MCP grants against stale approvals. Existing reporting keys retain their scopes. API clients must now send the [reviewed revisions](docs/api.md).
