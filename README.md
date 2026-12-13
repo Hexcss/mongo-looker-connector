@@ -16,7 +16,7 @@ The sandbox includes 10,000 synthetic orders, 20,000 line items, 500 customers a
 
 ### Start a new workspace
 
-On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for a local demo, a candidate build or an upgrade from v0.12.0, v0.13.0 or v0.14.0.
+On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for a local demo, a candidate build or an upgrade from v0.12.0, v0.13.0, v0.14.0 or v0.15.0.
 
 ```sh
 python3 deploy/selfhost/init.py --owner admin@example.org \
@@ -80,6 +80,8 @@ Operators define named connections and their database and collection allowlists 
 | Self-hosted MongoDB | Docker smoke covers discovery, schema inference, an exact query result, and denial of access to an unlisted collection. |
 | Firestore Enterprise with MongoDB compatibility | The sandbox smoke exercises a named database through Cloud Run with workload identity and read-only IAM. See the roadmap for run evidence. |
 | MongoDB Atlas | Uses the MongoDB driver connection path. A live Atlas deployment remains unverified. |
+
+Use the [first-chart guide](docs/setup-check.md) to check your gateway URL, deployment and reporting permissions. The [provider matrix](docs/roadmap/production.md#v016-provider-and-viewer-tests) covers native MongoDB 7.0.25 and 8.0.40 over TLS and Firestore Enterprise with MongoDB compatibility. [Browser measurements](docs/sales-benchmark.md#verify-a-candidate) track visible chart results separately from [gateway response times](docs/capacity.md).
 
 See the [production readiness checklist](docs/roadmap/production.md) for the proposed v1.0 support scope, upgrade and recovery tests, and remaining provider checks.
 

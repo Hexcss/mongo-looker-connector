@@ -2,7 +2,7 @@
 
 Use this root only in an existing [admin-enabled sandbox](../README.md). It reads the fixture URI and registry from the foundation state, uses the existing version-management role on a new secret and grants a dedicated identity read-only access to the fixture database. It leaves the running sandbox services and their catalog untouched.
 
-The rehearsal has a separate GCS state prefix, two IAM-private Cloud Run services, three service identities, a disposable Firestore database and a dedicated Secret Manager container. Its combined console supports rolling both services back to v0.14. A production deployment uses [separate protected and public services](../production/README.md).
+The rehearsal has a separate GCS state prefix, two IAM-private Cloud Run services, three service identities, a disposable Firestore database and a dedicated Secret Manager container. Its combined console supports rolling both services back to v0.15. A production deployment uses [separate protected and public services](../production/README.md).
 
 From the repository root, set `PROJECT_ID`, `OPERATOR_ACCOUNT` and `TF_VAR_image_uri` to the sandbox project, operator and approved digest URI. Use the existing sandbox region.
 
@@ -23,7 +23,7 @@ The [verification script](../../sandbox/rehearsal.py) checks both service identi
 ```bash
 set -o pipefail
 evidence=$(mktemp)
-export EXPECTED_VERSION=0.15.0
+export EXPECTED_VERSION=0.16.0
 python3 -B deploy/sandbox/rehearsal.py check | tee -a "$evidence"
 ```
 
@@ -41,7 +41,7 @@ python3 -B deploy/sandbox/rehearsal.py recover | tee -a "$evidence"
 
 `recover` performs a **single-document restore**. It snapshots a new random managed connection in memory and removes it via the gateway to retire its pin. It [disables that version](https://docs.cloud.google.com/secret-manager/docs/reference/rest/v1/projects.secrets.versions/disable) in `mlc-rehearsal-secrets`, then [restores the document](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/patch) only if it remains absent. It verifies source failure, catalog readiness and the unrelated demo report. A revision-checked edit with a fresh URI creates a new pin. The script confirms access under a fresh grant and removes the scratch connection. It prints request IDs for correlation. Full database disaster recovery and cross-project data migration require separate tests.
 
-Change `TF_VAR_image_uri` for both services together to the v0.14.0 digest and set `EXPECTED_VERSION=0.14.0`. Update `EXPECTED_REVISION` if used, reapply, then rerun `check`. Repeat for the candidate, then run `plan -detailed-exitcode`. Expect zero.
+Change `TF_VAR_image_uri` for both services together to the v0.15.0 digest and set `EXPECTED_VERSION=0.15.0`. Update `EXPECTED_REVISION` if used, reapply, then rerun `check`. Repeat for the candidate, then run `plan -detailed-exitcode`. Expect zero.
 
 ## Teardown
 

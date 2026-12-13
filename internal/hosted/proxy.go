@@ -132,7 +132,7 @@ func (p *proxy) upstream(r *http.Request, method, path, authKey, secret string, 
 }
 
 func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	diagnostic.Serve(w, r, "console", routeTemplate(r.URL.Path), p.serve)
+	diagnostic.Serve(w, r, "console", routeTemplate(r.URL.Path), nil, p.serve)
 }
 
 func (p *proxy) serve(w http.ResponseWriter, r *http.Request) {
