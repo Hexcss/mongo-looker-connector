@@ -4,9 +4,11 @@ Use **MongoDB Reporting** to build a chart from a collection, a custom aggregati
 
 ## Use a gateway URL and reporting key
 
-In the hosted console, open **Pipeline workspace**, select a collection and build the aggregation. **Run preview** shows rows and inferred field types. Choose **Open in Looker Studio**, give the dataset a unique ID and select **Save and open**. The link carries the dataset ID and gateway origin. Its pipeline stays in the gateway.
+In the [administration console](administration.md#sign-in-to-the-hosted-console), open **Pipeline workspace**, select a collection and build the aggregation. **Run preview** shows rows and inferred field types. Choose **Open in Looker Studio**, give the dataset a unique ID and select **Save and open**. The link carries the dataset ID and gateway origin. Its pipeline stays in the gateway.
 
 An owner issues a reporting key for the saved dataset and selects the fields the key can read. In the generic connector's Google authorization form, enter the public HTTPS gateway origin in **Path** and the reporting token in **Key**. After first-time authorization, reopen the saved link from **Datasets** to restore Google's preselected configuration. A data source stays bound to its selected gateway. [Google’s direct-link guide](https://developers.google.com/data-studio/connector/direct-links)
+
+Use the same reporting origin for the connector manifest, **Path** and the gateway handoff. In the sandbox this is the Terraform output `hosted_console_url` (`mlc-console`), preserved for existing reports. In production use `reporting_origin`. Leave the private portal URL and the launcher's temporary `.localhost` address out of the connector.
 
 To package the generic connector for one or more installations, register their public origins when building its Apps Script manifest.
 
@@ -17,7 +19,7 @@ python3 connector/package.py \
   --output /tmp/mongo-reporting-connector
 ```
 
-Deploy the three generated files as a versioned Community Connector. Set the resulting deployment ID and the matching origin on each gateway using the Terraform `looker_handoff` variable or the self-host installer. An additional origin requires publishing an updated Apps Script version. Google requires URL prefixes on versioned deployments. The generic package requests the external-request scope and sends only the selected origin's reporting key. [Google’s allowlist reference](https://developers.google.com/apps-script/manifest/allowlist-url)
+Deploy the three generated files as a versioned Community Connector. Set the resulting deployment ID and the matching origin on each gateway using the sandbox Terraform `looker_handoff` variable or the self-host installer. The [production root](../deploy/terraform/production/README.md) uses `connector_id` and derives the reporting origin. An additional origin requires publishing an updated Apps Script version. Google requires URL prefixes on versioned deployments. The generic package requests the external-request scope and sends only the selected origin's reporting key. [Google’s allowlist reference](https://developers.google.com/apps-script/manifest/allowlist-url)
 
 ## Sign in with a reporting token
 
@@ -53,7 +55,7 @@ PROJECT_ID=your-sandbox OPERATOR_ACCOUNT=your-operator \
   python3 deploy/sandbox/sales_report.py
 ```
 
-Open the printed Looker Studio data-source setup link. The command revokes its verification key when it finishes. If you need a dedicated reporting key, pass `--key-file` with a **new file in a private directory** to save one. That key can read only the dataset's six reporting fields. Enter the key and hosted gateway origin in the generic connector when prompted. The connector keeps one key per gateway for the signed-in Google user. Replacing it affects other data sources using that same identity, connector and gateway.
+Open the printed Looker Studio data-source setup link. The command revokes its verification key when it finishes. If you need a dedicated reporting key, pass `--key-file` with a **new file in a private directory** to save one. That key can read only the dataset's six reporting fields. Enter the key and public reporting origin in the generic connector when prompted. The connector keeps one key per gateway for the signed-in Google user. Replacing it affects other data sources using that same identity, connector and gateway.
 
 Select `firstOrderAt` as the report date field, use **Day** granularity, and set the report range to **November 1–30, 2026**. Each row's timestamp is the first order in that day, region and channel. Use **Sum** for `orders` and `revenueEUR` and set the latter's display currency to EUR. Calculate average order value with `SUM(revenueEUR) / SUM(orders)`. For a filtered check, select **North**, **web**, and **November 1–15**. The report should show **408 orders** and **€62,215.17**.
 
@@ -83,6 +85,8 @@ Looker Studio applies the entire chart filter when a request includes an exclusi
 Looker Studio saves the pipeline with the data source. Edit the connection to change it and refresh the fields after changing its output. The gateway samples up to 100 output documents to discover columns, so the pipeline needs to return a sample row during setup. Include a deterministic sort with a unique tie-breaker for charts that fetch fields in batches. The gateway accepts up to 32 read-only stages and enforces the collection grant for schema and data requests. Dataset-only tokens use the administrator's published pipeline. [Supported aggregation stages and limits](query.md) · [Looker Studio setup controls](https://developers.google.com/apps-script/reference/data-studio/text-area)
 
 ## Install the connector
+
+The following steps build the pinned Cloud Run connector for the sandbox. For the generic connector that accepts an origin during setup, follow [Use a gateway URL and reporting key](#use-a-gateway-url-and-reporting-key).
 
 1. Enable administration in the gateway Terraform stack. Set `report_members` to the Google users who will authorize the connector. Apply the stack and read its `service_url` and `reporting_service_account` outputs.
 2. From the repository root, generate the installation files. Use the **private gateway** service URL. The package pins where the script can send credentials.
