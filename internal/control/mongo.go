@@ -25,16 +25,24 @@ type MongoStore struct {
 	cipher cipher.AEAD
 }
 
-// OpenMongo uses a dedicated database and a 32-byte key kept outside MongoDB.
-func OpenMongo(ctx context.Context, uri, database string, key []byte) (*MongoStore, error) {
-	if !connectionID.MatchString(database) || database == "admin" || database == "config" || database == "local" || len(key) != 32 {
+func catalogCipher(key []byte) (cipher.AEAD, error) {
+	if len(key) != 32 {
 		return nil, ErrInvalid
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
 	}
-	aead, err := cipher.NewGCMWithRandomNonce(block)
+	return cipher.NewGCMWithRandomNonce(block)
+}
+
+// connectMongo does not initialize the catalog or verify the installation key.
+// Maintenance must be able to inspect an existing catalog without writing it.
+func connectMongo(uri, database string, key []byte, opts ...options.Lister[options.DatabaseOptions]) (*MongoStore, error) {
+	if !connectionID.MatchString(database) || database == "admin" || database == "config" || database == "local" {
+		return nil, ErrInvalid
+	}
+	aead, err := catalogCipher(key)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +50,15 @@ func OpenMongo(ctx context.Context, uri, database string, key []byte) (*MongoSto
 	if err != nil {
 		return nil, errCredential
 	}
-	s := &MongoStore{db: client.Database(database), cipher: aead}
+	return &MongoStore{db: client.Database(database, opts...), cipher: aead}, nil
+}
+
+// OpenMongo uses a dedicated database and a 32-byte key kept outside MongoDB.
+func OpenMongo(ctx context.Context, uri, database string, key []byte) (*MongoStore, error) {
+	s, err := connectMongo(uri, database, key)
+	if err != nil {
+		return nil, err
+	}
 	if err = s.checkKey(ctx); err != nil {
 		_ = s.Close()
 		return nil, errors.New("cannot verify the MongoDB metadata encryption key")
@@ -54,14 +70,19 @@ func OpenMongo(ctx context.Context, uri, database string, key []byte) (*MongoSto
 	return s, nil
 }
 
+const keyPinID = "encryption-key"
+
+func (s *MongoStore) keyContext() []byte {
+	return []byte(s.db.Name() + "/" + keyPinID)
+}
+
 // Pin the installation key on first use. A mismatched secret after a restore
 // must fail at startup, before any writes could mix two encryption keys.
 func (s *MongoStore) checkKey(ctx context.Context) error {
-	const id = "encryption-key"
-	aad := []byte(s.db.Name() + "/" + id)
+	aad := s.keyContext()
 	sealed := s.cipher.Seal(nil, nil, nil, aad)
 	var row struct{ Check []byte }
-	err := s.db.Collection("settings").FindOneAndUpdate(ctx, bson.M{"_id": id}, bson.M{"$setOnInsert": bson.M{"check": sealed}}, options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After)).Decode(&row)
+	err := s.db.Collection("settings").FindOneAndUpdate(ctx, bson.M{"_id": keyPinID}, bson.M{"$setOnInsert": bson.M{"check": sealed}}, options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After)).Decode(&row)
 	if err != nil {
 		return err
 	}

@@ -48,10 +48,17 @@ func main() {
 
 func run(ctx context.Context) error {
 	if len(os.Args) > 1 {
-		if len(os.Args) == 2 && os.Args[1] == "init-owner" {
-			return initMongoOwner(ctx)
+		if len(os.Args) != 2 {
+			return errors.New("unknown gateway command")
 		}
-		return errors.New("unknown gateway command")
+		switch os.Args[1] {
+		case "init-owner":
+			return initMongoOwner(ctx)
+		case "check-catalog", "recover-owner", "sanitize-restore", "rotate-key":
+			return maintainMongo(ctx, os.Args[1])
+		default:
+			return errors.New("unknown gateway command")
+		}
 	}
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -176,20 +183,70 @@ func readSecretFile(env string) (string, error) {
 	return value, nil
 }
 
-func openMongo(ctx context.Context) (*control.MongoStore, error) {
-	uri, err := readSecretFile("MLC_CONTROL_MONGO_URI_FILE")
-	if err != nil {
-		return nil, err
-	}
-	raw, err := readSecretFile("MLC_CONTROL_MONGO_KEY_FILE")
+func readCatalogKey(env string) ([]byte, error) {
+	raw, err := readSecretFile(env)
 	if err != nil {
 		return nil, err
 	}
 	key, err := base64.StdEncoding.Strict().DecodeString(raw)
-	if err != nil {
-		return nil, errors.New("invalid control database encryption key")
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("invalid key in " + env)
 	}
-	return control.OpenMongo(ctx, uri, os.Getenv("MLC_CONTROL_MONGO_DATABASE"), key)
+	return key, nil
+}
+
+func mongoConfig() (control.MongoMaintenance, error) {
+	m := control.MongoMaintenance{Database: os.Getenv("MLC_CONTROL_MONGO_DATABASE")}
+	var err error
+	if m.URI, err = readSecretFile("MLC_CONTROL_MONGO_URI_FILE"); err == nil {
+		m.Key, err = readCatalogKey("MLC_CONTROL_MONGO_KEY_FILE")
+	}
+	return m, err
+}
+
+func openMongo(ctx context.Context) (*control.MongoStore, error) {
+	m, err := mongoConfig()
+	if err != nil {
+		return nil, err
+	}
+	return control.OpenMongo(ctx, m.URI, m.Database, m.Key)
+}
+
+func maintainMongo(ctx context.Context, command string) error {
+	m, err := mongoConfig()
+	if err != nil {
+		return err
+	}
+	if m.OwnerEmail, err = readSecretFile("MLC_OWNER_EMAIL_FILE"); err != nil {
+		return err
+	}
+	switch command {
+	case "check-catalog":
+		err = m.Check(ctx)
+	case "recover-owner", "sanitize-restore":
+		password, readErr := readSecretFile("MLC_OWNER_PASSWORD_FILE")
+		if readErr != nil {
+			return readErr
+		}
+		if command == "recover-owner" {
+			err = m.RecoverOwner(ctx, password)
+		} else {
+			err = m.SanitizeRestore(ctx, password)
+		}
+	case "rotate-key":
+		next, readErr := readCatalogKey("MLC_NEXT_KEY_FILE")
+		if readErr != nil {
+			return readErr
+		}
+		err = m.RotateKey(ctx, next)
+	default:
+		return errors.New("unknown catalog command")
+	}
+	if err != nil {
+		// Driver errors can contain credential material or catalog documents.
+		return errors.New(command + " failed. Check the existing catalog, owner and matching key files")
+	}
+	return nil
 }
 
 func initMongoOwner(ctx context.Context) error {

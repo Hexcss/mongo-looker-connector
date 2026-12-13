@@ -48,7 +48,7 @@ All embedded objects and arrays are inspected. The following dollar-prefixed nam
 | Aggregation and arithmetic | `$sum`, `$avg`, `$min`, `$max`, `$first`, `$last`, `$add`, `$subtract`, `$multiply`, `$divide`, `$mod`, `$abs`, `$round` |
 | Text, dates and arrays | `$concat`, `$toLower`, `$toUpper`, `$year`, `$month`, `$dayOfMonth`, `$dateToString`, `$size`, `$arrayElemAt` |
 
-The gateway rejects nested lookup pipelines, cross-database joins, write stages and server-side JavaScript. The database also validates operator positions, operands and version-specific behavior. Check the [Firestore MongoDB compatibility tables](https://docs.cloud.google.com/firestore/mongodb-compatibility/docs/behavior-differences) for your database version.
+The gateway supports [bounded cross-database reference joins](#join-a-reference-database) within one connection. It rejects joins across connections, nested lookup pipelines, write stages and server-side JavaScript. The database also validates operator positions, operands and version-specific behavior. Check the [Firestore MongoDB compatibility tables](https://docs.cloud.google.com/firestore/mongodb-compatibility/docs/behavior-differences) for your database version.
 
 ## Join two collections and inspect an execution plan
 

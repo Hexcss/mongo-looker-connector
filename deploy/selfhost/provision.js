@@ -11,6 +11,8 @@ const control = server.getDB('mlc_gateway');
 if (!control.getUser('gateway')) {
   control.createUser({user: 'gateway', pwd: secret('control_password'), roles: ['readWrite']});
 }
+// Only the explicit demo install mounts a reporter password.
+if (!fs.existsSync('/run/secrets/reporter_password')) quit(0);
 const sample = server.getDB('analytics');
 if (!sample.getUser('reporter')) {
   sample.createUser({user: 'reporter', pwd: secret('reporter_password'), roles: ['read']});
