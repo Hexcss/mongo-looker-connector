@@ -20,8 +20,9 @@ from release_image import inspect_image
 HERE = Path(__file__).resolve().parent
 MONGO = 'mongo:7@sha256:a814f930db8c4514f5fe5dc3e489f58637fb7ee32a7b9bb0b7064d3274e90b8e'
 SETTINGS = ('MLC_LOOKER_CONNECTOR_ID', 'MLC_LOOKER_GATEWAY_ORIGIN', 'MLC_MCP_ORIGIN', 'MLC_TRUSTED_PROXY_IP')
-LEGACY, PREVIOUS, CURRENT = '0.12.0', '0.13.0', '0.14.0'
-SUPPORTED = (LEGACY, PREVIOUS, CURRENT)
+LEGACY, CURRENT = '0.12.0', '0.15.0'
+PREVIOUS = (LEGACY, '0.13.0', '0.14.0')
+SUPPORTED = (*PREVIOUS, CURRENT)
 ORIGIN = re.compile(r'https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[1-9][0-9]{0,4})?')
 
 

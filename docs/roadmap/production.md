@@ -42,12 +42,14 @@ The [v0.14.0 release record](https://github.com/Hexcss/mongo-looker-connector/re
 
 ## v0.15 Production operations
 
-The [gateway Terraform stack](../../deploy/terraform/gateway/main.tf) reads sandbox state and defaults to demo sources. The gateway's [health endpoint](../../internal/gateway/server.go) reports process availability. [Request IDs and structured logs](../diagnostics.md) already support tracing individual failures.
+[v0.15.0 release record and live verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.15.0) · [Operations guide](../operations.md)
 
-- [ ] **Deploy independently.** Provide a Terraform production example with isolated state, explicit sources, identities, secret versions, resource limits and a private gateway. Plan in an empty project without sandbox outputs. Verify anonymous denial, deploy and roll back both services by digest and confirm zero drift. Rehearse restoring the Firestore catalog when a [pinned secret version](../../internal/control/secrets.go) has already been retired.
-- [ ] **Protect administration.** Document and test an access policy for a public installation, including an identity proxy with MFA or equivalent protection for administrators. Verify that reporting and MCP clients still use their own scoped credentials and cannot enter the administration UI. Include a team offboarding drill covering sessions and separately issued keys.
-- [ ] **Diagnose an outage.** Add bounded readiness checks, per-source connection tests, latency and error metrics, and alerts with recovery instructions. Simulate an unavailable catalog and one unavailable source separately. Confirm the latter leaves unrelated reports usable. Demonstrate alert delivery, request correlation and recovery.
-- [ ] **Trace sensitive changes.** Provide an owner-only audit history with retention controls. Record opaque actor or key ID, action, resource revision, outcome, time and request ID. Trace a role change and credential rotation. Revoke a publishing key, confirm its earlier [MCP publication](../mcp.md) remains attributable and verify it cannot publish again. Deny viewers access to the history and exclude secrets, pipeline text and rows.
+- [x] **Deploy independently.** The [production root](../../deploy/terraform/production/README.md) plans against an empty mocked project with explicit identities, pinned secrets, limits and its own backend. The [private rehearsal](../../deploy/terraform/rehearsal/README.md) exercises the gateway and combined console across both digests. It restores one Firestore connection snapshot to a disabled version, then requires a fresh pin.
+- [x] **Protect administration.** Use [sandbox IAM and the loopback launcher](../../deploy/sandbox/README.md). Verify denial with valid reporting and agent keys, deny sessions on disablement and [revoke separately issued keys](../../deploy/sandbox/team_smoke.py). Production IAP and organization-enforced MFA require installation-specific verification.
+- [x] **Diagnose an outage.** Trace a catalog outage and a single source failure independently. Check an unrelated report, the recovered probes, the scheduled heartbeat and [both Pub/Sub notifications](../../deploy/sandbox/operations_smoke.py). Human paging depends on the configured recipient.
+- [x] **Trace sensitive changes.** [Owner history](../audit.md) covers team roles, reporting credential rotation and [MCP publication after key revocation](../../deploy/sandbox/mcp_smoke.py). Verify attribution, denied retries, retention and exclusion of sensitive payloads.
+
+**Scope of evidence.** The release record is authoritative for the tested digest, rollback, incident delivery and plan results. The personal sandbox does not establish production organization policies, a full-project restore, a live deployment into a second Google Cloud project or a pre-v0.15 public downgrade.
 
 ## v0.16 Provider and viewer tests
 

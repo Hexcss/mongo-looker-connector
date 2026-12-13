@@ -7,6 +7,7 @@ import { Connections } from './Connections';
 import { Preview } from './Preview';
 import { Tokens } from './Tokens';
 import { McpAccess } from './McpAccess';
+import { Operations } from './Operations';
 import { Alert, Icon } from './ui';
 import { Workbench } from './Workbench';
 import { Profile, Team } from './Accounts';
@@ -27,6 +28,7 @@ const destinations = [
   { href: 'tokens', label: 'Access tokens', icon: 'key', group: 'Administration' },
   { href: 'mcp', label: 'MCP access', icon: 'mcp', group: 'Administration' },
   { href: 'team', label: 'Team members', icon: 'users', group: 'Administration' },
+  { href: 'operations', label: 'Operations', icon: 'history', group: 'Administration' },
   { href: 'account', label: 'My account', icon: 'user', group: 'Account' }
 ] as const;
 
@@ -143,6 +145,7 @@ function App() {
         </header>
       <main id="main" tabIndex={-1}>{error ? <Alert>{error} <a href={signInPath()}>{t("Sign in again")}</a>{t(" or use Refresh to retry.")}</Alert> : !me ? <p className="loading" role="status">{t("Opening workspace…")}</p> :
         page.href === 'account' ? <Profile account={me} /> : page.href === 'team' ? <Team me={me} refresh={refreshKey} /> :
+        page.href === 'operations' ? <Operations refreshKey={refreshKey} /> :
         page.href === 'mcp' ? <McpAccess refreshKey={refreshKey} /> : me.role === 'viewer' ? <Datasets items={[]} refreshKey={refreshKey} role={me.role} /> :
           <CatalogPage key={page.href + ':' + (params ?? '') + (legacy ? ':legacy' : '')} route={legacy ? 'preview' : page.href} params={params} me={me} refreshKey={refreshKey} refresh={refresh} />}
       </main>

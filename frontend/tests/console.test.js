@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { verifyOperations } from './hosted-operations.js';
 import { fileURLToPath } from 'node:url';
 
 let server, browser, origin;
@@ -29,6 +30,7 @@ after(async () => {
 
 async function fixture(t, viewport, {
   role = 'owner', rotate = false, start = 'connections', users = [], drafts = [], tokens = [], datasets = [],
+  events = [], retentionDays = 90, source = 'warehouse',
   impact = { datasets: [], fields: [], grants: [], redacted: false },
   validation = { valid: true, rowCount: 3, empty: false, reportFields: ['amount'], missingFields: [] }
 } = {}) {
@@ -38,7 +40,7 @@ async function fixture(t, viewport, {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
-  const connections = [{ id: 'warehouse', managed: false, revision: '', databases: { reporting: ['orders', 'regions'] } }];
+  const connections = [{ id: source, managed: false, revision: '', databases: { reporting: ['orders', 'regions'] } }];
   const mcpTokens = [];
   let mcpEnabled = false;
   const requests = [];
@@ -84,7 +86,14 @@ async function fixture(t, viewport, {
       if (method === 'PUT') { Object.assign(user, body); return result({ user }); }
       return result({ user, temporaryPassword: 'fixture-temporary-password' });
     }
+    if (resource === 'readiness') return result({ status: 'ready' });
+    if (resource === 'audit') {
+      if (method === 'GET') return result({ events, retentionDays });
+      retentionDays = body.retentionDays;
+      return route.fulfill({ status: 204 });
+    }
     if (resource === 'connections') {
+      if (action === 'test' && method === 'POST') return result({ status: 'ready', databases: 1 });
       if (method === 'GET') return result({ connections });
       if (method === 'POST') connections.push({ id: body.id, databases: body.databases, managed: true, revision: 'r1' });
       if (method === 'PUT') Object.assign(connections.find(c => c.id === id), { databases: body.databases, revision: 'r2' });
@@ -346,7 +355,7 @@ test('build and reopen a pipeline without rewriting its JSON or sharing the repo
   await page.getByRole('region', { name: 'Preview results' }).waitFor();
   await page.getByLabel('Aggregation pipeline').fill('[\n  { "$match": { "amount": { "$lte": 9007199254740993 } } }\n]');
   assert.ok(await page.getByRole('button', { name: 'Open in Looker Studio' }).isDisabled());
-  await page.getByLabel('Operation').selectOption('$sort');
+  await page.getByRole('combobox', { name: 'Operation', exact: true }).selectOption('$sort');
   await page.getByLabel('Field', { exact: true }).fill('amount');
   await page.getByRole('button', { name: 'Add stage' }).click();
   const pipeline = await page.getByLabel('Aggregation pipeline').inputValue();
@@ -459,7 +468,7 @@ test('build an authorized join, inspect measured execution stats and discard a s
   });
   const editor = page.getByLabel('Aggregation pipeline');
   await editor.fill('[{"$limit":9007199254740993}]');
-  await page.getByLabel('Operation').selectOption('$lookup');
+  await page.getByRole('combobox', { name: 'Operation', exact: true }).selectOption('$lookup');
   const target = page.getByRole('combobox', { name: 'Join collection', exact: true });
   assert.deepEqual(await target.locator('option').allTextContents(), ['orders', 'regions']);
   await target.selectOption('regions');
@@ -569,7 +578,7 @@ test('Spanish workspace preserves edited MongoDB syntax and remembers the select
 
 test('stage builder stores a typed MongoDB range predicate', async t => {
   const { page } = await fixture(t, { width: 1280, height: 900 }, { start: 'workspace' });
-  await page.getByLabel('Operation').selectOption('$match');
+  await page.getByRole('combobox', { name: 'Operation', exact: true }).selectOption('$match');
   await page.getByPlaceholder('Field name', {exact:true}).fill('amount');
   await page.getByLabel('Comparison').selectOption('$gte');
   await page.getByRole('textbox', { name: 'Value', exact:true }).fill('125.5');
@@ -743,7 +752,7 @@ test('workspace keeps edits across keyboard navigation, the phone menu and build
 });
 
 test('the login, editor, navigation and admin screens pass automated accessibility checks', async t => {
-  const { page } = await fixture(t, { width: 1280, height: 900 }, { start: 'workspace' });
+  const { page } = await fixture(t, { width: 1280, height: 900 }, { start: 'workspace', events: auditRecords });
   await page.addInitScript({ path: fileURLToPath(import.meta.resolve('axe-core/axe.min.js')) });
   const findings = [];
   async function check(screen) {
@@ -758,7 +767,7 @@ test('the login, editor, navigation and admin screens pass automated accessibili
   await page.reload();
   await page.getByRole('region', { name: 'Preview results' }).waitFor();
   await check('workspace');
-  for (const route of ['datasets', 'tokens', 'team', 'mcp', 'account', 'connections']) {
+  for (const route of ['datasets', 'tokens', 'team', 'mcp', 'operations', 'account', 'connections']) {
     await page.goto(origin + '/admin/#' + route);
     await page.locator('main .panel').first().waitFor();
     await check(route);
@@ -947,4 +956,131 @@ test('Spanish validation identifies a late field type mismatch and keeps the req
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Validar informe' }).click();
   assert.match(await dialog.getByRole('alert').innerText(), /El campo "amount".*incompatibles.*a{32}/);
+});
+
+test('owners can test a saved connection without sending credentials and retry a failed probe', async t => {
+  const { page, requests } = await fixture(t);
+  const probe = page.getByRole('button', { name: 'Test connection' });
+  assert.equal(requests.length, 0);
+  await probe.click();
+  await page.getByText('Connection test passed', { exact: true }).waitFor();
+  assert.deepEqual(requests.at(-1), { resource: 'connections', id: 'warehouse', action: 'test', method: 'POST', body: {}, raw: '{}' });
+  const requestId = 'c'.repeat(32);
+  await page.route('**/connections/warehouse/test', route => route.fulfill({ status: 503,
+    json: { error: { message: 'Could not read the source. Check network access, credentials and read permissions.', requestId } }
+  }), { times: 1 });
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('es');
+  const retry = page.getByRole('button', { name: 'Probar conexión' });
+  await retry.click();
+  const error = await page.getByRole('alert').innerText();
+  assert.match(error, /No se pudo leer/);
+  assert.ok(error.includes(requestId));
+  assert.equal(await page.getByText('Prueba de conexión correcta').count(), 0);
+  await retry.click();
+  await page.getByText('Prueba de conexión correcta').waitFor();
+  assert.equal(await page.getByRole('alert').count(), 0);
+});
+
+const auditRecords = [
+  { time: '2026-12-13T10:52:41Z', actorId: 'operator', action: 'connection.update', outcome: 'failure', resourceId: '', revision: '', requestId: 'd'.repeat(32) },
+  { time: '2026-12-13T10:50:21Z', actorId: 'a'.repeat(32), action: 'mcp.publish', outcome: 'success', resourceId: 'r'.repeat(64), revision: 'v'.repeat(64), requestId: 'e'.repeat(32) }
+];
+
+test('owners review operations, search by request ID and edit retention in whole days', async t => {
+  const { page, requests, reads } = await fixture(t, undefined, { start: 'operations', events: auditRecords });
+  await page.getByText('Catalog ready', { exact: true }).waitFor();
+  assert.equal(reads.filter(r => r.resource === 'connections').length, 0);
+  const table = page.getByRole('table', { name: 'Audit history' });
+  await table.getByText('Failed', { exact: true }).waitFor();
+  const search = page.getByRole('searchbox', { name: 'Search audit history' });
+  await search.fill(auditRecords[1].requestId);
+  assert.equal(await table.getByRole('row').count(), 2);
+  await table.getByRole('button', { name: 'Details' }).click();
+  const dialog = page.getByRole('dialog');
+  for (const id of ['actorId', 'revision', 'resourceId', 'requestId']) await dialog.getByText(auditRecords[1][id], { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Edit retention' }).click();
+  const days = dialog.getByRole('spinbutton', { name: 'Retention in days' });
+  assert.equal(await days.inputValue(), '90');
+  for (const wrong of ['0', '366', '1.5']) {
+    await days.fill(wrong);
+    await dialog.getByRole('button', { name: 'Save retention' }).click();
+    assert.equal(requests.length, 0);
+  }
+  await days.fill('30');
+  await dialog.getByRole('button', { name: 'Save retention' }).click();
+  await page.getByText('30 days', { exact: true }).waitFor();
+  assert.equal(requests.at(-1).resource, 'audit');
+  assert.equal(requests.at(-1).method, 'PUT');
+  assert.deepEqual(requests.at(-1).body, { retentionDays: 30 });
+  await page.route('**/admin/readiness', route => route.fulfill({ status: 503,
+    json: { error: { message: 'The configuration catalog is unavailable.' } }
+  }), { times: 1 });
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await page.getByRole('alert').getByText('The configuration catalog is unavailable.').waitFor();
+  assert.equal(await page.getByText('Catalog ready', { exact: true }).count(), 0);
+  await table.waitFor();
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await page.getByText('Catalog ready', { exact: true }).waitFor();
+});
+
+test('operations localizes the audit trail and wraps long IDs on a narrow screen', async t => {
+  const { page } = await fixture(t, { width: 360, height: 800 }, { start: 'operations', events: auditRecords });
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('es');
+  await page.getByRole('heading', { name: 'Operaciones', exact: true }).waitFor();
+  await page.getByText('Catálogo disponible', { exact: true }).waitFor();
+  const table = page.getByRole('table', { name: 'Historial de auditoría' });
+  await table.getByText('Publicación por MCP').waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await table.getByRole('button', { name: 'Detalles' }).last().click();
+  assert.ok(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth));
+});
+
+test('operations bypass attempts by editors and viewers never read audit or readiness data', async t => {
+  for (const role of ['editor', 'viewer']) {
+    const { page, reads } = await fixture(t, undefined, { role, start: 'operations' });
+    assert.equal(await page.getByRole('link', { name: 'Operations' }).count(), 0);
+    assert.ok(!reads.some(r => r.resource === 'audit' || r.resource === 'readiness'));
+  }
+});
+
+test('the hosted operations check leaves retention intact and returns to the demo source', async t => {
+  const { page, requests } = await fixture(t, undefined, { source: 'demo', events: auditRecords });
+  await verifyOperations(page);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].action, 'test');
+  assert.equal(new URL(page.url()).hash, '#connections');
+});
+
+test('private hosted launcher supports session logout and return from an expired session', async t => {
+  const { page } = await fixture(t);
+  const local = origin.replace('127.0.0.1', 'mlc-hosted-' + 'a'.repeat(32) + '.localhost');
+  const login = page.getByRole('heading', { name: 'Sign in to your workspace' });
+  await page.route('**/session/logout', route => {
+    assert.equal(route.request().method(), 'POST');
+    assert.equal(route.request().headers().origin, local);
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(local + '/admin/#account');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await login.waitFor();
+  await page.route('**/api/v1/admin/me', route => route.fulfill({ status: 401 }));
+  await page.goto(local + '/admin/#mcp');
+  await login.waitFor();
+  assert.equal(page.url(), local + '/#mcp');
+});
+
+test('both local launchers hide localhost MCP URLs and only the hosted launcher uses operator sessions', async t => {
+  const { page } = await fixture(t);
+  await page.route('**/api/v1/admin/mcp', route => route.fulfill({ json: { enabled: false } }));
+  for (const prefix of ['mlc-', 'mlc-hosted-']) {
+    const local = origin.replace('127.0.0.1', prefix + 'b'.repeat(32) + '.localhost');
+    await page.goto(local + '/admin/#mcp');
+    await page.getByText('Connect a client', { exact: true }).click();
+    await page.getByText(/set MLC_MCP_ORIGIN/).waitFor();
+    assert.equal(await page.locator('.mcp-examples pre').count(), 0);
+    await page.getByRole('link', { name: 'My account' }).click();
+    await page.getByRole('heading', { name: 'Workspace access' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Sign out' }).count(), Number(prefix === 'mlc-hosted-'));
+  }
 });

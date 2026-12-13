@@ -192,6 +192,7 @@ func (s *Server) saveDataset(w http.ResponseWriter, r *http.Request) {
 	if create {
 		status = http.StatusCreated
 	}
+	auditSuccess(r, record.ID, record.Revision)
 	reply(w, status, describeDataset(record))
 }
 
@@ -211,6 +212,7 @@ func (s *Server) deleteDataset(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	auditSuccess(r, id, in.Revision)
 	w.WriteHeader(http.StatusNoContent)
 }
 

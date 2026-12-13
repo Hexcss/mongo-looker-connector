@@ -1,10 +1,10 @@
 # Give an agent access to the gateway
 
-A workspace owner can connect Claude Code, Codex or a Streamable HTTP MCP client at `https://<your-hosted-console>/mcp`. The client can inspect a schema, run a bounded aggregation and ask MongoDB for its query plan. Each key has its own data grants, expiration and optional publishing permission.
+A workspace owner can connect Claude Code, Codex or a Streamable HTTP MCP client at `https://<reporting-host>/mcp`. For Google Cloud, append `/mcp` to the sandbox output `hosted_console_url` or production output `reporting_origin`. The client can inspect a schema, run a bounded aggregation and ask MongoDB for its query plan. Each key has its own data grants, expiration and optional publishing permission.
 
 ## Issue a key
 
-1. Sign in as an owner. Open **Administration → MCP access** and choose **Enable MCP**. A new installation starts with MCP disabled.
+1. [Sign in as an owner](administration.md#sign-in-to-the-hosted-console). Open **Administration → MCP access** and choose **Enable MCP**. A new installation starts with MCP disabled.
 2. Choose **Issue MCP key**, give it a recognizable label and set its expiration. Select the physical collections the agent may query, including both sides of any join. For a published dataset, select just the fields the agent needs.
 3. For an agent working on physical collections, optionally enable saving drafts for review, publishing new datasets, or both. Leave both unchecked for discovery, queries and Explain alone.
 4. Copy the secret when it appears and set it as `MLC_MCP_TOKEN` in the environment of the client process. **Connect a client** provides configuration with your deployment's endpoint. Each agent or automation can use its own key.
@@ -35,7 +35,9 @@ For Claude Code, add the following to the project's `.mcp.json`, start Claude Co
 }
 ```
 
-For a self-hosted installation behind HTTPS, configure `MLC_LOOKER_GATEWAY_ORIGIN` with the public console origin to return absolute draft review links. Without that setting, resolve the returned `reviewUrl` against your MCP endpoint.
+The gateway advertises `MLC_MCP_ORIGIN` for client configuration and uses `MLC_ADMIN_ORIGIN` for draft review links. Each setting falls back to `MLC_LOOKER_GATEWAY_ORIGIN` when omitted. Set these on the gateway with HTTPS origins, without paths or trailing slashes. The Cloud Run stacks supply the split origins. On a standalone installation using a single origin, relative review links resolve against that origin.
+
+In the sandbox, the draft review link points to an IAM-protected service. Use the [launcher](../deploy/sandbox/README.md) to sign in as an editor or owner, then select **Pipeline workspace → Recent agent drafts**. A local launcher address belongs only to that browser session. Keep the public reporting origin in remote MCP client settings.
 
 ## Test a query and publish it
 

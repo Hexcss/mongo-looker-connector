@@ -9,12 +9,14 @@ resource.type="cloud_run_revision"
 jsonPayload.request_id="0123456789abcdef0123456789abcdef"
 ```
 
+Both web proxies log with `service="console"`. To distinguish them, inspect `resource.labels.service_name`. In the sandbox, `mlc-admin` serves the private portal and `mlc-console` serves reports and MCP. The private gateway is `mlc-sandbox`.
+
 The `console` and `gateway` entries share an ID when the gateway responds. A request rejected at the console, or a request that fails before the gateway responds, has a console reference. In a self-hosted installation, filter the services' JSON logs on the same `request_id`. [Cloud Logging structured entries](https://cloud.google.com/logging/docs/structured-logging)
 
 | Log field | What to check |
 | --- | --- |
 | `route`, `status`, `service` | Identify the operation and the service that responded. |
-| `duration_ms` | Compare elapsed HTTP time at the gateway and at the hosted console. The console measurement includes the upstream round trip. |
+| `duration_ms` | Compare elapsed HTTP time at the gateway and at the responding proxy. The proxy measurement includes the upstream round trip. |
 | `error_code`, `reason` | A rejected pipeline identifies a safe validation reason. A database timeout suggests narrowing the input or checking Explain. |
 | `cache` | A reporting request with a cache decision records `HIT` or `MISS`. |
 

@@ -39,7 +39,7 @@ func (s *Server) enableWorkspace() {
 	})
 	s.mux.HandleFunc("POST /api/v1/admin/workspace/explain", s.runWorkspace)
 	s.mux.HandleFunc("POST /api/v1/admin/workspace/preview", s.runWorkspace)
-	s.mux.HandleFunc("POST /api/v1/admin/workspace/open", s.runWorkspace)
+	s.mux.HandleFunc("POST /api/v1/admin/workspace/open", s.audited("workspace.publish", s.runWorkspace))
 }
 
 func workspaceLink(id string) string {
@@ -159,7 +159,7 @@ func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
 		// Source URI timeouts only govern reads from the source database.
 		catalogCtx, stop := context.WithTimeout(r.Context(), 5*time.Second)
 		defer stop()
-		_, err = s.admin.store.SaveDataset(catalogCtx, definition)
+		saved, err := s.admin.store.SaveDataset(catalogCtx, definition)
 		if errors.Is(err, control.ErrConflict) {
 			existing, lookupErr := s.admin.store.GetDataset(catalogCtx, in.ID)
 			if lookupErr != nil {
@@ -167,7 +167,7 @@ func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if sameWorkspaceDataset(existing, definition) {
-				status, err = http.StatusOK, nil
+				saved, status, err = existing, http.StatusOK, nil
 			} else {
 				fail(w, 409, "dataset_exists", "This ID belongs to a different dataset. Choose another ID or reopen it from Datasets.")
 				return
@@ -177,6 +177,7 @@ func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
 			controlError(w, err)
 			return
 		}
+		auditSuccess(r, saved.ID, saved.Revision)
 		result := map[string]string{"datasetId": in.ID}
 		if target != "" {
 			result["url"] = target
