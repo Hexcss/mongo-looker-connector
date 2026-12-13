@@ -12,6 +12,7 @@ import re
 import subprocess
 from urllib.parse import urlencode
 
+from capacity import INTERVAL, ROUNDS
 from console import _gcloud
 
 
@@ -37,23 +38,32 @@ def workload(events):
     check(first["event"] == "start" and last["event"] == "finish", "Incomplete evidence.")
     start, end = utc(first["utc"]), utc(last["utc"])
     check(start < end <= start + timedelta(minutes=15), "Unexpected test duration.")
-    rehearsal = first["profile"] == "rehearsal"
-    check(rehearsal or first["profile"] == "sandbox", "Unexpected service.")
-    wanted = ("rehearsal",) if rehearsal else ("static", "managed")
+    rehearsal = first["profile"] in ("rehearsal", "rehearsal-sustained")
+    sustained = first["profile"] in ("sustained", "rehearsal-sustained")
+    check(rehearsal or sustained or first["profile"] == "sandbox", "Unexpected service.")
+    wanted = {"static": 32, "managed": 32}
+    if rehearsal:
+        wanted = {"rehearsal": 13}
+    if sustained:
+        check(end - start >= timedelta(seconds=(ROUNDS - 1) * INTERVAL), "Truncated sustained workload.")
+        wanted = {"sustained": ROUNDS * 8}
     ids = {}
     counts = Counter()
     for wave in events:
         if wave["event"] != "wave" or wave["profile"] not in wanted:
             continue
+        if sustained:
+            i = counts["sustained"] // 4
+            check(wave["wave"] == i // 2 + 1 and wave["phase"] == ("repeat" if i % 2 else "first")
+                  and len(wave["samples"]) == 4 and wave["overlap_ms"] > 0, "Invalid sustained wave.")
         for sample in wave["samples"]:
             counts[wave["profile"]] += 1
-            if rehearsal and sample["status"] == 429:
+            if rehearsal and not sustained and sample["status"] == 429:
                 continue  # Cloud Run may reject before reaching the gateway.
             rid = sample["request_id"]
             check(re.fullmatch("[a-f0-9]{32}", rid or "") and rid not in ids, "Missing or duplicate sample ID.")
             ids[rid] = sample["status"]
-    check(counts == ({"rehearsal": 13} if rehearsal else {"static": 32, "managed": 32}) and ids,
-          "Expected a complete set of workload samples.")
+    check(counts == wanted and ids, "Expected a complete set of workload samples.")
     return dict(start=start, end=end, ids=ids, service="mlc-rehearsal-gateway" if rehearsal else "mlc-sandbox")
 
 
@@ -109,7 +119,15 @@ def usage(run, metrics):
 
 
 def log_rows(run, project, account, region):
-    ids = " OR ".join(f'"{rid}"' for rid in run["ids"])
+    rows = []
+    ids = list(run["ids"])
+    for offset in range(0, len(ids), 80):
+        rows.extend(log_batch(run, project, account, region, ids[offset:offset+80]))
+    return rows
+
+
+def log_batch(run, project, account, region, batch):
+    ids = " OR ".join(f'"{rid}"' for rid in batch)
     query = (f'resource.type="cloud_run_revision" AND resource.labels.service_name="{run["service"]}" '
              f'AND resource.labels.location="{region}" AND jsonPayload.service="gateway" '
              f'AND jsonPayload.request_id=({ids}) '

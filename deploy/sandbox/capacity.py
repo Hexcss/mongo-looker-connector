@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure a fixed four-reader sales workload or one isolated rehearsal burst."""
+"""Measure a bounded four-reader sales workload or one isolated rehearsal burst."""
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -15,7 +15,7 @@ import secrets
 from statistics import median
 import subprocess
 from threading import Barrier, BrokenBarrierError
-from time import perf_counter_ns
+from time import monotonic, perf_counter_ns, sleep
 
 from benchmark_seed import REGIONS
 from capacity_auth import rehearsal_clients
@@ -28,6 +28,7 @@ from sales_report import DATASET, DEFINITION, FIELDS, expected_rows
 TYPES = {"firstOrderAt": "YEAR_MONTH_DAY_SECOND", "region": "TEXT", "channel": "TEXT",
          "orders": "NUMBER", "revenueEUR": "NUMBER"}
 P95_MS = {"first": 5000, "repeat": 2000}
+ROUNDS, INTERVAL = 61, 6  # Six minutes from the first to last scheduled wave pair.
 ADMIN = "/api/v1/admin/"
 QUERY = "/api/v1/query"
 DATABASE = "mlc-sandbox"
@@ -73,14 +74,14 @@ def summary(samples):
                 cache=Counter(s["cache"] for s in samples if s["cache"]))
 
 
-def run_wave(host, profile, phase, wave, jobs):
+def run_wave(host, profile, phase, wave, jobs, *, connection_factory=None):
     """Simultaneous dispatch. Stop timers at the last response byte before checking rows."""
     barrier = Barrier(len(jobs), timeout=5)
 
     def send(job):
         headers, body, expected, cache = job
         payload = json.dumps(body)
-        client = http.client.HTTPSConnection(host, timeout=30)
+        client = (connection_factory or http.client.HTTPSConnection)(host, timeout=30)
         status, observed, rid = None, None, ""
         barrier.wait()
         start = perf_counter_ns()
@@ -215,7 +216,54 @@ def restricted_run(host, readers):
     return result == {"fields": FIELDS[:-1], "rows": [r[:-1] for r in expected["rows"]]}
 
 
-def sandbox():
+def sustained_case(ledger, index, reader, dataset=DATASET):
+    # Each reader sees a new region/date pair even if the cache retains all prior results.
+    region = REGIONS[(reader + index) % 4]
+    body, expected = sales_case(ledger, dataset, region)
+    end = f"2026-11-{30 - index // 4:02d}"
+    body["dateRange"]["endDate"] = end
+    expected["rows"] = [r for r in expected["rows"] if r[0][:8] <= end.replace("-", "")]
+    return body, expected
+
+
+def sustained_run(host, readers, *, connection_factory=None, dataset=DATASET):
+    ledger = expected_rows()
+    groups = {phase: [] for phase in P95_MS}
+    start = monotonic()
+    for index in range(ROUNDS):
+        wait = start + index * INTERVAL - monotonic()
+        if wait > 0:
+            sleep(wait)
+        cases = [sustained_case(ledger, index, i, dataset) for i in range(4)]
+        for phase, cache in (("first", "MISS"), ("repeat", "HIT")):
+            jobs = [(key, body, expected, cache) for key, (body, expected) in zip(readers, cases, strict=True)]
+            samples = run_wave(host, "sustained", phase, index + 1, jobs, connection_factory=connection_factory)
+            groups[phase].extend(samples)
+            if any(s["outcome"] != "ok" for s in samples):
+                emit("failure", profile="sustained", phase=phase, wave=index + 1, **summary(samples))
+                return False
+        if monotonic() - start > (index + 1) * INTERVAL:
+            emit("failure", profile="sustained", wave=index + 1, reason="schedule_overrun")
+            return False  # Never queue catch-up traffic.
+    passed = True
+    for phase, samples in groups.items():
+        stats = summary(samples)
+        good = stats["n"] == ROUNDS * 4 and stats["p95_ms"] <= P95_MS[phase]
+        emit("summary", profile="sustained", phase=phase, target_met=good, **stats)
+        passed &= good
+    return passed
+
+
+def four_readers(cleanup, gateway, admin, host, transport, dataset, fields):
+    grants = reviewed_grants([dict(datasetId=dataset, fields=fields)],
+                             lambda path: request(gateway, "GET", ADMIN + path, admin))
+    readers = [issue(cleanup, gateway, admin, host, transport, grants) for _ in range(4)]
+    if len({r["X-MLC-Token"] for r in readers}) != 4:
+        raise RuntimeError("Expected distinct keys.")
+    return readers
+
+
+def sandbox(sustained=False):
     project, account = os.environ["PROJECT_ID"], os.environ["OPERATOR_ACCOUNT"]
     region = os.getenv("TF_VAR_region", "europe-west1")
     if project != "mongo-looker-connector":
@@ -230,6 +278,16 @@ def sandbox():
     if not re.fullmatch(r"https://mlc-console-[a-z0-9.-]+\.run\.app", origin):
         raise RuntimeError("Unexpected reporting origin.")
     host = origin.removeprefix("https://")
+    if sustained:
+        with ExitStack() as cleanup:
+            readers = four_readers(cleanup, gateway, admin, host, {}, DATASET, FIELDS)
+            return sustained_run(host, readers)
+    return managed_fixture(gateway, admin, host, {})
+
+
+def managed_fixture(gateway, admin, host, transport, *, sustained=False):
+    project, account = os.environ["PROJECT_ID"], os.environ["OPERATOR_ACCOUNT"]
+    region = os.getenv("TF_VAR_region", "europe-west1")
     uid = _gcloud(project, account, "firestore", "databases", "describe", "--database=" + DATABASE, "--format=value(uid)")
     if not re.fullmatch(r"[a-z0-9-]+", uid) or not re.fullmatch(r"[a-z]+-[a-z]+[0-9]+", region):
         raise RuntimeError("Invalid fixture database.")
@@ -245,6 +303,10 @@ def sandbox():
                              {"revision": result["revision"]}, 204)
 
         create("connections", {"id": name, "uri": uri, "databases": {DATABASE: ["bench_orders"]}})
+        if sustained:
+            create("datasets", compare_definition(name, name))
+            readers = four_readers(cleanup, gateway, admin, host, transport, name, list(TYPES))
+            return sustained_run(host, readers, dataset=name)
         create("datasets", compare_definition(datasets["static"], "demo"))
         create("datasets", compare_definition(datasets["managed"], name))
         grants = [dict(datasetId=key, fields=list(TYPES)) for key in datasets.values()]
@@ -282,8 +344,10 @@ def recovery_run(host, transport, reader):
             and max(recovered["ms"], recovery_ms) <= 5000)
 
 
-def rehearsal():
+def rehearsal(sustained=False):
     host, transport, admin = rehearsal_clients(burst=True)
+    if sustained:
+        return managed_fixture(host, admin, host, transport, sustained=True)
     with ExitStack() as cleanup:
         grant = dict(connectionId="demo", database=DATABASE, collection="orders")
         reviewed = reviewed_grants([grant], lambda path: request(host, "GET", ADMIN + path, admin))
@@ -293,11 +357,14 @@ def rehearsal():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", choices=["sandbox", "rehearsal"])
+    parser.add_argument("profile", choices=["sandbox", "sustained", "rehearsal", "rehearsal-sustained"])
     args = parser.parse_args()
     emit("start", profile=args.profile)
     try:
-        success = sandbox() if args.profile == "sandbox" else rehearsal()
+        if args.profile.startswith("rehearsal"):
+            success = rehearsal(args.profile == "rehearsal-sustained")
+        else:
+            success = sandbox(args.profile == "sustained")
     except (OSError, RuntimeError, TypeError, KeyError, ValueError, DrillError, http.client.HTTPException,
             subprocess.SubprocessError, BrokenBarrierError) as error:
         # Keep upstream error bodies, keys, source URIs and gcloud arguments out of evidence.
