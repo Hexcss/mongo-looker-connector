@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-rc.1 (unreleased)
+
+- Recognize release candidate tags in the standalone installer and release checks. Keep the private administration and reporting listeners separate when rolling back to v0.17.0.
+- Exercise [sustained four-reader filtering](docs/capacity.md#sustained-filtering) on standalone and cloud fixtures. Test [full standalone catalog loss](deploy/selfhost/README.md#test-a-candidate) through the connector over local HTTPS.
+
 ## [0.17.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0)
 
 - **Standalone upgrade requires a proxy check.** Pause forwarding, [back up and upgrade](deploy/selfhost/README.md#upgrade-and-roll-back). The old public port serves only reporting and MCP. The private console moves to 8093 by default. Rolling back disables public reporting until you upgrade again.

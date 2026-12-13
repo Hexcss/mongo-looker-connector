@@ -6,7 +6,7 @@ The [standalone installer](../../deploy/selfhost/README.md) supports verified re
 
 ## Next milestone
 
-**v1.0.0-rc.1 · Independent verification.** Repeat setup and recovery with a new operator on each proposed profile. Verify organization IAP and MFA, owner recovery, full restoration and human paging before signing off a cloud installation. Verify [four distinct Google viewers](production.md#v016-provider-and-viewer-tests) before claiming independent viewer coverage. [Release decision](production.md#v10-release-decision)
+**v1.0.0-rc.1 · Verification in progress.** [Measurements and remaining approvals](rc1.md) cover the standalone and Google Cloud profiles separately. Repeat setup and recovery with a new operator, verify organization IAP and MFA, time the first correct chart after recovery and confirm human paging. The [four-viewer check](production.md#v016-provider-and-viewer-tests) still requires distinct Google accounts. [Release decision](production.md#v10-release-decision)
 
 ## Proposed path to v1.0
 

@@ -89,7 +89,8 @@ try {
 
       phase = 'report rows';
       const data = api.getData({ ...request, fields: [{ name: 'total' }] });
-      assert.deepEqual(Array.from(data.rows, row => Array.from(row.values)), [[42]]);
+      const expected = (input.expectedTotals ?? [42]).map(total => [total]);
+      assert.deepEqual(Array.from(data.rows, row => Array.from(row.values)), expected);
       if (process.env.VERIFY_DIMENSION_FILTERS === '1') {
         phase = 'chart filters';
         for (const [value, expected] of [['42', [[42]]], ['17', []]]) {
@@ -101,7 +102,7 @@ try {
         }
         console.log('Verified Looker dimension filter acceptance and exclusion on the scoped published dataset.');
       }
-      console.log('Connector accepted PATH_KEY and the unchanged console handoff; returned only total (NUMBER), value 42.');
+      console.log('Connector accepted PATH_KEY and the saved handoff. All expected total (NUMBER) rows matched.');
     }
   }
 } catch {

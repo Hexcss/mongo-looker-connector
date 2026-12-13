@@ -17,7 +17,9 @@ class ReleaseError(RuntimeError):
 
 _LIMIT = 128 * 1024 * 1024
 _IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
-_TAG = re.compile(r"mongo-looker-connector:((?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2})")
+_NUMBER = r"(?:0|[1-9][0-9]*)"
+RELEASE_VERSION = re.compile(rf"{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-rc\.{_NUMBER})?")
+_TAG = re.compile(rf"mongo-looker-connector:({RELEASE_VERSION.pattern})")
 
 
 def _validate(system, architecture, config):
@@ -93,7 +95,7 @@ def _copy_image(source, target, tag):
     original, = manifest["RepoTags"]
     match = _TAG.fullmatch(original)
     if not match:
-        raise ReleaseError("Expected the mongo-looker-connector:X.Y.Z release tag.")
+        raise ReleaseError("Expected the mongo-looker-connector:X.Y.Z or X.Y.Z-rc.N release tag.")
     config = json.load(read(manifest["Config"]))
     _validate(config["os"], config["architecture"], config["config"])
     layers = config["rootfs"]["diff_ids"]

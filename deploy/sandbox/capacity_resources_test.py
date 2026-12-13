@@ -35,6 +35,26 @@ def build():
 
 
 class ResourceTest(unittest.TestCase):
+    def test_sustained_requires_every_paired_wave_and_batches_logs(self):
+        events = [{"event": "start", "utc": stamp(0), "profile": "sustained"}]
+        for i in range(122):
+            events.append({"event": "wave", "profile": "sustained", "phase": "repeat" if i % 2 else "first",
+                           "wave": i // 2 + 1, "overlap_ms": 40,
+                           "samples": [{"request_id": f"{4*i+j:032x}", "status": 200} for j in range(4)]})
+        events.append({"event": "finish", "utc": stamp(370), "passed": True})
+        run = c.workload(events)
+        self.assertEqual(len(run["ids"]), 488)
+        self.assertEqual(run["service"], "mlc-sandbox")
+        events[0]["profile"] = "rehearsal-sustained"
+        self.assertEqual(c.workload(events)["service"], "mlc-rehearsal-gateway")
+        with patch("capacity_resources._gcloud", return_value="[{}]") as fetch:
+            self.assertEqual(len(c.log_rows(run, "project", "user", "europe-west1")), 7)
+            for call in fetch.call_args_list:
+                self.assertLessEqual(call.args[4].count(" OR "), 79)
+        events[2]["phase"] = "first"
+        with self.assertRaises(c.EvidenceError):
+            c.workload(events)
+
     def test_counter_deltas_per_instance_without_identifiers(self):
         events, logs = build()
         run = c.workload(events)
