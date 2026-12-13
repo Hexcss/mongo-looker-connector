@@ -1,0 +1,22 @@
+# Set project_id with the with-account wrapper. Replace the sample repository,
+# digest, secret references and Google principals before applying.
+region            = "europe-west1"
+name_prefix       = "mlc-prod"
+image_uri         = "europe-west1-docker.pkg.dev/example-production/releases/gateway@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+workspace_members = ["group:analytics@example.org"]
+limits            = { max_instances = 2, concurrency = 6, memory_mib = 1024 }
+
+connections = {
+  sales = {
+    secret_id = "sales-reader"
+    version   = "13"
+    databases = { revenue = ["orders", "zones"] }
+  }
+}
+
+# Temporary for initial owner setup. Remove and apply again immediately.
+# bootstrap_operator = "user:owner@example.org"
+
+# Set these to existing production resources when available.
+# connector_id          = "YOUR_APPS_SCRIPT_DEPLOYMENT_ID"
+# notification_channels = ["projects/example-production/notificationChannels/123456789"]

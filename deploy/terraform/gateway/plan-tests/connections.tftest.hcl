@@ -205,11 +205,19 @@ run "hosted_console" {
       google_service_account.hosted[0].account_id == "mlc-console-web" &&
       google_cloud_run_v2_service_iam_member.hosted_invoker[0].name == google_cloud_run_v2_service.gateway.name &&
       google_cloud_run_v2_service_iam_member.hosted_invoker[0].role == "roles/run.invoker" &&
-      google_cloud_run_v2_service.hosted[0].template[0].containers[0].env[*].name == tolist(["MLC_HOSTED_GATEWAY"]) &&
+      google_cloud_run_v2_service.hosted[0].template[0].containers[0].args[0] == "serve-reporting" &&
+      { for e in google_cloud_run_v2_service.hosted[0].template[0].containers[0].env : e.name => e.value }["MLC_HOSTED_MODE"] == "reporting" &&
+      { for e in google_cloud_run_v2_service.admin[0].template[0].containers[0].env : e.name => e.value }["MLC_HOSTED_MODE"] == "admin" &&
+      !google_cloud_run_v2_service.admin[0].invoker_iam_disabled &&
+      google_cloud_run_v2_service_iam_binding.admin["invoke"].members == var.admin_members &&
+      google_cloud_run_v2_service_iam_binding.admin["invoke"].role == "roles/run.invoker" &&
+      google_firestore_field.audit_ttl[0].collection == "auditEvents" &&
+      google_firestore_field.audit_ttl[0].field == "expiresAt" &&
+      length(module.operations) == 1 &&
       contains(google_cloud_run_v2_service.gateway.template[0].containers[0].env[*].name, "MLC_HOSTED_LOGIN_ENABLED") &&
       google_cloud_run_v2_service_iam_binding.hosted_discovery[0].members == var.admin_members
     )
-    error_message = "Expose only the separate browser entry point and invoke the private gateway with a dedicated identity."
+    error_message = "Expose only the reporting proxy and invoke the private gateway with a dedicated identity."
   }
   assert {
     condition = (
@@ -228,4 +236,21 @@ run "reject_hosted_console_without_scoped_auth" {
     hosted_console = true
   }
   expect_failures = [google_service_account.hosted]
+}
+
+run "named_team_has_no_operator_privileges" {
+  command = plan
+  variables {
+    admin_members  = ["user:owner@example.org"]
+    portal_members = ["user:member@example.org"]
+    hosted_console = true
+  }
+  assert {
+    condition = (
+      google_cloud_run_v2_service_iam_binding.admin["invoke"].members == setunion(var.admin_members, var.portal_members) &&
+      google_service_account_iam_binding.console_login[0].members == var.admin_members &&
+      toset(keys(google_cloud_run_v2_service_iam_member.invoker)) == var.admin_members
+    )
+    error_message = "Portal-only members must not receive operator signing or gateway invocation rights."
+  }
 }

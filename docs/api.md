@@ -18,7 +18,16 @@ Supply the complete driver URI through the named environment variable. On Cloud 
 
 Collection discovery asks for names only. If MongoDB returns `Unauthorized` (code 13), the gateway retries with `authorizedCollections: true`. This lets a MongoDB identity with collection-specific read access discover its visible collections. The gateway applies the same configured allowlist to both responses.
 
-The listener uses `PORT` (default `8080`). For local development publish the container port on `127.0.0.1`. In Cloud Run, require authenticated invocations and grant `roles/run.invoker` to the permitted callers. In a legacy deployment, an IAM-authorized caller can read all configured namespaces. When the console is enabled, reporting calls also need a scoped token or admin assertion. See the [administration guide](administration.md). Send a Google-signed ID token with the service URL as its audience in the `Authorization: Bearer` header. [Cloud Run authentication](https://cloud.google.com/run/docs/authenticating/service-to-service)
+The listener uses `PORT` (default `8080`). For local development publish the container port on `127.0.0.1`. The examples below use a local gateway. On Google Cloud choose the endpoint by caller.
+
+| Client | Sandbox output | Production output | Authentication |
+| --- | --- | --- | --- |
+| Generic Looker Studio connector or reporting client | `hosted_console_url` | `reporting_origin` | Scoped reporting token in `X-MLC-Token` or `Authorization: Bearer`. Send one credential. |
+| MCP agent | `hosted_console_url` + `/mcp` | `reporting_origin` + `/mcp` | Separate MCP bearer key with current grants. |
+| Browser | `private_admin_url` via [launcher](../deploy/sandbox/README.md) | `admin_origin` via IAP | Cloud access check followed by a workspace session. |
+| Authorized service or scheduled probe | `service_url` | `gateway_url` | Cloud Run invocation identity and the required application credential for each protected operation. |
+
+The private gateway requires Cloud Run IAM. For direct calls, send the service ID token with the gateway audience in `X-Serverless-Authorization: Bearer <id-token>`. Use `Authorization` for the scoped reporting token when reading data. On legacy deployments without administration, an authorized invoker can read all configured namespaces. [Cloud Run authentication](https://cloud.google.com/run/docs/authenticating/service-to-service) · [Administration guide](administration.md)
 
 For Firestore Enterprise with MongoDB compatibility, use a connection per database. The Go driver accepts the Firestore URI with load balancing, TLS, retryable writes disabled, and GCP machine OIDC. The gateway uses the Cloud Run service identity and discovers names with empty filters. [Firestore connection instructions](https://cloud.google.com/firestore/mongodb-compatibility/docs/connect) · [Command compatibility](https://cloud.google.com/firestore/mongodb-compatibility/docs/behavior-differences)
 
@@ -27,6 +36,7 @@ For Firestore Enterprise with MongoDB compatibility, use a connection per databa
 | Method and path | Description | Example response |
 | --- | --- | --- |
 | `GET /health` | Service liveness, independent of database availability | `{"status":"ok"}` |
+| `GET /ready` | Catalog readiness, independent of source availability | `{"status":"ready"}` |
 | `GET /version` | Version and source revision embedded at build time | `{"version":"0.1.0","revision":"abc1234"}` |
 | `GET /api/v1/connections` | Configured connection IDs in sorted order | `{"connections":["demo"]}` |
 | `GET /api/v1/connections/demo/databases` | Available, allowed databases for connection `demo` | `{"databases":["analytics"]}` |
@@ -34,7 +44,17 @@ For Firestore Enterprise with MongoDB compatibility, use a connection per databa
 | `POST /api/v1/schema` | Sample the output of an optional aggregation pipeline | `{"fields":[{"name":"region","type":"TEXT"}]}` |
 | `POST /api/v1/query` | Run the pipeline and return values in the requested field order | `{"fields":["region","total"],"rows":[["west",12]]}` |
 
+In the split deployment, `/health`, `/ready` and `/version` are available on the private gateway. The public reporting service exposes the five `/api/v1` operations listed above and `/mcp`. It returns HTTP 404 for browser login, session and admin paths.
+
 Both POST routes accept a single JSON object with `Content-Type: application/json`. Supply the connection ID, database and collection exactly as configured. The optional `pipeline` is an array of aggregation stages. For queries, supply a nonempty `fields` array. Schema field names can be passed directly to the query.
+
+### Check dependencies
+
+- `GET /ready` checks the catalog with a two-second timeout. It returns HTTP 200 on success or HTTP 503 with `catalog_unavailable`. Static installations without a catalog return ready. This check never contacts a reporting source.
+- Owners can use `GET /api/v1/admin/readiness` from the portal for the same check. For a saved source, send `POST /api/v1/admin/connections/demo/test` with `Content-Type: application/json`, `X-MLC-Request: console` and body `{}`. The connection ID comes from the path. Supplying a URI or a namespace in the body returns HTTP 400.
+- The source test attempts a read of one allowed collection per database under a shared five-second deadline. A successful response such as `{"status":"ready","databases":2}` reports the number of databases tested. The response omits rows and credentials. Empty collections can pass. An unknown connection returns HTTP 404, a busy probe returns HTTP 429 and a failed source check returns HTTP 503 with `source_unavailable`. Use the response's request ID for [diagnostics](diagnostics.md).
+
+Owners can read the newest 100 events at `GET /api/v1/admin/audit` and change retention for future records at `PUT /api/v1/admin/audit`. [Audit fields and examples](audit.md)
 
 ### Sample a schema
 
@@ -127,7 +147,7 @@ Owners and editors can preview and publish from the console. Send a JSON object 
 
 To publish, add a unique `id` to the same request and send it to `POST /api/v1/admin/workspace/open`. The gateway samples the pipeline, validates the declared output and creates a managed dataset. The catalog write has a separate five-second budget within the request deadline. A successful response is HTTP 201 with `datasetId` and `url`. Repeating the same publication returns its link with HTTP 200. Reusing an ID for a different definition returns HTTP 409. All console roles can retrieve a saved link with `GET /api/v1/admin/workspace/looker/{id}`. Opening the link requires a separate reporting grant to read fields and rows.
 
-The public console origin accepts scoped reporting keys in `X-MLC-Token` on the connections, databases, collections, schema and query endpoints. The private gateway checks the key and current grants on each operation. [Team roles and password initialization](administration.md)
+The public reporting origin accepts scoped reporting keys in `X-MLC-Token` on the connections, databases, collections, schema and query endpoints. The private gateway checks the key and current grants on each operation. [Team roles and password initialization](administration.md)
 
 ### Explain a workspace pipeline
 
@@ -135,7 +155,7 @@ Owners and editors can send the same JSON body as preview to `POST /api/v1/admin
 
 ## MCP transport and key management
 
-`POST /mcp` serves Streamable HTTP JSON-RPC using the MCP key as an HTTP bearer credential. Clients negotiate a protocol version with `initialize`, then use `tools/list` and `tools/call`. The hosted console forwards requests to its private gateway. Host the endpoint behind HTTPS for remote clients. [Tool arguments, permissions and examples](mcp.md)
+`POST /mcp` serves Streamable HTTP JSON-RPC using the MCP key as an HTTP bearer credential. Clients negotiate a protocol version with `initialize`, then use `tools/list` and `tools/call`. The public reporting service forwards requests to the private gateway. Host the endpoint behind HTTPS for remote clients. [Tool arguments, permissions and examples](mcp.md)
 
 | Owner endpoint | Request or result |
 | --- | --- |

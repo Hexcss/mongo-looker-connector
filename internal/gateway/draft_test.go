@@ -34,6 +34,7 @@ func (c *memoryDraftCatalog) GetQueryDraft(_ context.Context, id string) (contro
 
 func TestAgentDraftReview(t *testing.T) {
 	t.Setenv("MLC_LOOKER_GATEWAY_ORIGIN", "https://gateway.example")
+	t.Setenv("MLC_ADMIN_ORIGIN", "")
 	s := Server{mux: http.NewServeMux(), connections: map[string]connection{"demo": {generation: "one", databases: map[string][]string{"sales": {"orders", "customers"}}}}}
 	c := &memoryDraftCatalog{drafts: map[string]control.QueryDraft{}}
 	s.EnableAdmin(c, func(context.Context, string) bool { return true }, http.NotFoundHandler())
@@ -67,6 +68,10 @@ func TestAgentDraftReview(t *testing.T) {
 	save(token, pipeline, 201)
 	if len(c.drafts) != 1 || draft.ReviewURL != "https://gateway.example/admin/#workspace?draft="+draft.ID || c.drafts[draft.ID].PipelineText != pipeline || c.drafts[draft.ID].CreatorID != token.ID {
 		t.Fatal("draft retry, pipeline order or review URL changed")
+	}
+	t.Setenv("MLC_ADMIN_ORIGIN", "https://admin.example")
+	if err := json.Unmarshal([]byte(save(token, pipeline, 201)), &draft); err != nil || draft.ReviewURL != "https://admin.example/admin/#workspace?draft="+draft.ID {
+		t.Fatal("draft link must use the admin origin in split deployments")
 	}
 	c.saveErr = control.ErrDraftQuota
 	if body := save(token, pipeline, 429); !strings.Contains(body, "draft_quota") {

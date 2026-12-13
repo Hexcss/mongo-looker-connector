@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.15.0)
+
+- Deploy a [production workspace](deploy/terraform/production/README.md) independently with private gateway IAM, IAP for administration, pinned sources, a separate Firestore catalog and explicit service limits.
+- **Sandbox sign-in changes.** Use the [local launcher](deploy/sandbox/README.md) for operator or team access. Existing Looker Studio and MCP clients keep the reporting URL and scoped keys. The public URL no longer serves the console.
+- Test a source from **Connections**. Review catalog health, recent changes, actor IDs and retention in the owner-only **Operations** page. Both catalog backends support the [audit history](docs/audit.md).
+- Monitor private readiness, latency, HTTP errors and dependency failures. Route notifications to Pub/Sub and optional on-call channels. Follow the [recovery and rollback guide](docs/operations.md) before downgrading. Combined images predating v0.15 cannot serve the public reporting-only command.
+
 ## [0.14.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.14.0)
 
 - Preview the datasets, joins, schema changes and reporting or MCP grants affected by an edit. Owners can see partial access and direct collection grants that expose additional fields.

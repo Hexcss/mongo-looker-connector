@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -63,8 +64,9 @@ func (s *Server) createMCPDraft(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	auditSuccess(r, id, "")
 	path := "/admin/#workspace?draft=" + id
-	if origin := os.Getenv("MLC_LOOKER_GATEWAY_ORIGIN"); gatewayOrigin.MatchString(origin) {
+	if origin := cmp.Or(os.Getenv("MLC_ADMIN_ORIGIN"), os.Getenv("MLC_LOOKER_GATEWAY_ORIGIN")); gatewayOrigin.MatchString(origin) {
 		path = origin + path
 	}
 	reply(w, 201, map[string]string{"id": id, "reviewUrl": path})
@@ -104,7 +106,7 @@ func (s *Server) enableQueryDrafts() {
 		}
 		reply(w, 200, d)
 	})
-	s.mux.HandleFunc("DELETE "+base+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+	s.mux.HandleFunc("DELETE "+base+"/{id}", s.audited("draft.delete", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if !draftID.MatchString(id) {
 			invalidRequest(w)
@@ -114,6 +116,7 @@ func (s *Server) enableQueryDrafts() {
 			controlError(w, err)
 			return
 		}
+		auditSuccess(r, id, "")
 		w.WriteHeader(204)
-	})
+	}))
 }

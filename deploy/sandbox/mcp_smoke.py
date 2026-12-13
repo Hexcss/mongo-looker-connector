@@ -9,7 +9,8 @@ from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
-from report_smoke import request, sandbox_clients
+from audit_smoke import events, successful
+from report_smoke import deny_portal, request, sandbox_clients
 
 BASE = "/api/v1/admin/"
 SETTINGS = BASE + "mcp"
@@ -86,13 +87,14 @@ def main():
             cleanup.callback(manage, "PUT", SETTINGS, {"enabled": False})
 
         def issue(grants, **permissions):
-            item = manage("POST", KEYS, {"label": label, "expiresAt": expiry(900), "grants": grants, **permissions}, 201)
+            item = manage("POST", KEYS, {"label": label + "-key", "expiresAt": expiry(900), "grants": grants, **permissions}, 201)
             path = KEYS + "/" + item["token"]["id"]
             cleanup.callback(manage, "DELETE", path, None, 204)
             return Client(endpoint.netloc, item["secret"]), path
 
         agent, key_path = issue([source], allowPublish=True, allowDrafts=True)
         agent.initialize()
+        deny_portal(endpoint.netloc, agent.headers)
         require(agent.tools() >= {"get_schema", "run_query", "explain_query", "save_query_draft", "publish_dataset"},
                 "Missing agent authoring tools")
         require(agent.call("list_connections", {}) == {"connections": ["demo"]}, "Scope did not restrict connection discovery")
@@ -165,7 +167,20 @@ def main():
             require("publish_dataset" in agent.tools(), "Active credential did not resume")
         manage("DELETE", key_path, status=204)
         agent.rpc("tools/list", {}, 401)
-        print("Expiration, revocation and rejection in previously initialized clients passed.", flush=True)
+        agent.rpc("tools/call", {"name": "publish_dataset", "arguments": publish}, 401)
+        dataset = next(d for d in manage("GET", BASE + "datasets")["datasets"] if d["id"] == label)
+        actor = key_path.rsplit("/", 1)[1]
+        rows = events(manage("GET", BASE + "audit"), label + "-key", "order-001", "$sort", "$limit",
+                      agent.headers["Authorization"].removeprefix("Bearer "),
+                      reader.headers["Authorization"].removeprefix("Bearer "))
+        published_events = successful(rows, actor, "mcp.publish", label, dataset["revision"])
+        revoked = successful(rows, "operator", "mcp.revoke", actor)
+        require(len(published_events) == 2 and rows.index(revoked[0]) < rows.index(published_events[0]),
+                "Expected only initial publication and its idempotent retry before revocation")
+        require(any(row["actorId"] == actor and row["action"] == "mcp.publish" and
+                    row["outcome"] == "failure" and not row["resourceId"] and not row["revision"] for row in rows),
+                "Missing redacted publication conflict")
+        print("Expiration, revocation, denied publication and retained key attribution passed.", flush=True)
     require(manage("GET", SETTINGS)["enabled"] == settings["enabled"], "Initial MCP setting was not restored")
     print("Removed test data, revoked temporary keys and restored the gateway setting.")
 

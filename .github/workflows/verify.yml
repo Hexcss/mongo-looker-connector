@@ -72,9 +72,9 @@ jobs:
           asset=mongo-looker-connector-linux-amd64.tar.gz
           mkdir "$work/previous" "$work/current"
           curl --fail --silent --show-error --location --retry 3 \
-            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v0.13.0/$asset" \
+            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v0.14.0/$asset" \
             --output "$work/previous/$asset"
-          echo "29343b1daf55f61750471149608589f74adf4e40cb22ef1ca129b3e004075329  $asset" > "$work/previous/SHA256SUMS"
+          echo "fef77070e8f3964074d64f7bccfafec8d386d51e42d258d702794f55b127e5b0  $asset" > "$work/previous/SHA256SUMS"
           (cd "$work/previous" && sha256sum --check --strict SHA256SUMS)
           image="mongo-looker-connector:$(cat VERSION)"
           docker build --build-arg "REVISION=$GITHUB_SHA" -t "$image" .
@@ -101,8 +101,12 @@ jobs:
         run: |
           terraform -chdir=deploy/terraform/sandbox test -test-directory=plan-tests -no-color
           terraform -chdir=deploy/terraform/gateway test -test-directory=plan-tests -no-color
+          terraform -chdir=deploy/terraform/modules/operations test -no-color
+          terraform -chdir=deploy/terraform/rehearsal test -test-directory=plan-tests -no-color
+          terraform -chdir=deploy/terraform/production test -test-directory=plan-tests -no-color
+          python3 -B -m unittest discover -s deploy/terraform/production -p '*_test.py'
       - name: Verify the loopback console launcher
-        run: python3 -B deploy/sandbox/console_test.py
+        run: python3 -B -m unittest discover -s deploy/sandbox -p '*_test.py'
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22

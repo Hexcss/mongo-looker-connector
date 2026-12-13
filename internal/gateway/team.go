@@ -151,11 +151,11 @@ func (s *Server) enableTeam(store control.TeamStore) {
 		slices.SortFunc(list, func(a, b control.Account) int { return strings.Compare(a.Email, b.Email) })
 		reply(w, 200, map[string]any{"users": list})
 	})
-	s.mux.HandleFunc("POST /api/v1/admin/bootstrap-owner", s.createAccount)
-	s.mux.HandleFunc("POST /api/v1/admin/users", s.createAccount)
-	s.mux.HandleFunc("PUT /api/v1/admin/users/{id}", s.modifyAccount)
-	s.mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-password", s.modifyAccount)
-	s.mux.HandleFunc("POST /api/v1/admin/password", s.changePassword)
+	s.mux.HandleFunc("POST /api/v1/admin/bootstrap-owner", s.audited("user.bootstrap", s.createAccount))
+	s.mux.HandleFunc("POST /api/v1/admin/users", s.audited("user.create", s.createAccount))
+	s.mux.HandleFunc("PUT /api/v1/admin/users/{id}", s.audited("user.update", s.modifyAccount))
+	s.mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-password", s.audited("user.reset_password", s.modifyAccount))
+	s.mux.HandleFunc("POST /api/v1/admin/password", s.audited("user.password", s.changePassword))
 }
 
 func loginBusy(w http.ResponseWriter) {
@@ -188,6 +188,7 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	auditSuccess(r, a.ID, a.Revision)
 	reply(w, 201, map[string]any{"user": a, "temporaryPassword": password})
 }
 
@@ -226,6 +227,7 @@ func (s *Server) modifyAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if a.Role == body.Role && a.Disabled == *body.Disabled {
+			auditSuccess(r, a.ID, a.Revision)
 			reply(w, 200, map[string]any{"user": a})
 			return
 		}
@@ -252,6 +254,7 @@ func (s *Server) modifyAccount(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	auditSuccess(r, a.ID, a.Revision)
 	result["user"] = a
 	reply(w, 200, result)
 }
@@ -284,5 +287,6 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	auditSuccess(r, a.ID, a.Revision)
 	w.WriteHeader(http.StatusNoContent)
 }
