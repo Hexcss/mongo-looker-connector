@@ -1,4 +1,5 @@
 mock_provider "google" {}
+mock_provider "time" {}
 
 override_data {
   target = data.google_project.current
@@ -127,6 +128,7 @@ run "independent_production" {
         { id = "sales", uriEnv = "MONGODB_URI_1", databases = { revenue = ["orders", "zones"] } }
       ]) &&
       google_firestore_database.catalog.delete_protection_state == "DELETE_PROTECTION_ENABLED" &&
+      time_sleep.catalog_grant.create_duration == "210s" &&
       google_firestore_database.catalog.point_in_time_recovery_enablement == "POINT_IN_TIME_RECOVERY_ENABLED" &&
       google_firestore_field.ttl["auditEvents"].field == "expiresAt"
     )

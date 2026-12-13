@@ -5,6 +5,10 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 8.0"
     }
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.13"
+    }
   }
   backend "gcs" {
     prefix = "sandbox/operations-rehearsal"
@@ -104,6 +108,17 @@ resource "google_project_iam_member" "writer" {
   }
 }
 
+# Firestore can intermittently deny a newly granted writer. Wait once per
+# grant before starting Cloud Run, leaving ordinary image rollouts unaffected.
+resource "time_sleep" "catalog_grant" {
+  create_duration = "210s"
+  depends_on      = [google_project_iam_member.writer]
+
+  lifecycle {
+    replace_triggered_by = [google_project_iam_member.writer]
+  }
+}
+
 resource "google_project_iam_member" "fixture" {
   project = var.project_id
   role    = "roles/datastore.viewer"
@@ -138,7 +153,7 @@ resource "google_cloud_run_v2_service" "gateway" {
   invoker_iam_disabled = false
   deletion_protection  = false
   depends_on = [
-    google_project_iam_member.writer, google_project_iam_member.fixture,
+    time_sleep.catalog_grant, google_project_iam_member.fixture,
     google_secret_manager_secret_iam_member.managed,
   ]
   template {

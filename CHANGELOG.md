@@ -2,7 +2,7 @@
 
 ## [v1.0.0-rc.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.1) (prerelease)
 
-- Wait for Firestore catalog reads and a disposable atomic write before serving traffic. [Diagnose startup delays](docs/operations.md#firestore-startup).
+- Check Firestore reads, a disposable atomic write and authenticated proxy access before serving traffic. Cloud operators should run `terraform init` and allow 210 seconds for the initial grant wait. [Diagnose startup delays](docs/operations.md#firestore-startup).
 - Reuse managed MongoDB clients across requests with the same source revision and credential. Recheck the credential even on a cached dataset read. Bound idle retention and [measure connection reuse](docs/capacity.md#sustained-filtering).
 
 - Recognize release candidate tags in the standalone installer and release checks. Keep the private administration and reporting listeners separate when rolling back to v0.17.0.
