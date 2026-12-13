@@ -28,7 +28,7 @@ const cookieName = "__Host-mlc-session"
 const maxBody = 256 << 10
 
 var key = regexp.MustCompile("^[a-zA-Z0-9_-]{43}$")
-var privatePath = regexp.MustCompile(`^/api/v1/admin/(mcp(/tokens(/[a-f0-9]{32})?)?|(connections|datasets|tokens)(/[A-Za-z0-9_-]{1,64})?|users(/[a-f0-9]{64}(/reset-password)?)?|preview|me|password|bootstrap-owner|workspace/(open|preview|explain|drafts(/[0-9a-f]{64})?|looker/[A-Za-z0-9_-]{1,64}))$`)
+var privatePath = regexp.MustCompile(`^/api/v1/admin/(impact|tokens/[a-f0-9]{32}/rotate|mcp(/tokens(/[a-f0-9]{32})?)?|(connections|datasets|tokens)(/[A-Za-z0-9_-]{1,64})?|users(/[a-f0-9]{64}(/reset-password)?)?|preview|me|password|bootstrap-owner|workspace/(open|preview|explain|drafts(/[0-9a-f]{64})?|looker/[A-Za-z0-9_-]{1,64}))$`)
 
 //go:embed login.html
 var landing string
