@@ -4,22 +4,24 @@ import (
 	"cmp"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 )
 
 func (s *Server) enableMCPAdministration() {
 	s.mux.HandleFunc("GET /api/v1/admin/mcp", s.mcpSettings)
-	s.mux.HandleFunc("PUT /api/v1/admin/mcp", s.mcpSettings)
+	s.mux.HandleFunc("PUT /api/v1/admin/mcp", s.audited("mcp.update", s.mcpSettings))
 	s.mux.HandleFunc("GET /api/v1/admin/mcp/tokens", s.mcpTokens)
-	s.mux.HandleFunc("POST /api/v1/admin/mcp/tokens", s.issueMCPToken)
-	s.mux.HandleFunc("PUT /api/v1/admin/mcp/tokens/{id}", s.setMCPTokenExpiry)
-	s.mux.HandleFunc("DELETE /api/v1/admin/mcp/tokens/{id}", func(w http.ResponseWriter, r *http.Request) {
+	s.mux.HandleFunc("POST /api/v1/admin/mcp/tokens", s.audited("mcp.issue", s.issueMCPToken))
+	s.mux.HandleFunc("PUT /api/v1/admin/mcp/tokens/{id}", s.audited("mcp.expiry", s.setMCPTokenExpiry))
+	s.mux.HandleFunc("DELETE /api/v1/admin/mcp/tokens/{id}", s.audited("mcp.revoke", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.admin.store.RevokeMCPToken(r.Context(), r.PathValue("id")); err != nil {
 			controlError(w, err)
 			return
 		}
+		auditSuccess(r, r.PathValue("id"), "")
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 }
 
 func (s *Server) mcpSettings(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +46,9 @@ func (s *Server) mcpSettings(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		controlError(w, err)
 		return
+	}
+	if r.Method == http.MethodPut {
+		auditSuccess(r, "mcp", strconv.FormatBool(enabled))
 	}
 	result := map[string]any{"enabled": enabled}
 	if origin := cmp.Or(os.Getenv("MLC_MCP_ORIGIN"), os.Getenv("MLC_LOOKER_GATEWAY_ORIGIN")); gatewayOrigin.MatchString(origin) {
@@ -86,6 +91,7 @@ func (s *Server) issueMCPToken(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	auditSuccess(r, token.ID, "")
 	reply(w, http.StatusCreated, map[string]any{"token": publicToken(token), "secret": secret})
 }
 
@@ -100,5 +106,6 @@ func (s *Server) setMCPTokenExpiry(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	auditSuccess(r, r.PathValue("id"), "")
 	w.WriteHeader(http.StatusNoContent)
 }

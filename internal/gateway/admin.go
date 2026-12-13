@@ -34,31 +34,34 @@ func (s *Server) EnableAdmin(store catalog, verify func(context.Context, string)
 	s.enableWorkspace()
 	s.enableMCPAdministration()
 	s.mux.HandleFunc("GET /api/v1/admin/me", s.accountInfo)
+	s.mux.HandleFunc("GET /api/v1/admin/audit", s.auditHistory)
+	s.mux.HandleFunc("PUT /api/v1/admin/audit", s.audited("audit.retention", s.setAuditRetention))
 	s.mux.HandleFunc("GET /api/v1/admin/readiness", s.readiness)
 	s.mux.HandleFunc("POST /api/v1/admin/connections/{id}/test", s.testConnection)
 	s.mux.Handle("GET /admin/", http.StripPrefix("/admin", ui))
 	s.mux.HandleFunc("GET /api/v1/admin/connections", s.adminConnections)
-	s.mux.HandleFunc("POST /api/v1/admin/connections", s.saveConnection)
-	s.mux.HandleFunc("PUT /api/v1/admin/connections/{id}", s.saveConnection)
-	s.mux.HandleFunc("DELETE /api/v1/admin/connections/{id}", s.deleteConnection)
+	s.mux.HandleFunc("POST /api/v1/admin/connections", s.audited("connection.create", s.saveConnection))
+	s.mux.HandleFunc("PUT /api/v1/admin/connections/{id}", s.audited("connection.update", s.saveConnection))
+	s.mux.HandleFunc("DELETE /api/v1/admin/connections/{id}", s.audited("connection.delete", s.deleteConnection))
 	s.mux.HandleFunc("POST /api/v1/admin/preview", s.report)
 	s.mux.HandleFunc("POST /api/v1/admin/impact", s.changeImpact)
 	s.mux.HandleFunc("GET /api/v1/admin/datasets", s.adminDatasets)
-	s.mux.HandleFunc("POST /api/v1/admin/datasets", s.saveDataset)
+	s.mux.HandleFunc("POST /api/v1/admin/datasets", s.audited("dataset.create", s.saveDataset))
 	s.mux.HandleFunc("POST /api/v1/admin/datasets/validate", s.validatePublication)
-	s.mux.HandleFunc("PUT /api/v1/admin/datasets/{id}", s.saveDataset)
-	s.mux.HandleFunc("DELETE /api/v1/admin/datasets/{id}", s.deleteDataset)
+	s.mux.HandleFunc("PUT /api/v1/admin/datasets/{id}", s.audited("dataset.update", s.saveDataset))
+	s.mux.HandleFunc("DELETE /api/v1/admin/datasets/{id}", s.audited("dataset.delete", s.deleteDataset))
 	s.mux.HandleFunc("GET /api/v1/admin/tokens", s.adminTokens)
-	s.mux.HandleFunc("POST /api/v1/admin/tokens", s.issueToken)
-	s.mux.HandleFunc("PUT /api/v1/admin/tokens/{id}", s.setReportingTokenExpiry)
-	s.mux.HandleFunc("POST /api/v1/admin/tokens/{id}/rotate", s.rotateReportingToken)
-	s.mux.HandleFunc("DELETE /api/v1/admin/tokens/{id}", func(w http.ResponseWriter, r *http.Request) {
+	s.mux.HandleFunc("POST /api/v1/admin/tokens", s.audited("reporting.issue", s.issueToken))
+	s.mux.HandleFunc("PUT /api/v1/admin/tokens/{id}", s.audited("reporting.expiry", s.setReportingTokenExpiry))
+	s.mux.HandleFunc("POST /api/v1/admin/tokens/{id}/rotate", s.audited("reporting.rotate", s.rotateReportingToken))
+	s.mux.HandleFunc("DELETE /api/v1/admin/tokens/{id}", s.audited("reporting.revoke", func(w http.ResponseWriter, r *http.Request) {
 		if err := store.Revoke(r.Context(), r.PathValue("id")); err != nil {
 			controlError(w, err)
 			return
 		}
+		auditSuccess(r, r.PathValue("id"), "")
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 }
 
 type connectionInfo struct {
@@ -201,6 +204,7 @@ func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request) {
 	if create {
 		status = http.StatusCreated
 	}
+	auditSuccess(r, c.ID, c.Revision)
 	reply(w, status, s.info(c))
 }
 func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
@@ -223,6 +227,7 @@ func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	auditSuccess(r, id, in.Revision)
 	w.WriteHeader(204)
 }
 
