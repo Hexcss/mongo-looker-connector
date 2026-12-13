@@ -109,7 +109,7 @@ On `POST /api/v1/query`, add `"dateRange":{"field":"orderedAt","startDate":"2026
 
 ## Managed datasets
 
-Signed-in operators use `GET /api/v1/admin/datasets` to list definitions and `POST` on the same path to publish one. Update or delete with `PUT` or `DELETE /api/v1/admin/datasets/{id}` and the current `revision`. To grant dataset access, include `{"datasetId":"order-amounts","fields":["orderId","sales"]}` in the token's `grants` array.
+Signed-in operators use `GET /api/v1/admin/datasets` to list definitions and `POST` on the same path to publish one. Update or delete with `PUT` or `DELETE /api/v1/admin/datasets/{id}` and the current `revision`. Use the separate [grant revision](#issue-a-scoped-key) when approving access to a dataset.
 
 Reporting clients discover the virtual connection `@datasets` and database `published` under the usual discovery endpoints. Pass the dataset ID as the collection to `/schema` and `/query`. The published schema response includes `stableChartOrder: true` when the gateway can preserve row order across Looker field batches. Dataset queries accept a `filters` object containing exact scalar matches on granted fields. When the dataset schema includes `"stableChartOrder":true`, send `"chartOrder":true` to `/query` to preserve the published ranking with deterministic row ties across field batches. Omit a caller-supplied sort for this mode. [Examples, field types, revision semantics and cache headers](datasets.md)
 
@@ -133,6 +133,18 @@ Send the [dataset definition](datasets.md#publish-a-view) to `POST /api/v1/admin
 
 The count and empty flag describe the tested result. Missing fields are checked across the unfiltered publication. Incompatible values return 400. An oversized result returns 413. Neither request saves a partial result. [Publication limits and remedies](datasets.md#validate-a-publication)
 
+### Issue a scoped key
+
+Owners and operators can issue a reporting key with `POST /api/v1/admin/tokens` or an [agent key](#mcp-transport-and-key-management) with `POST /api/v1/admin/mcp/tokens`. Include the opaque `grantRevision` from the exact entry reviewed for each grant. Read a raw collection’s value from the matching connection in `GET /api/v1/admin/connections` and a dataset’s value from `GET /api/v1/admin/datasets`. A dataset whose source has been replaced needs republication before granting access.
+
+For example, to issue a reporting key for two dataset fields, substitute the reviewed dataset’s value in this request.
+
+```json
+{"label":"Order totals","grants":[{"datasetId":"order-amounts","fields":["orderId","sales"],"grantRevision":"<dataset-grant-revision>"}]}
+```
+
+A raw grant such as `{"connectionId":"shop","database":"sales","collection":"orders","grantRevision":"<connection-grant-revision>"}` permits direct access to every field in the collection. Missing or outdated grant revisions return HTTP 409 (`approval_required`) without issuing a key. Refresh the catalog and review the new definitions before resubmitting. HTTP 201 returns `token` and a one-time `secret`.
+
 ### Rotate reporting credentials
 
 Owners can include a future RFC 3339 `expiresAt` when issuing a key, or send `{"expiresAt":"2030-01-01T00:00:00Z"}` to `PUT /api/v1/admin/tokens/{id}` for an active key. Success returns 204. Omitting expiration on initial issuance keeps the key undated.
@@ -141,9 +153,24 @@ Owners can include a future RFC 3339 `expiresAt` when issuing a key, or send `{"
 
 For stale grants, review `staleGrants` from `GET /api/v1/admin/tokens` and the current definitions. Submit the full approved subset in `grants` and the returned `approval` value. A changed review or inactive key returns 409. Adding a namespace or dataset field returns 400. Unrelated grants still work on the original key. Call `DELETE /api/v1/admin/tokens/{id}` to revoke it after verification.
 
+## Team accounts
+
+Owners use the account’s `revision` from `GET /api/v1/admin/users` to update another member. Role, status and password changes replace this value.
+
+| Request | JSON body |
+| --- | --- |
+| `PUT /api/v1/admin/users/{id}` | `{"role":"editor","disabled":false,"revision":"<reviewed-revision>"}` |
+| `POST /api/v1/admin/users/{id}/reset-password` | `{"revision":"<reviewed-revision>"}` |
+
+A missing or blank revision returns HTTP 400. A stale revision returns HTTP 409 even when the requested settings match the latest values. Refresh the account and review it before retrying.
+
+Temporary passwords expire 24 hours after issuance, including bootstrap, recovery and resets. The account’s `temporaryPasswordExpiresAt` shows the UTC deadline, which also ends any pending password-change session. Reset any pre-upgrade temporary password without a deadline because it counts as expired.
+
 ## Query workspace
 
-Owners and editors can preview and publish from the console. Send a JSON object with `connectionId`, `database`, `collection` and the literal read-only `pipeline` array to `POST /api/v1/admin/workspace/preview`. The result contains typed `fields` and up to 50 `rows` in field order.
+Owners and editors can preview and publish from the console. Send a JSON object with `connectionId`, `database`, `collection` and the literal read-only `pipeline` array to `POST /api/v1/admin/workspace/preview`. The result contains typed `fields`, up to 50 `rows` in field order and a `filterableFields` array of field names. The array can be empty. Only fields sampled consistently as strings, finite numbers or booleans qualify for suggested `$match` filters.
+
+Both workspace preview and `POST /api/v1/admin/preview` sample up to 100 rows and return the first 50 normalized rows using managed chart ordering on physical collections. Public raw schema and query requests retain their existing ordering.
 
 To publish, add a unique `id` to the same request and send it to `POST /api/v1/admin/workspace/open`. The gateway samples the pipeline, validates the declared output and creates a managed dataset. The catalog write has a separate five-second budget within the request deadline. A successful response is HTTP 201 with `datasetId` and `url`. Repeating the same publication returns its link with HTTP 200. Reusing an ID for a different definition returns HTTP 409. All console roles can retrieve a saved link with `GET /api/v1/admin/workspace/looker/{id}`. Opening the link requires a separate reporting grant to read fields and rows.
 
@@ -161,9 +188,9 @@ Owners and editors can send the same JSON body as preview to `POST /api/v1/admin
 | --- | --- |
 | `GET /api/v1/admin/mcp` | Returns `enabled` and the configured public `endpoint` when available. |
 | `PUT /api/v1/admin/mcp` | Set `{"enabled":true}` or `false`. |
-| `GET /api/v1/admin/mcp/tokens` | Lists key metadata. |
-| `POST /api/v1/admin/mcp/tokens` | Supply `label`, `grants`, future RFC 3339 `expiresAt`, and optional booleans `allowDrafts` and `allowPublish`. The creation response includes the one-time `secret`. |
+| `GET /api/v1/admin/mcp/tokens` | Lists key metadata. For unexpired, unrevoked keys, optional `staleGrants` identifies ineffective grants even when MCP is paused. If it contains every grant, the key has no current data access. |
+| `POST /api/v1/admin/mcp/tokens` | Supply `label`, [reviewed grants](#issue-a-scoped-key), future RFC 3339 `expiresAt`, and optional booleans `allowDrafts` and `allowPublish`. The creation response includes the one-time `secret`. |
 | `PUT /api/v1/admin/mcp/tokens/{id}` | Set a new future `expiresAt` on an active key. |
 | `DELETE /api/v1/admin/mcp/tokens/{id}` | Revoke the key. |
 
-Owners and editors can list the 50 newest drafts with `GET /api/v1/admin/workspace/drafts`, open one with `GET /api/v1/admin/workspace/drafts/{id}`, and discard it with `DELETE` on the same path. New list and detail records include `creatorId` (the public MCP key ID) and `expiresAt`. The gateway admits up to 10 active drafts per key and 50 per workspace. A distinct save at capacity returns a tool error with code `draft_quota`. New drafts expire after 30 days. An identical save during this period returns the original draft and preserves its expiration.
+Owners and editors can list the 50 newest drafts with `GET /api/v1/admin/workspace/drafts`, open one with `GET /api/v1/admin/workspace/drafts/{id}`, and discard it with `DELETE` on the same path. New list and detail records include `creatorId` (the public MCP key ID) and `expiresAt`. The gateway admits up to 10 active drafts per key and 50 per workspace. A distinct save at capacity returns a tool error with code `draft_quota`. New drafts expire after 30 days. The first save and identical retries return only `id` and `reviewUrl`. A retry preserves the original draft’s expiration while it exists.

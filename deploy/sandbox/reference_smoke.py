@@ -7,6 +7,7 @@ from contextlib import ExitStack
 
 from benchmark_seed import order, ORDER_COUNT
 from report_smoke import request, sandbox_clients
+from reviewed_grants import reviewed_grants
 
 
 def verify_sparse_chart(host, headers, namespace):
@@ -61,7 +62,8 @@ def verify():
     assert stats["rowLimit"] == 50 and stats["documentsExamined"] >= len(expected), stats
     with ExitStack() as cleanup:
         def issue(grants):
-            response = request(host, "POST", "/api/v1/admin/tokens", admin, {"label": name, "grants": grants}, 201)
+            reviewed = reviewed_grants(grants, lambda path: request(host, "GET", "/api/v1/admin/" + path, admin))
+            response = request(host, "POST", "/api/v1/admin/tokens", admin, {"label": name, "grants": reviewed}, 201)
             cleanup.callback(request, host, "DELETE", "/api/v1/admin/tokens/" + response["token"]["id"], admin, None, 204)
             return {**transport, "X-MLC-Token": response["secret"]}
 

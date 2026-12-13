@@ -70,9 +70,13 @@ def notifications(messages, failures):
             labels = (incident.get("resource") or {}).get("labels") or {}
             if incident["state"] != "open" or labels.get("service_name", DRILL) != DRILL:
                 continue
+            # A second failure can notify the same open incident. Pub/Sub
+            # keeps the original publication time even on redelivery.
+            message = item["message"]
+            published = timestamp(message["publishTime"]) if "publishTime" in message else int(incident["started_at"])
             for name, failed_at in failures.items():
                 if (incident["policy_name"] == "mlc-sandbox / " + name
-                        and -5 <= int(incident["started_at"]) - failed_at <= 900):
+                        and -5 <= published - failed_at <= 900):
                     matched.add(name)
         except (ValueError, KeyError, TypeError, AttributeError):
             continue  # Ignore unrelated notifications without printing their content.
@@ -114,7 +118,7 @@ def verify(cloud, region, ids, timeout):
                 print("Verified four Cloud Logging request IDs, dependency errors and subsequent recovery.", flush=True)
         if len(failures) == 2 and len(delivered) < 2:
             messages = cloud("pubsub", "subscriptions", "pull", "mlc-sandbox-incidents", "--no-auto-ack",
-                             "--limit=50", "--format=json(message.data)")
+                             "--limit=50", "--format=json(message.data,message.publishTime)")
             for name in sorted(notifications(messages, failures) - delivered):
                 delivered.add(name)
                 print(f"Verified a fresh {name} policy notification without acknowledging it.", flush=True)

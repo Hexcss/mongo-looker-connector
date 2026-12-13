@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1)
+
+- Protect team changes, password resets and new reporting and MCP grants against stale approvals. Existing reporting keys retain their scopes. API clients must now send the [reviewed revisions](docs/api.md).
+- Expire temporary credentials and activation sessions after 24 hours. Reset unused temporary passwords issued before upgrade. Require primary reads and journaled majority writes for [MongoDB catalogs](deploy/selfhost/README.md).
+- Match workspace and published row ordering, infer types from the same sample and limit suggested comparisons to supported BSON types. Both connector variants reject mismatched report columns.
+- Distinguish stale MCP grants from key status, document draft retries and alert independently on incomplete audit writes.
+
 ## [0.16.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.0)
 
 - Check a Looker Studio [deployment, saved pipeline and scoped grants](docs/setup-check.md) before building a chart.

@@ -7,30 +7,36 @@ import { Button, ActionForm, Alert, Badge, Empty, Icon, Modal, PageHeading } fro
 import { InventoryTable } from './InventoryTable';
 import { RotateToken } from './RotateToken';
 
+type Reviewed<T> = T & { grantRevision: string };
+
 export function IssueToken({ items, close, issued, mcp = false }: { items: Connection[]; close: () => void; issued: (secret: string) => void; mcp?: boolean }) {
   const [label, setLabel] = useState('');
   const [allowDrafts, setAllowDrafts] = useState(false);
   const [allowPublish, setAllowPublish] = useState(false);
   const [dated, setDated] = useState(mcp);
   const [expires, setExpires] = useState(defaultExpiry);
-  const [selected, setSelected] = useState<CollectionGrant[]>([]);
-  const [datasetGrants, setDatasetGrants] = useState<DatasetGrant[]>([]);
+  const [selected, setSelected] = useState<Reviewed<CollectionGrant>[]>([]);
+  const [datasetGrants, setDatasetGrants] = useState<Reviewed<DatasetGrant>[]>([]);
   const datasets = useList<Dataset>('datasets', 0);
-  function toggleField(datasetId: string, field: string, checked: boolean) {
+  function toggleField(dataset: Dataset, field: string, checked: boolean) {
+    const { id: datasetId, grantRevision } = dataset;
+    if (!grantRevision) return;
     setDatasetGrants(current => {
       const existing = current.find(item => item.datasetId === datasetId);
-      if (!existing) return checked ? [...current, {datasetId, fields: [field]}] : current;
+      if (!existing) return checked ? [...current, {datasetId, grantRevision, fields: [field]}] : current;
       const fields = checked ? [...existing.fields, field] : existing.fields.filter(name => name !== field);
-      return fields.length ? current.map(item => item === existing ? { datasetId, fields } : item) : current.filter(item => item !== existing);
+      return fields.length ? current.map(item => item === existing ? { ...existing, fields } : item) : current.filter(item => item !== existing);
     });
   }
-  function toggle(grant: CollectionGrant, checked: boolean) {
+  function toggle(source: Connection, database: string, collection: string, checked: boolean) {
+    const { id: connectionId, grantRevision } = source;
+    if (!grantRevision) return;
     if (!checked && selected.length === 1) {
       setAllowDrafts(false);
       setAllowPublish(false);
     }
-    setSelected(current => checked ? [...current, grant] : current.filter(item =>
-      item.connectionId !== grant.connectionId || item.database !== grant.database || item.collection !== grant.collection));
+    setSelected(current => checked ? [...current, { connectionId, database, collection, grantRevision }] : current.filter(item =>
+      item.connectionId !== connectionId || item.database !== database || item.collection !== collection));
   }
   return <ActionForm title={mcp ? t("Issue MCP key") : t("Issue access token")} close={close} confirm={mcp ? t("Issue MCP key") : t("Issue token")} submit={async () => {
     if (!label.trim()) throw new Error(t('Enter a descriptive token label.'));
@@ -47,13 +53,13 @@ export function IssueToken({ items, close, issued, mcp = false }: { items: Conne
     <h3>{t("Dataset field access")}</h3>
     {datasets.error ? <Alert>{datasets.error}</Alert> : !datasets.list ? <p className="field-note" role="status">{t("Loading datasets…")}</p> :
       datasets.list.length === 0 ? <p className="field-note">{t("Published datasets will appear here.")}</p> : <div className="scope-picker">{datasets.list.map(dataset =>
-        <fieldset key={dataset.id} className="scope-db"><legend>{dataset.id}</legend>{dataset.fields.map(field =>
-          <label key={field.name}><input type="checkbox" onChange={event => toggleField(dataset.id, field.name, event.target.checked)} />{field.name}</label>
+        <fieldset key={dataset.id} className="scope-db" disabled={!dataset.grantRevision}><legend>{dataset.id}{!dataset.grantRevision && <Badge>{t('Stale')}</Badge>}</legend>{dataset.fields.map(field =>
+          <label key={field.name}><input type="checkbox" onChange={event => toggleField(dataset, field.name, event.target.checked)} />{field.name}</label>
         )}</fieldset>)}</div>}
     <h3>{t("Source collection access")}</h3><p className="field-note">{t("Selecting a source grants direct access to all its fields, including fields excluded from datasets.")}</p>
     <div className="scope-picker">{items.map(source => <div key={source.id}><div className="scope-source"><Icon name="database" />{source.id}</div>
-      {Object.entries(source.databases).map(([db, names]) => <fieldset key={db} className="scope-db"><legend>{db}</legend>
-        {names.map(collection => <label key={collection}><input type="checkbox" onChange={event => toggle({ connectionId: source.id, database: db, collection }, event.target.checked)} />{collection}</label>)}</fieldset>)}</div>)}</div>
+      {Object.entries(source.databases).map(([db, names]) => <fieldset key={db} className="scope-db" disabled={!source.grantRevision}><legend>{db}</legend>
+        {names.map(collection => <label key={collection}><input type="checkbox" onChange={event => toggle(source, db, collection, event.target.checked)} />{collection}</label>)}</fieldset>)}</div>)}</div>
     {mcp && <fieldset className="mcp-permissions" disabled={!selected.length}>
       <legend>{t('Query permissions')}</legend>
       <p className="field-note">{t('Select a source collection to grant additional permissions.')}</p>

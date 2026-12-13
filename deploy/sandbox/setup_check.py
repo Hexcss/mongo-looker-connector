@@ -16,6 +16,7 @@ import tempfile
 from urllib.parse import parse_qs, quote, urlsplit
 
 from console import _gcloud
+from reviewed_grants import reviewed_grants
 from report_smoke import request, sandbox_clients
 import sales_report
 
@@ -128,10 +129,11 @@ def probe(host, headers, dataset, fields):
 @contextmanager
 def temporary_key(host, admin):
     path = "/api/v1/admin/tokens"
+    reviewed = reviewed_grants([{"datasetId": sales_report.DATASET, "fields": list(SALES)}], lambda path: request(host, "GET", "/api/v1/admin/" + path, admin))
     issued = request(host, "POST", path, admin, {
         "label": "setup-check-" + secrets.token_hex(6),
         "expiresAt": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
-        "grants": [{"datasetId": sales_report.DATASET, "fields": list(SALES)}],
+        "grants": reviewed,
     }, 201)
     try:
         yield issued["secret"]

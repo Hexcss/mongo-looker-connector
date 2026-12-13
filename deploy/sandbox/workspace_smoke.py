@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 from console import _gcloud
+from reviewed_grants import reviewed_grants
 from report_smoke import request, sandbox_clients
 
 
@@ -29,7 +30,8 @@ def verify():
         return request(host, method, root + path, admin, body, code)
 
     with ExitStack() as cleanup:
-        assert call("POST", "workspace/preview", query) == {"fields": fields, "rows": [["order-001", 42]]}
+        assert call("POST", "workspace/preview", query) == {
+            "fields": fields, "rows": [["order-001", 42]], "filterableFields": ["order", "total"]}
         result = call("POST", "workspace/open", dict(query, id=name), 201)
         record = next(d for d in call("GET", "datasets")["datasets"] if d["id"] == name)
         cleanup.callback(call, "DELETE", "datasets/" + name, {"revision": record["revision"]}, 204)
@@ -46,7 +48,8 @@ def verify():
         assert call("POST", "workspace/open", dict(query, id=name)) == result
         different = dict(query, id=name, pipeline=[*query["pipeline"], {"$limit": 1}])
         call("POST", "workspace/open", different, 409)
-        issued = call("POST", "tokens", {"label": name, "grants": [{"datasetId": name, "fields": ["total"]}]}, 201)
+        reviewed = reviewed_grants([{"datasetId": name, "fields": ["total"]}], lambda path: call("GET", path))
+        issued = call("POST", "tokens", {"label": name, "grants": reviewed}, 201)
         token_path = "tokens/" + issued["token"]["id"]
         revoke = cleanup.callback(call, "DELETE", token_path, None, 204)
         headers = {"X-MLC-Token": issued["secret"]}

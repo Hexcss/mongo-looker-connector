@@ -146,7 +146,7 @@ func TestSanitizeRestoredMongo(t *testing.T) {
 		t.Fatal("primary owner not reset")
 	}
 	disabled, err := s.Account(ctx, member.ID)
-	if err != nil || !disabled.Disabled || disabled.PasswordMatches(oldPassword) {
+	if err != nil || !disabled.Disabled || disabled.TemporaryPasswordExpiresAt != nil || disabled.PasswordMatches(oldPassword) {
 		t.Fatal("restored account could be revived with stale credentials")
 	}
 	if _, _, err = s.ExchangeTicket(ctx, ticket); !errors.Is(err, ErrUnauthorized) || !errors.Is(s.CheckSession(ctx, session), ErrUnauthorized) {

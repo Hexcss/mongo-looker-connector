@@ -69,6 +69,16 @@ The [v0.14.0 release record](https://github.com/Hexcss/mongo-looker-connector/re
 - [ ] **Test distinct viewers.** Use a private report copy with viewer credentials, four authorized Google accounts and separate keys. Repeat the concurrent regional selections. Verify 10,000 orders and €1,524,015.36 overall, then [408 orders and €62,215.17](../looker-studio.md#sandbox-sales-data-source) for North, web, November 1–15. Restrict one viewer and verify a fresh gateway request denies the field while other viewers retain access.
 - [ ] **Repeat first-time authorization.** Have a new operator configure HTTPS, package the connector, authorize Google, enter a scoped key, build a chart, update the existing connector deployment and refresh the chart. The existing sandbox authorization covers a returning operator.
 
+## v0.16.1 Access and reporting fixes
+
+[Patch verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1) · [Upgrade and recovery](../../deploy/selfhost/README.md) · [Operations](../operations.md)
+
+- [x] Reject stale team changes, resets and first-time key grants. Test credential expiry and cross-instance revocation after a replica-set election.
+- [x] Compare ordered preview and chart results, mixed-type samples and BSON filter eligibility. Reject mismatched connector columns.
+- [x] Separate MCP credential and grant status, document draft retry results and cover the independent audit alert in Terraform tests.
+
+Repeat the access and delivery checks with the production identity provider, database topology and on-call channel. The single-account viewer limitation above still applies.
+
 ## v1.0 Release decision
 
 - [ ] A new operator follows only the published instructions to install, connect a source, publish a scoped report, upgrade, recover and roll back. Repeat for each supported deployment profile. Link the evidence above and list any remaining exclusions.

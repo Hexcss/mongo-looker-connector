@@ -14,6 +14,7 @@ import (
 	"github.com/Hexcss/mongo-looker-connector/internal/control"
 	"github.com/Hexcss/mongo-looker-connector/internal/engine"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/event"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/drivertest"
@@ -40,6 +41,57 @@ func (c *datasetTestCatalog) Authenticate(_ context.Context, raw string) (contro
 		return control.Token{}, control.ErrUnauthorized
 	}
 	return token, nil
+}
+
+func TestSavedDatasetPreviewUsesChartOrderBeforeLimit(t *testing.T) {
+	reply := bson.D{{Key: "ok", Value: 1}, {Key: "cursor", Value: bson.M{
+		"id": int64(0), "ns": "analytics.orders", "firstBatch": bson.A{bson.M{"c0": "one"}},
+	}}}
+	var stages []string
+	opts := options.Client().SetMonitor(&event.CommandMonitor{Started: func(_ context.Context, e *event.CommandStartedEvent) {
+		if e.CommandName != "aggregate" {
+			return
+		}
+		pipeline, err := e.Command.Lookup("pipeline").Array().Values()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stage := range pipeline {
+			stages = append(stages, stage.Document().Index(0).Key())
+		}
+	}})
+	opts.Deployment = drivertest.NewMockDeployment(reply, reply, reply, reply)
+	client, err := mongo.Connect(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Disconnect(context.Background())
+	srv := Server{mux: http.NewServeMux(), connections: map[string]connection{
+		"demo": {client: client, generation: "source", databases: map[string][]string{"analytics": {"orders"}}},
+	}}
+	srv.routes("dev", "unknown")
+	store := &datasetTestCatalog{dataset: control.Dataset{ID: "revenue", ConnectionID: "demo", Database: "analytics", Collection: "orders",
+		Pipeline: json.RawMessage(`[{"$limit":1}]`), SourceGeneration: "source", Revision: "v1",
+		Fields: []engine.Field{{Name: "_id", Type: "TEXT"}}}}
+	srv.EnableAdmin(store, func(context.Context, string) bool { return true }, http.NotFoundHandler())
+	const prefix = `{"connectionId":"@datasets","database":"published","collection":"revenue","fields":["_id"]`
+	for _, tc := range []struct{ path, extra, want string }{
+		{"admin/preview", `,"filters":{}`, "$sort $limit $limit $project"},
+		{"admin/preview", `,"pipeline":[{"$sort":{"_id":1}}]`, "$limit $sort $limit $project"},
+		{"query", "", "$limit $limit $project"},
+		{"query", `,"chartOrder":true`, "$sort $limit $limit $project"},
+	} {
+		stages = nil
+		r := httptest.NewRequest("POST", "/api/v1/"+tc.path, strings.NewReader(prefix+tc.extra+"}"))
+		r.Header.Set("X-MLC-Admin-Assertion", "operator")
+		r.Header.Set("X-MLC-Request", "console")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		if got := strings.Join(stages, " "); w.Code != 200 || got != tc.want {
+			t.Errorf("%s %s: status=%d, stages=%q want %q", tc.path, tc.extra, w.Code, got, tc.want)
+		}
+	}
 }
 
 func TestDatasetWarmCacheFollowsLivePermissions(t *testing.T) {
