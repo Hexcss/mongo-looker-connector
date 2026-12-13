@@ -1,6 +1,37 @@
 # Roadmap
 
-The first milestone proves that a company can query its own MongoDB data through a small gateway. Each subsequent milestone adds a step toward creating a Looker Studio report without changing code.
+**Current release · [v0.12.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.12.0)** · [Delivery history](#delivery-history)
+
+The gateway can already take a team from a MongoDB pipeline to a working Looker Studio report. The next priority is keeping that report working when an operator upgrades the gateway, loses access or changes credentials.
+
+## Next milestone
+
+**Start v0.13 with the real self-host installer.** On a clean Linux host, install the published image without building from source or creating sample data. Add a read-only source, publish a small dataset and prove a restart preserves the owner and the report. Turn that sequence into a repeatable test before adding upgrade and recovery cases. [First implementation checklist](production.md#v013-install-upgrade-and-recovery)
+
+## Proposed path to v1.0
+
+The [production checklist](production.md) records the gaps and the evidence needed to close each one. The proposed scope is one trusted team per installation. [Editors](../administration.md#manage-team-roles) can currently work across configured sources. Teams that require isolation should use separate installations.
+
+| Target | Operator outcome | Release test |
+| --- | --- | --- |
+| [v0.13 · Installation and recovery](production.md#v013-install-upgrade-and-recovery) | Upgrade or recover a self-hosted workspace without losing reports. | Upgrade a populated v0.12.0 installation, roll back, restore on a fresh host and recover a locked-out primary owner without Google. |
+| [v0.14 · Report continuity](production.md#v014-report-continuity) | See which datasets and grants a change affects before publishing it. | Rotate a reporting key used by two data sources, republish a joined dataset and verify both intended access and denial against a warm cache. |
+| [v0.15 · Production operations](production.md#v015-production-operations) | Deploy without sandbox dependencies, trace changes and detect outages. | Provision an isolated Terraform stack, exercise alerts and recovery, and trace a change made by a person or an MCP key. |
+| [v0.16 · Provider and viewer tests](production.md#v016-provider-and-viewer-tests) | Know which sources, report sizes and viewer loads have been tested. | Complete a live Looker Studio setup, verify chart totals with separate viewer identities and publish a provider test matrix. |
+| [v1.0 · Self-hosted release](production.md#v10-release-decision) | A new operator can install, operate and upgrade a supported configuration using the published guide. | Repeat the complete installation-to-report workflow and recovery checks on the release candidate. Publish supported versions, measured limits and remaining exclusions. |
+
+### Features to prioritize with users
+
+| Need | Proposed feature | When to move it forward |
+| --- | --- | --- |
+| Recover unfinished queries | Private, expiring drafts for human authors with explicit restore after sign-in. Keep them separate from [shared agent drafts](../mcp.md). | First editor improvement if people lose work at session expiry. |
+| Delegate access across teams | Per-source editor permissions, dataset ownership, group mapping and single sign-on. Enforce scopes on discovery, preview, Explain, joins, publication and agent actions. | Before sharing one installation across teams with different trust boundaries. |
+| Keep large catalogs usable | Search and paginate datasets, grants and keys. Show descriptions, owners and last successful use. | When operators can no longer identify which credentials to retire from the inventory. |
+| Reduce expensive chart reads | Prioritize additional filter operators from observed fallback cases. Compare results with Looker Studio and show where each filter runs. | When [current filter limits](../looker-studio.md#chart-filter-pushdown) prevent a chart from returning a complete result. |
+| Serve larger workloads | Measure connection reuse and combining identical in-flight reads before adding a shared cache. Preserve per-token isolation and immediate revocation. | When the [load tests](production.md#v016-provider-and-viewer-tests) identify the bottleneck. |
+| Connect restricted networks | Optional Terraform profiles for fixed outbound addresses or private connectivity, with cost and teardown guidance. | Before claiming support for a source that requires that network path. |
+
+## Delivery history
 
 | Milestone | Status | Acceptance criterion |
 | --- | --- | --- |
@@ -13,12 +44,10 @@ The first milestone proves that a company can query its own MongoDB data through
 | **v0.7 · Hosted query workspace and teams** | [Release and sandbox verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.7.0) | Team members sign in directly, preview rows and fields, publish a saved pipeline and open its configured Looker Studio data source. A fresh self-hosted install initializes its MongoDB catalog. |
 | **v0.8 · Authorized joins and Explain** | [Release and verification record](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.8.0) | Editors can join authorized collections and inspect measured scan counts and index use. Published results respect live permissions on both sources. |
 | **v0.9 · Analytical workloads** | [Release and benchmark evidence](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.9.0) | Test cross-database reference joins, typed Looker filters, a 30,564-record sales dashboard, bilingual UI and correlated errors. [Benchmark](../sales-benchmark.md) · [Cross-database smoke](../../deploy/sandbox/reference_smoke.py) |
-| **v0.10 · Looker Studio sales report** | [Verified in the sandbox](../sales-benchmark.md#looker-studio-report) | A private Looker Studio report shows 10,000 sandbox orders and €1,524,015.36. Four tabs on one account verified all 32 regional filter changes. The gateway now provides the dataset and query workspace. [Implementation](https://github.com/Hexcss/mongo-looker-connector/pull/44) · [Staging](https://github.com/Hexcss/mongo-looker-connector/pull/45) |
+| **v0.10 · Looker Studio sales report** | [v0.10.0 release record](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.10.0) | A private Looker Studio report shows 10,000 sandbox orders and €1,524,015.36. Four tabs on one account verified all 32 regional filter changes. [Benchmark](../sales-benchmark.md#looker-studio-report) · [Implementation](https://github.com/Hexcss/mongo-looker-connector/pull/44) · [Staging](https://github.com/Hexcss/mongo-looker-connector/pull/45) |
 | **v0.11 · Agent access through MCP** | [Release and sandbox verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.11.0) | Owners manage expiring MCP keys. Agents query granted data and can save drafts or publish selected fields with explicit permission. [Client setup](../mcp.md) · [Sandbox verification script](../../deploy/sandbox/mcp_smoke.py) |
 | **v0.11.1 · Security and chart correctness** | [Patch release and sandbox evidence](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.11.1) | Verify the patched Go binary, independent sign-in budgets, aligned chart field batches, exact filters and bounded agent drafts before promotion. |
 | **v0.12 · Console design system** | [Release and sandbox verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.12.0) | Use the [shared design system](../../frontend/README.md#design-system) across sign-in, the bilingual workspace and administration. Verify mobile navigation, keyboard controls, joins, Explain, publishing, scoped grants, revocation and Looker handoff. [Implementation and checks](https://github.com/Hexcss/mongo-looker-connector/pull/57) |
-| **v1.0 · Self-hosted release** | Planned | A new operator can install and upgrade the gateway, configure supported providers and use Looker Studio from the web console without source edits. |
-| **v1.x · Advanced analytics** | Planned | Prioritize the visual aggregation builder, expanded filter pushdown, shared caching, monitoring, and private networking against operator needs. |
 
 ## v0.1 delivery record
 
@@ -67,6 +96,6 @@ The [workspace smoke](../../deploy/sandbox/workspace_smoke.py) checks typed resu
 
 The [sandbox join check](../../deploy/sandbox/joins_smoke.py) compares preview and reporting rows for the indexed two-collection fixture, checks Explain against the live database and removes a joined collection after warming a dataset cache. The [query guide](../query.md#join-two-collections-and-inspect-an-execution-plan) reproduces the same join in the hosted editor.
 
-## Next milestone
+## v0.12 verification
 
-For **v1.0**, verify a fresh self-hosted install and an upgrade, document provider configuration, and exercise the complete path from the console to a Looker Studio report. Live Atlas verification remains a separate provider milestone.
+The [staging build](https://github.com/Hexcss/mongo-looker-connector/pull/58) served the gateway and console from one image digest. The [release verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.12.0) covers Chromium and Firefox, both connector setup pages, scoped reporting, MCP clients and clean Terraform plans. It exercised the handoff URL and a connector query separately. The [release PR](https://github.com/Hexcss/mongo-looker-connector/pull/59) and [CI run](https://github.com/Hexcss/mongo-looker-connector/actions/runs/49107727900) record the tested changes. A fresh operator completing the entire setup on a new host remains to be verified.

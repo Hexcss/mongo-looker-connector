@@ -61,18 +61,22 @@ Try `GET /api/v1/connections` to discover the configured connection, or send the
 ```mermaid
 flowchart LR
     client["API client"] -->|HTTPS| gateway["Go gateway"]
-    looker["Looker Studio community connector"] -->|Scoped reporting token + Google identity| gateway
+    looker["Looker Studio"] -->|Generic connector| console["Hosted console"]
+    console -->|Scoped reporting token| gateway
+    looker -->|Pinned connector with token + Google identity| gateway
     gateway -->|Read-only aggregation| mongo["MongoDB"]
     gateway -->|Workload OIDC| firestore["Firestore Enterprise with MongoDB compatibility"]
 ```
 
-Operators define named connections and their database and collection allowlists in the console or deployment configuration. Managed credentials are stored in Secret Manager. The gateway uses the same scope for discovery, schema sampling, and queries. It flattens nested fields, preserves high-precision numeric values as text when needed, and caps execution time and response size.
+Operators define named connections and their database and collection allowlists in the console or deployment configuration. The Google Cloud stack stores managed credentials in Secret Manager. The standalone installer encrypts them in the MongoDB catalog with a key kept on the host. The gateway uses the same scope for discovery, schema sampling, and queries. It flattens nested fields, preserves high-precision numeric values as text when needed, and caps execution time and response size.
 
 | Source | Verification |
 | --- | --- |
 | Self-hosted MongoDB | Docker smoke covers discovery, schema inference, an exact query result, and denial of access to an unlisted collection. |
 | Firestore Enterprise with MongoDB compatibility | The sandbox smoke exercises a named database through Cloud Run with workload identity and read-only IAM. See the roadmap for run evidence. |
-| MongoDB Atlas | Uses the MongoDB driver connection path. An Atlas deployment is a separate verification milestone. |
+| MongoDB Atlas | Uses the MongoDB driver connection path. A live Atlas deployment remains unverified. |
+
+See the [production readiness checklist](docs/roadmap/production.md) for the proposed v1.0 support scope, upgrade and recovery tests, and remaining provider checks.
 
 **Connect a Looker Studio report.** Install the Apps Script community connector against your private gateway, enter a collection-scoped token, then select the connection, database, and collection. Select a BSON date field to enable report date ranges. [Connector setup](docs/looker-studio.md) · [Roadmap](docs/roadmap/README.md)
 
