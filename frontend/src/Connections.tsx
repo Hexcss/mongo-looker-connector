@@ -1,8 +1,8 @@
 import { t } from './locale';
-import { useRef, useState } from 'react';
-import { api, lines } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { api, lines, message } from './api';
 import type { Connection } from './api';
-import { Button, ActionForm, Badge, Empty, Icon, PageHeading } from './ui';
+import { Button, ActionForm, Alert, Badge, Empty, Icon, PageHeading } from './ui';
 import { ChangeImpact, DeleteReview, readImpact, type Impact } from './ChangeImpact';
 
 function ConnectionForm({ source, close, saved }: { source?: Connection; close: () => void; saved: (id: string) => void }) {
@@ -53,6 +53,35 @@ function ConnectionForm({ source, close, saved }: { source?: Connection; close: 
   </ActionForm>;
 }
 
+function ConnectionTest({ id }: { id: string }) {
+  const request = useRef<AbortController | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [passed, setPassed] = useState<Date | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => () => request.current?.abort(), []);
+  async function test() {
+    const controller = new AbortController();
+    request.current = controller;
+    setTesting(true); setError(''); setPassed(null);
+    try {
+      const result = await api('connections/' + encodeURIComponent(id) + '/test', 'POST', '{}', controller.signal);
+      if ((await result.json()).status !== 'ready') throw new Error(t('Connection test failed.'));
+      if (!controller.signal.aborted) setPassed(new Date());
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(message(reason));
+    } finally {
+      if (!controller.signal.aborted) setTesting(false);
+    }
+  }
+  return <div className="connection-test">
+    <div><Button variant="surface" color="gray" disabled={testing} onClick={test}><Icon name="cable" />
+      {testing ? t('Testing…') : t('Test connection')}</Button>
+      <span role="status">{passed && <><Badge accent>{t('Connection test passed')}</Badge> · <time dateTime={passed.toISOString()}>{passed.toLocaleTimeString(document.documentElement.lang)}</time></>}</span>
+    </div>
+    {error ? <Alert>{error}</Alert> : <p>{t('Checks read access to one allowed collection in each database.')}</p>}
+  </div>;
+}
+
 function ScopeStats({ items }: { items: Connection[] }) {
   const dbs = items.flatMap(item => Object.values(item.databases));
   const stats = [
@@ -91,6 +120,7 @@ export function Connections({ items, refresh }: { items: Connection[]; refresh: 
           <ul className="dbs">{Object.entries(active.databases).map(([db, collections]) => <li key={db}><div className="db-name"><Icon name="folder" /><strong>{db}</strong></div>
             <div className="chips">{collections.map(name => <code key={name}>{name}</code>)}</div></li>)}</ul>
           {!active.managed && <p className="hint"><Icon name="lock" />{t("Edit this connection in the gateway deployment configuration.")}</p>}
+          <ConnectionTest key={active.id + ':' + active.revision} id={active.id} />
         </div>
         <footer className="detail-actions"><Button asChild variant="surface" color="gray"><a href={'#workspace?connection=' + encodeURIComponent(active.id)}><Icon name="terminal" />{t("Open pipeline workspace")}</a></Button>
           {active.managed && <><Button variant="surface" color="gray" onClick={() => setModal({ action: 'edit', source: active })}><Icon name="edit" />{t("Edit connection")}</Button>
