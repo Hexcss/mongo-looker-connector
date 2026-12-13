@@ -152,7 +152,14 @@ func TestTeamAccountsAndRevocation(t *testing.T) {
 	post("admin/workspace/preview", session, map[string]string{}, 403)
 	post("admin/workspace/explain", session, map[string]string{}, 403)
 	id, _ := control.AccountID(email)
-	request("PUT", "admin/users/"+id, "operator", map[string]any{"role": "editor", "disabled": false}, 200)
+	memberPath := "admin/users/" + id
+	current := fields(request("GET", "admin/me", session, nil, 200))["revision"]
+	request("PUT", memberPath, "operator", map[string]any{"role": "editor", "disabled": false}, 400)
+	post(memberPath+"/reset-password", "operator", map[string]string{}, 400)
+	edited := fields(request("PUT", memberPath, "operator", map[string]any{"role": "editor", "disabled": false, "revision": current}, 200))["user"].(map[string]any)
+	if edited["revision"] == current || edited["revision"] == "" || edited["revision"] == nil {
+		t.Fatal("account edit did not return a fresh revision")
+	}
 	request("GET", "admin/datasets", session, nil, 401)
 	session = login(email, newPassword, 200)
 	request("GET", "admin/connections", session, nil, 200)
@@ -162,14 +169,31 @@ func TestTeamAccountsAndRevocation(t *testing.T) {
 	request("GET", "admin/users", session, nil, 403)
 	request("DELETE", "admin/datasets/sales", session, nil, 403)
 	post("admin/tokens", session, map[string]string{}, 403)
-	reset := fields(post("admin/users/"+id+"/reset-password", "operator", map[string]string{}, 200))["temporaryPassword"].(string)
+	result := fields(post(memberPath+"/reset-password", "operator", map[string]any{"revision": edited["revision"]}, 200))
+	reset := result["temporaryPassword"].(string)
+	beforeDisable := result["user"].(map[string]any)["revision"]
+	if result["user"].(map[string]any)["temporaryPasswordExpiresAt"] == nil {
+		t.Fatal("reset response omitted activation deadline")
+	}
 	request("GET", "admin/datasets", session, nil, 401)
 	session = login(email, reset, 200)
-	request("PUT", "admin/users/"+id, "operator", map[string]any{"role": "editor", "disabled": true}, 200)
+	// A second owner is still looking at the pre-disablement form.
+	secondOwner := control.Account{ID: strings.Repeat("b", 64), Role: control.RoleOwner, Revision: "other-owner"}
+	team.accounts[secondOwner.ID] = secondOwner
+	secondSession, _, _ := team.MintAccountSession(t.Context(), secondOwner)
+	request("PUT", memberPath, "operator", map[string]any{"role": "editor", "disabled": true, "revision": beforeDisable}, 200)
+	request("PUT", memberPath, secondSession, map[string]any{"role": "viewer", "disabled": false, "revision": beforeDisable}, 409)
+	request("PUT", memberPath, secondSession, map[string]any{"role": "editor", "disabled": true, "revision": beforeDisable}, 409)
+	if stale := post(memberPath+"/reset-password", secondSession, map[string]any{"revision": beforeDisable}, 409); bytes.Contains(stale, []byte("temporaryPassword")) {
+		t.Fatal("stale reset returned a password")
+	}
+	if a := team.accounts[id]; !a.Disabled || a.Role != "editor" || !a.PasswordMatches(reset) {
+		t.Fatal("stale changes overwrote the disabled account")
+	}
 	request("GET", "admin/me", session, nil, 401)
 	login(email, reset, 401)
 	ownerID := primary["user"].(map[string]any)["id"].(string)
-	request("PUT", "admin/users/"+ownerID, "operator", map[string]any{"role": "viewer", "disabled": false}, 403)
+	request("PUT", "admin/users/"+ownerID, "operator", map[string]any{"role": "viewer", "disabled": false, "revision": primary["user"].(map[string]any)["revision"]}, 403)
 }
 
 func TestLoginThrottle(t *testing.T) {

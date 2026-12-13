@@ -12,6 +12,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 )
 
 // Driver command logs can contain credentials or account records.
@@ -36,9 +38,24 @@ func catalogCipher(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
+// All catalog clients, including offline maintenance, must read authorization
+// state from the primary and durably commit revocations and key changes.
+// Apply this policy after parsing the URI, independently of reporting sources.
+func catalogClientOptions(uri string) *options.ClientOptions {
+	wc := writeconcern.Majority()
+	journal := true
+	wc.Journal = &journal
+	return options.Client().ApplyURI(uri).
+		SetDirect(false).
+		SetReadPreference(readpref.Primary()).
+		SetWriteConcern(wc).
+		SetLoggerOptions(options.Logger().SetSink(silentMongoLogs{})).
+		SetServerSelectionTimeout(5 * time.Second)
+}
+
 // connectMongo does not initialize the catalog or verify the installation key.
 // Maintenance must be able to inspect an existing catalog without writing it.
-func connectMongo(uri, database string, key []byte, opts ...options.Lister[options.DatabaseOptions]) (*MongoStore, error) {
+func connectMongo(uri, database string, key []byte) (*MongoStore, error) {
 	if !connectionID.MatchString(database) || database == "admin" || database == "config" || database == "local" {
 		return nil, ErrInvalid
 	}
@@ -46,11 +63,11 @@ func connectMongo(uri, database string, key []byte, opts ...options.Lister[optio
 	if err != nil {
 		return nil, err
 	}
-	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetLoggerOptions(options.Logger().SetSink(silentMongoLogs{})).SetServerSelectionTimeout(5 * time.Second))
+	client, err := mongo.Connect(catalogClientOptions(uri))
 	if err != nil {
 		return nil, errCredential
 	}
-	return &MongoStore{db: client.Database(database, opts...), cipher: aead}, nil
+	return &MongoStore{db: client.Database(database), cipher: aead}, nil
 }
 
 // OpenMongo uses a dedicated database and a 32-byte key kept outside MongoDB.

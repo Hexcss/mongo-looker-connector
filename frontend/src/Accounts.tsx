@@ -6,7 +6,7 @@ import { Button, ActionForm, Alert, Badge, Icon, Modal, PageHeading } from './ui
 import { InventoryTable } from './InventoryTable';
 
 export type Role = 'owner' | 'editor' | 'viewer';
-export type Account = { id: string; email: string; role: Role; operator?: boolean; mustChangePassword?: boolean; primary?: boolean; disabled?: boolean };
+export type Account = { id: string; revision: string; temporaryPasswordExpiresAt?: string; email: string; role: Role; operator?: boolean; mustChangePassword?: boolean; primary?: boolean; disabled?: boolean };
 const roleDescriptions = {
   owner: 'Manage accounts, connections, datasets, and reporting tokens.',
   editor: 'Build pipelines, preview collections, and publish datasets.',
@@ -61,6 +61,13 @@ function SignOut() {
   }}>{t("Sign out")}</Button>{error && <Alert>{error}</Alert>}</div>;
 }
 
+function MemberStatus({ member }: { member: Account }) {
+  if (member.disabled) return <Badge>{t('Disabled')}</Badge>;
+  if (!member.mustChangePassword) return <Badge accent>{t('Active')}</Badge>;
+  const end = Date.parse(member.temporaryPasswordExpiresAt || '');
+  return <Badge>{end > Date.now() ? t('Temporary password') : t('Expired')}</Badge>;
+}
+
 export function Team({ me, refresh }: { me: Account; refresh: number }) {
   const [changes, setChanges] = useState(0);
   const { list, error } = useList<Account>('users', refresh + changes);
@@ -76,7 +83,7 @@ export function Team({ me, refresh }: { me: Account; refresh: number }) {
         <InventoryTable label={t('Members')} items={list} columns={[
           { label: 'Email', render: member => <>{member.email}{member.primary && <small>{t('Primary owner')}</small>}</> },
           { label: 'Role', render: member => t(member.role) },
-          { label: 'Status', render: member => <Badge accent={!member.disabled}>{member.disabled ? t('Disabled') : member.mustChangePassword ? t('Temporary password') : t('Active')}</Badge> }
+          { label: 'Status', render: member => <MemberStatus member={member} /> }
         ]} actions={member => member.id !== me.id && <>
           {!member.primary && <button className="text-button" aria-label={t('Edit ') + member.email} onClick={() => setAction({ mode: 'edit', member })}>{t('Edit')}</button>}
           {!member.disabled && (!member.primary || me.operator) && <button className="text-button" aria-label={t('Reset password for ') + member.email} onClick={() => setAction({ mode: 'reset', member })}>{t('Reset password')}</button>}
@@ -87,8 +94,8 @@ export function Team({ me, refresh }: { me: Account; refresh: number }) {
       if (result.temporaryPassword) setSecret({ email: result.user.email, password: result.temporaryPassword });
       else setNotice(t('Updated ') + result.user.email + '.');
     }} />}
-    {secret && <Modal title={t("Temporary password")} close={() => setSecret(null)}><div className="form-fields"><p>{t("Share this password privately with ")}<strong>{secret.email}</strong>{t(". They’ll choose a new one when they sign in.")}</p>
-      <label>{t("One-time password")}<input autoFocus readOnly spellCheck={false} autoComplete="off" value={secret.password} onFocus={e => e.target.select()} /></label></div>
+    {secret && <Modal title={t("Temporary password")} close={() => setSecret(null)}><div className="form-fields"><p>{t("Share this password privately with ")}<strong>{secret.email}</strong>{t(". They have 24 hours to sign in and change it.")}</p>
+      <label>{t("Temporary password")}<input autoFocus readOnly spellCheck={false} autoComplete="off" value={secret.password} onFocus={e => e.target.select()} /></label></div>
       <footer className="form-actions"><Button onClick={() => setSecret(null)}>{t("Done")}</Button></footer></Modal>}
   </>;
 }
@@ -101,7 +108,7 @@ function MemberDialog({ action, close, done }: { action: MemberAction; close: ()
   const title = { reset: t('Reset password'), edit: t('Edit member'), bootstrap: t('Create primary owner'), add: t('Add member') }[mode];
   return <ActionForm close={close} title={title} confirm={mode === 'edit' ? t('Save changes') : title} danger={mode === 'reset'} submit={async () => {
     const path = member ? 'users/' + encodeURIComponent(member.id) : mode === 'bootstrap' ? 'bootstrap-owner' : 'users';
-    const body = mode === 'bootstrap' ? { email } : mode === 'reset' ? {} : mode === 'edit' ? { role, disabled } : { email, role };
+    const body = mode === 'bootstrap' ? { email } : mode === 'reset' ? { revision: member?.revision } : mode === 'edit' ? { role, disabled, revision: member?.revision } : { email, role };
     await done(await api(mode === 'reset' ? path + '/reset-password' : path, mode === 'edit' ? 'PUT' : 'POST', JSON.stringify(body)));
   }}>
     {mode === 'reset' ? <p>{t("Generate a temporary password for ")}<strong>{email}</strong>{t("? Their current password and sessions will expire.")}</p> : <>

@@ -11,6 +11,8 @@ python3 deploy/selfhost/init.py --owner admin@example.org --archive "$archive"
 
 Open [the console](http://localhost:8091/). Read the initial owner password from the path printed by the installer, sign in, and choose a new password. You can then remove the initial password file. The **Team members** page lets owners create individual accounts, assign roles, and reset member passwords. The installation works without a Google operator account.
 
+All temporary passwords, including the initial owner and recovery passwords, expire after **24 hours**. Share each privately. Change it within that window, even if a sign-in session has already started. A temporary password can start more than one restricted session until it changes or expires. Permanent passwords keep working across upgrades. Temporary passwords issued before v0.16.1 have no expiry timestamp and must be reset. Review unused accounts and disable any that no longer need access. For an expired member credential use **Team members → Reset password**. For the primary owner run `python3 deploy/selfhost/init.py recover-owner` as described below.
+
 The installer checks the archive against the checksum file before importing it. Use `--checksums PATH` for a separate trusted copy. Both services run the same immutable local image ID. Docker pulls the pinned MongoDB 7 image if needed. No sample connection, reporter or data is provisioned. Use **Connections** to add your own read-only source. To trust a private CA for source connections, add `--ca-file PATH` with public PEM certificates during first installation.
 
 Run `python3 deploy/selfhost/init.py up` to restart. The default private state directory is `~/.local/share/mongo-looker-connector`. If you choose `--state-dir PATH`, use the same absolute path on every command. This path determines the Compose project and volume. To change loopback ports use `up --console-port 8091 --gateway-port 8092`. To reload a missing local image, repeat `up --archive "$archive"` with the identical release. Keep the prior image available until you have tested rollback.
@@ -111,6 +113,10 @@ If restore fails, leave that project offline. The `restoring` marker blocks ordi
 The Compose lifecycle commands above manage the bundled catalog. For an external catalog, use the database operator's own backup and restore process.
 
 For a dedicated existing MongoDB server, configure `MLC_CONTROL_MONGO_DATABASE`, `MLC_CONTROL_MONGO_URI_FILE`, and `MLC_CONTROL_MONGO_KEY_FILE` on the gateway. Give its identity read/write access only to the named control database, including index creation. The key file contains a standard base64-encoded 32-byte random key. To bootstrap, run the gateway binary once with `init-owner` and two additional files, `MLC_OWNER_EMAIL_FILE` and `MLC_OWNER_PASSWORD_FILE`. Configure the console service with `MLC_STANDALONE_UPSTREAM` pointing to the gateway's internal origin. Use TLS for remote database and upstream connections.
+
+For an expired primary password on an external catalog, stop all gateway and console processes. Supply the original owner email, matching catalog settings and a fresh private password file. Run the gateway binary with `recover-owner` and restart the services. Repeating `init-owner` preserves an existing account and its original deadline.
+
+The gateway and maintenance commands override catalog URI options to enable primary discovery, read from the primary and require journaled majority writes. Replica set members must advertise addresses reachable by the gateway. Use a catalog that supports those acknowledgements. Reporting source settings are independent. Before using an external replica set in production, verify revocation from a second gateway and after a primary election on your deployment.
 
 ## Reverse proxy and authentication limits
 

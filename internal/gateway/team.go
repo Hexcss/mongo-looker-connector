@@ -208,41 +208,57 @@ func (s *Server) modifyAccount(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
-	old := a.Revision
-	result := map[string]any{}
-	if r.Method == "PUT" {
-		var body struct {
-			Role     string
-			Disabled *bool
-		}
-		if !adminBody(w, r, &body) {
+	// Compare the version the owner reviewed, including for no-op edits.
+	// Keep it for the conditional write in case another owner saves next.
+	var change struct {
+		Revision string
+		Role     string
+		Disabled *bool
+	}
+	var reset struct{ Revision string }
+	var reviewed string
+	if r.Method == http.MethodPut {
+		if !adminBody(w, r, &change) {
 			return
 		}
-		if !control.ValidRole(body.Role) || body.Disabled == nil {
+		if !control.ValidRole(change.Role) || change.Disabled == nil {
 			invalidRequest(w)
 			return
 		}
-		if a.Primary && (body.Role != control.RoleOwner || *body.Disabled) {
-			fail(w, 403, "forbidden", "The primary owner must remain active.")
-			return
-		}
-		if a.Role == body.Role && a.Disabled == *body.Disabled {
-			auditSuccess(r, a.ID, a.Revision)
-			reply(w, 200, map[string]any{"user": a})
-			return
-		}
-		a.Role = body.Role
-		a.Disabled = *body.Disabled
-		a.Revision = rand.Text()
+		reviewed = change.Revision
 	} else {
 		if a.Primary && !me.Operator {
 			fail(w, 403, "forbidden", "Only the operator can reset the primary owner's password.")
 			return
 		}
-		var body struct{}
-		if !adminBody(w, r, &body) {
+		if !adminBody(w, r, &reset) {
 			return
 		}
+		reviewed = reset.Revision
+	}
+	if strings.TrimSpace(reviewed) == "" {
+		invalidRequest(w)
+		return
+	}
+	if a.Revision != reviewed {
+		controlError(w, control.ErrConflict)
+		return
+	}
+	result := map[string]any{}
+	if r.Method == http.MethodPut {
+		if a.Primary && (change.Role != control.RoleOwner || *change.Disabled) {
+			fail(w, 403, "forbidden", "The primary owner must remain active.")
+			return
+		}
+		if a.Role == change.Role && a.Disabled == *change.Disabled {
+			auditSuccess(r, a.ID, a.Revision)
+			reply(w, 200, map[string]any{"user": a})
+			return
+		}
+		a.Role = change.Role
+		a.Disabled = *change.Disabled
+		a.Revision = rand.Text()
+	} else {
 		password := rand.Text()
 		if err = a.SetPassword(password, true); err != nil {
 			controlError(w, err)
@@ -250,7 +266,7 @@ func (s *Server) modifyAccount(w http.ResponseWriter, r *http.Request) {
 		}
 		result["temporaryPassword"] = password
 	}
-	if err = s.admin.team.UpdateAccount(r.Context(), a, old); err != nil {
+	if err = s.admin.team.UpdateAccount(r.Context(), a, reviewed); err != nil {
 		controlError(w, err)
 		return
 	}
