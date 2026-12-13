@@ -54,6 +54,14 @@ class OperationsSmokeTest(TestCase):
         ok = [message("source", when + 4), message("catalog", when + 3, encoded=False)]
         self.assertEqual(ops.notifications(wrong + ok, failures), {"catalog", "source"})
 
+    def test_gcloud_urlsafe_notification(self):
+        failures = ops.correlate(logs(), ops.probes(evidence()))
+        payload = message("catalog", failures["catalog"], encoded=False)["message"]["data"]
+        # The URL-safe alphabet used by gcloud differs from the REST response.
+        encoded = base64.urlsafe_b64encode(('{"extra":"??????",' + payload[1:]).encode()).decode()
+        self.assertIn("_", encoded)
+        self.assertEqual(ops.notifications([{"message": {"data": encoded}}], failures), {"catalog"})
+
     def test_pull_never_acknowledges_and_retries_partial_delivery(self):
         job = {"state": "ENABLED", "status": {}, "lastAttemptTime": datetime.now(timezone.utc).isoformat(),
                "httpTarget": {"uri": "https://mlc-sandbox-fixture.run.app/ready", "httpMethod": "GET"}}
