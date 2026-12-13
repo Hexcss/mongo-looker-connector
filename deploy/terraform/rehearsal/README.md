@@ -4,6 +4,8 @@ Use this root only in an existing [admin-enabled sandbox](../README.md). It read
 
 The rehearsal has a separate GCS state prefix, two IAM-private Cloud Run services, three service identities, a disposable Firestore database and a dedicated Secret Manager container. Its combined console supports rolling both services back to v0.16.1. A production deployment uses [separate protected and public services](../production/README.md).
 
+Allow 210 seconds for the first catalog grant before gateway creation. The hosted service also verifies its invoker access. Check the first sign-in and scoped read immediately after provisioning, then repeat them after two minutes to catch intermittent failures.
+
 The intentional catalog outage requires a running listener so the monitor can observe a failing `/ready`. Only the outage variant sets `MLC_REHEARSAL_CATALOG_OUTAGE=true`. The gateway accepts this exception only on `mlc-rehearsal-gateway` in the `mongo-looker-connector` sandbox with the unavailable test database and rehearsal secret. Every normal revision performs the [startup check](../../../docs/operations.md#firestore-startup). Other projects should test recovery with an isolated, accessible catalog and omit the simulated outage.
 
 From the repository root, set `PROJECT_ID`, `OPERATOR_ACCOUNT` and `TF_VAR_image_uri` to the sandbox project, operator and approved digest URI. Use the existing sandbox region.

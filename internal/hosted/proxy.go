@@ -22,6 +22,8 @@ import (
 	"github.com/Hexcss/mongo-looker-connector/internal/diagnostic"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/idtoken"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const cookieName = "__Host-mlc-session"
@@ -61,7 +63,7 @@ func hostedMode() (string, error) {
 	}
 }
 
-func Open(ctx context.Context, upstream string) (http.Handler, error) {
+func Open(ctx context.Context, upstream string) (*proxy, error) {
 	mode, err := hostedMode()
 	if err != nil {
 		return nil, err
@@ -79,6 +81,44 @@ func Open(ctx context.Context, upstream string) (http.Handler, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return &proxy{mode: mode, gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), cloudRunIngress: os.Getenv("K_SERVICE") != ""}, nil
+}
+
+// CheckGateway verifies the proxy's Cloud Run invoker grant before listening.
+// Check liveness so an intentional catalog outage can still reach /ready.
+func (p *proxy) CheckGateway(ctx context.Context) error {
+	const healthy = `{"status":"ok"}`
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.gateway+"/health", nil)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, "invalid gateway origin")
+	}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return status.FromContextError(ctx.Err()).Err()
+		}
+		return status.Error(codes.Unavailable, "gateway unreachable")
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		body, err := io.ReadAll(io.LimitReader(resp.Body, int64(len(healthy)+1)))
+		if err == nil && string(body) == healthy {
+			return nil
+		}
+	case http.StatusUnauthorized:
+		return status.Error(codes.Unauthenticated, "gateway authentication failed")
+	case http.StatusForbidden:
+		return status.Error(codes.PermissionDenied, "gateway invocation denied")
+	case http.StatusTooManyRequests:
+		return status.Error(codes.ResourceExhausted, "gateway busy")
+	default:
+		if resp.StatusCode >= 500 {
+			return status.Error(codes.Unavailable, "gateway unavailable")
+		}
+	}
+	return status.Error(codes.DataLoss, "unexpected gateway health response")
 }
 
 // OpenStandalone uses only the upstream selected at service startup. The
