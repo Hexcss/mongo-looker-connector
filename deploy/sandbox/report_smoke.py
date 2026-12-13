@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import re
 import secrets
 
 from console import _gcloud, admin_tokens, service_url
@@ -45,6 +46,20 @@ def sandbox_clients():
     return host, transport, admin
 
 
+def deny_portal(public, key):
+    """Prove valid API credentials confer no browser or administration privileges."""
+    project, account = os.environ["PROJECT_ID"], os.environ["OPERATOR_ACCOUNT"]
+    region = os.getenv("TF_VAR_region", "europe-west1")
+    private = _gcloud(project, account, "run", "services", "describe", "mlc-admin",
+                      f"--region={region}", "--format=value(status.url)").removeprefix("https://")
+    if not (re.fullmatch(r"mlc-admin-[a-z0-9.-]+\.run\.app", private)
+            and re.fullmatch(r"mlc-console-[a-z0-9.-]+\.run\.app", public)):
+        raise RuntimeError("Unexpected sandbox service hosts")
+    for path in ("/admin/", "/api/v1/admin/audit"):
+        request(public, "GET", path, key, expected=404)
+        request(private, "GET", path, key, expected=(401, 403))
+
+
 def main():
     host, transport, admin = sandbox_clients()
     request(host, "GET", "/api/v1/connections", transport, expected=401)
@@ -54,6 +69,10 @@ def main():
         "label": "verify-report-" + secrets.token_hex(8), "grants": [grant]}, expected=201)
     try:
         reporting = {**transport, "Authorization": "Bearer " + issued["secret"]}
+        public = _gcloud(os.environ["PROJECT_ID"], os.environ["OPERATOR_ACCOUNT"], "run", "services",
+                         "describe", "mlc-console", "--region=" + os.getenv("TF_VAR_region", "europe-west1"),
+                         "--format=value(status.url)").removeprefix("https://")
+        deny_portal(public, {"Authorization": reporting["Authorization"]})
         fields = ["orderedAt", "amount", "_id"]
         query = {**grant, "fields": fields, "pipeline": [],
                  "dateRange": {"field": "orderedAt", "startDate": "2026-11-02", "endDate": "2026-11-02"}}

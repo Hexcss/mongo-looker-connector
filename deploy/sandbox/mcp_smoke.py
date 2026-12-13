@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from audit_smoke import events, successful
-from report_smoke import request, sandbox_clients
+from report_smoke import deny_portal, request, sandbox_clients
 
 BASE = "/api/v1/admin/"
 SETTINGS = BASE + "mcp"
@@ -94,6 +94,7 @@ def main():
 
         agent, key_path = issue([source], allowPublish=True, allowDrafts=True)
         agent.initialize()
+        deny_portal(endpoint.netloc, agent.headers)
         require(agent.tools() >= {"get_schema", "run_query", "explain_query", "save_query_draft", "publish_dataset"},
                 "Missing agent authoring tools")
         require(agent.call("list_connections", {}) == {"connections": ["demo"]}, "Scope did not restrict connection discovery")

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setDefaultResultOrder } from 'node:dns';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { verifyOperations } from './hosted-operations.js';
@@ -9,6 +10,8 @@ import { verifyReference } from './hosted-reference.js';
 import { verifyJoin } from './hosted-join.js';
 import { verifyMCP } from './hosted-mcp.js';
 
+// The relay listens only on 127.0.0.1. Playwright's API client uses the Node resolver.
+setDefaultResultOrder('ipv4first');
 // Only the launcher sees the operator credentials. Never log its single-use URL.
 const helper = fileURLToPath(new URL('../../deploy/sandbox/hosted_console.py', import.meta.url));
 const reporting = new URL(process.env.HOSTED_CONSOLE_URL).origin;
