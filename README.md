@@ -81,6 +81,8 @@ Operators define named connections and their database and collection allowlists 
 | Firestore Enterprise with MongoDB compatibility | The sandbox smoke exercises a named database through Cloud Run with workload identity and read-only IAM. See the roadmap for run evidence. |
 | MongoDB Atlas | Uses the MongoDB driver connection path. A live Atlas deployment remains unverified. |
 
+Use the [first-chart guide](docs/setup-check.md) to check your gateway URL, deployment and reporting permissions. The [provider matrix](docs/roadmap/production.md#v016-provider-and-viewer-tests) covers native MongoDB 7.0.25 and 8.0.40 over TLS and Firestore Enterprise with MongoDB compatibility. [Browser measurements](docs/sales-benchmark.md#verify-a-candidate) track visible chart results separately from [gateway response times](docs/capacity.md).
+
 See the [production readiness checklist](docs/roadmap/production.md) for the proposed v1.0 support scope, upgrade and recovery tests, and remaining provider checks.
 
 **Connect a Looker Studio report.** Install the Apps Script community connector against your private gateway, enter a collection-scoped token, then select the connection, database, and collection. Select a BSON date field to enable report date ranges. [Connector setup](docs/looker-studio.md) · [Roadmap](docs/roadmap/README.md)
