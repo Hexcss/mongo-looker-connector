@@ -18,6 +18,7 @@ SANDBOX = ROOT / "deploy/sandbox"
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(SANDBOX))
 import selfhost_smoke as local
+import setup_check
 from rehearsal import DrillError
 from reviewed_grants import reviewed_grants
 
@@ -136,8 +137,51 @@ def check_reporting(api, admin, database):
     print("PASS discovery, types, field order, filters, joins, Explain, result and stage limits, revocation.", flush=True)
 
 
-def native(archive):
-    for image in (local.MONGO, MONGO_8):
+def check_first_chart(instance):
+    """Run the operator guide's handoff and queries through the split standalone services."""
+    dataset = setup_check.ORDERS_DATASET
+    result = instance.admin("workspace/open", {
+        "id": dataset, "connectionId": "demo", "database": "sales", "collection": "orders",
+        "pipeline": [{"$project": {"_id": 1, "amount": 1, "orderedAt": 1}}, {"$sort": {"_id": 1}}],
+    }, 201)
+    setup_check.check_link(result["url"], local.HANDOFF["MLC_LOOKER_CONNECTOR_ID"],
+                           local.HANDOFF["MLC_LOOKER_GATEWAY_ORIGIN"], dataset)
+    grants = reviewed_grants([{"datasetId": dataset, "fields": list(setup_check.ORDERS_FIELDS)}], instance.admin)
+    grant = instance.admin("tokens", {
+        "label": "first-chart", "grants": grants,
+        "expiresAt": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+    }, 201)
+    try:
+        headers = {"X-MLC-Token": grant["secret"]}
+        local.request(instance.reporting, "GET", "/api/v1/admin/me", expected=404, **headers)
+        schema = local.request(instance.reporting, "POST", "/api/v1/schema", {
+            "connectionId": "@datasets", "database": "published", "collection": dataset,
+        }, **headers)
+        setup_check.check_schema(schema, setup_check.ORDERS_FIELDS)
+        setup_check.verify_orders(lambda body: local.request(instance.reporting, "POST", "/api/v1/query",
+                                                             body, **headers))
+    finally:
+        instance.admin("tokens/" + grant["token"]["id"], {}, 204, "DELETE")
+    local.request(instance.reporting, "GET", "/api/v1/connections", expected=401, **headers)
+    print("PASS standalone handoff, scoped chart totals 59 and 42, reporting isolation and revocation.", flush=True)
+
+
+def interactive_chart(instance, uri):
+    # This file stays outside both the checkout and the Compose service mounts.
+    path = instance.state.parent / "reader-uri"
+    with path.open("x", encoding="utf-8") as file:
+        file.write(uri + "\n")
+    print(f"Disposable workspace · http://127.0.0.1:{instance.console}/ · {local.OWNER}")
+    print(f"Initial password file · {instance.state / 'initial-owner-password'}")
+    print(f"Read-only source URI file · {path}")
+    print(f"State directory · {instance.state}")
+    print(f"Forward only the reporting address · 127.0.0.1:{instance.reporting}")
+    input("Follow docs/setup-check.md. Remove the HTTPS forwarding rule before pressing Enter to tear down. ")
+
+
+def native(archive, *, chart_only=False, interactive=False):
+    images = (local.MONGO,) if chart_only else (local.MONGO, MONGO_8)
+    for image in images:
         with tempfile.TemporaryDirectory(prefix="mlc-provider-") as directory, ExitStack() as cleanup:
             root = Path(directory)
             instance = local.Installation(root / "state", cleanup)
@@ -145,13 +189,20 @@ def native(archive):
                                               seed=Path(__file__).with_name("seed.js").read_text())
             version = local.docker("exec", source, "mongod", "--version").splitlines()[0]
             print(f"Native MongoDB {version.removeprefix('db version v')} over TLS", flush=True)
-            instance.run("up", *instance.ports, "--owner", local.OWNER, "--archive", archive, "--ca-file", cert)
+            instance.run("up", *instance.ports, "--owner", local.OWNER, "--archive", archive, "--ca-file", cert,
+                         **({} if interactive else local.HANDOFF))
             instance.attach(source)
-            instance.change_password("initial-owner-password")
             metadata = local.request(instance.gateway, "GET", "/version")
             expect(metadata["version"], local.CURRENT, "Candidate version")
+            if interactive:
+                interactive_chart(instance, uri)
+                return
+            instance.change_password("initial-owner-password")
             instance.admin("connections", {"id": "demo", "databases": {"sales": ["orders", "shipping_zones"]},
                                            "uri": uri}, 201)
+            check_first_chart(instance)
+            if chart_only:
+                return
 
             def admin(method, endpoint, body, status):
                 return instance.admin(endpoint, body, status, method)
@@ -183,6 +234,9 @@ if __name__ == "__main__":
     modes = parser.add_subparsers(dest="mode", required=True)
     modes.add_parser("native").add_argument("archive", type=Path)
     modes.add_parser("firestore")
+    chart = modes.add_parser("first-chart", help="Test a fresh standalone release with two synthetic orders.")
+    chart.add_argument("archive", type=Path)
+    chart.add_argument("--interactive", action="store_true", help="Keep the installation open for manual setup.")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Use Python with assertions enabled.")
@@ -190,9 +244,15 @@ if __name__ == "__main__":
     try:
         if args.mode == "native":
             native(args.archive.resolve())
+        elif args.mode == "first-chart":
+            if args.interactive and not (sys.stdin.isatty() and sys.stdout.isatty()):
+                parser.error("Use a private terminal for interactive setup.")
+            native(args.archive.resolve(), chart_only=True, interactive=args.interactive)
         else:
             firestore()
-    except (RuntimeError, DrillError) as err:
+    except (KeyboardInterrupt, EOFError):
+        parser.exit(1, "Interrupted. Remove temporary HTTPS forwarding and verify fixture cleanup.\n")
+    except (RuntimeError, DrillError, setup_check.SetupError) as err:
         parser.exit(1, f"{err}\n")
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
         parser.exit(1, "Provider test failed. Check dependencies, fixture and deployment settings.\n")

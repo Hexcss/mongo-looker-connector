@@ -194,6 +194,41 @@ func TestTeamAccountsAndRevocation(t *testing.T) {
 	login(email, reset, 401)
 	ownerID := primary["user"].(map[string]any)["id"].(string)
 	request("PUT", "admin/users/"+ownerID, "operator", map[string]any{"role": "viewer", "disabled": false, "revision": primary["user"].(map[string]any)["revision"]}, 403)
+
+	// The production recovery helper finds the primary account, then resets
+	// exactly the revision it read with the temporary operator assertion.
+	const ownerEmail = "owner@example.invalid"
+	oldPassword := primary["temporaryPassword"].(string)
+	oldSession := login(ownerEmail, oldPassword, 200)
+	users := fields(request("GET", "admin/users", "operator", nil, 200))["users"].([]any)
+	var reviewed string
+	for _, raw := range users {
+		user := raw.(map[string]any)
+		if user["primary"] == true {
+			if reviewed != "" || user["email"] != ownerEmail || user["id"] != ownerID ||
+				user["role"] != "owner" || user["disabled"] != false {
+				t.Fatal("invalid primary owner in operator inventory")
+			}
+			reviewed = user["revision"].(string)
+		}
+	}
+	if reviewed == "" {
+		t.Fatal("missing primary owner revision")
+	}
+	resetPath := "admin/users/" + ownerID + "/reset-password"
+	body := map[string]string{"revision": reviewed}
+	post(resetPath, secondSession, body, 403)
+	recovered := fields(post(resetPath, "operator", body, 200))
+	if user := recovered["user"].(map[string]any); user["id"] != ownerID || user["revision"] == reviewed ||
+		user["mustChangePassword"] != true || user["temporaryPasswordExpiresAt"] == nil {
+		t.Fatal("expected a fresh temporary password for the same primary owner")
+	}
+	post(resetPath, "operator", body, 409)
+	request("GET", "admin/me", oldSession, nil, 401)
+	login(ownerEmail, oldPassword, 401)
+	newSession := login(ownerEmail, recovered["temporaryPassword"].(string), 200)
+	request("GET", "admin/users", newSession, nil, 403)
+	request("GET", "admin/users", secondSession, nil, 200)
 }
 
 func TestLoginThrottle(t *testing.T) {

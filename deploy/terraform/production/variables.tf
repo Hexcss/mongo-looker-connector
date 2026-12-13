@@ -68,7 +68,7 @@ variable "workspace_members" {
 }
 
 variable "bootstrap_operator" {
-  description = "One temporary Google user principal for owner creation. Set to null immediately after bootstrap."
+  description = "One temporary Google user principal for primary owner creation or recovery. Set to null immediately afterwards."
   type        = string
   default     = null
   validation {

@@ -18,3 +18,9 @@
 ## MCP and agent credentials
 
 Run the gateway, control-store and hosted proxy tests after changing MCP. Run the frontend browser tests for key management and draft review. On the sandbox candidate, use `python3 deploy/sandbox/mcp_smoke.py` with the signed-in operator to check a remote client, scope enforcement, publication, expiry and revocation. Pass `--clients` to check tool discovery with installed Codex and Claude Code clients using temporary configuration. The smoke restores the initial MCP setting and cleans up its temporary datasets, drafts and credentials. [Client setup](docs/mcp.md)
+
+## Release gates from v0.17
+
+- Run [security verification](deploy/security/README.md) on the exact staging archive. Publish only the inventories, checksums and summary. A skipped scanner or missing inventory blocks promotion.
+- Use the [standalone rehearsal](deploy/selfhost/README.md#test-a-candidate) with the prior release installer and its trusted archive. Check the original public port through interruption, restore and rollback. Validate the [health check](deploy/selfhost/health.py) on the restored installation.
+- Recheck [first-chart results](docs/setup-check.md) for each supported provider. Record first-time Google consent, human paging and independent viewers only when observed. Keep those claims separate from sandbox IAM, Pub/Sub and API checks.

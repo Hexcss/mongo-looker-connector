@@ -19,10 +19,10 @@ class InstallerTest(unittest.TestCase):
         self.root = Path(temp.name)
         self.state = self.root / 'private'
         self.config = dict(format=1, project=installation.project_for(self.state), demo=False,
-                           gateway=8092, console=8091, previous=None, settings={},
-                           release={'image': 'sha256:' + 'a' * 64, 'version': '0.16.1'})
+                           gateway=8092, console=8093, reporting=8091, previous=None, settings={},
+                           release={'image': 'sha256:' + 'a' * 64, 'version': '0.17.0'})
         self.args = SimpleNamespace(action='up', demo=False, owner=None, archive=None,
-                                    console_port=None, gateway_port=None,
+                                    console_port=None, gateway_port=None, reporting_port=None,
                                     backup=self.root / 'snapshot.tar.gz', state_backup=self.root / 'vault')
 
     def provision(self):
@@ -61,6 +61,45 @@ class InstallerTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'state path'):
             installation.Stack(self.root / 'other', self.config)
 
+    def test_public_port_is_never_promoted_to_private_after_migration(self):
+        self.assertEqual(installation.ports(self.args, {}), {'gateway': 8092, 'console': 8093, 'reporting': 8091})
+        legacy = {'gateway': 9102, 'console': 9101}
+        split = installation.ports(self.args, legacy)
+        self.assertEqual(split, {'gateway': 9102, 'console': 8093, 'reporting': 9101})
+        self.args.reporting_port = 9104
+        moved = installation.ports(self.args, split)
+        for config in (legacy, split, moved):
+            with self.subTest(config=config):
+                self.args.console_port = 9101
+                with self.assertRaises(SystemExit):
+                    installation.ports(self.args, config)
+                self.args.console_port = None
+                self.args.gateway_port = 9101
+                with self.assertRaises(SystemExit):
+                    installation.ports(self.args, config)
+                self.args.gateway_port = None
+
+    def test_custom_legacy_port_survives_upgrade_and_rollback_as_reporting_only(self):
+        self.provision()
+        old = {'version': '0.16.1', 'image': 'sha256:' + 'b' * 64}
+        before = dict(self.config, release=old, console=9191)
+        del before['reporting']
+        installation.write_json(self.state / 'installation.json', before)
+        self.args.action = 'upgrade'
+        self.args.console_port = 9193
+        with patch.object(init, 'release', return_value=self.config['release']), \
+                patch.object(installation.Stack, 'verify_image'), patch.object(installation.Stack, 'compose'), \
+                patch.object(installation.Stack, 'mongo'), patch.object(installation.Stack, 'maintenance'), \
+                patch.object(installation.Stack, 'start'):
+            upgraded = init.existing(self.state, self.args)
+            self.assertEqual(upgraded.config['console'], 9193)
+            self.assertEqual(upgraded.config['reporting'], 9191)
+            self.args.action, self.args.console_port = 'rollback', None
+            rolled_back = init.existing(self.state, self.args)
+            self.assertEqual(rolled_back.config['console'], 9193)
+            self.assertEqual(rolled_back.config['reporting'], 9191)
+            self.assertEqual(rolled_back.config['release'], old)
+
     def test_block_startup_until_pending_maintenance_finishes(self):
         self.provision()
         for marker in ('pending.json', 'restoring', 'encryption-key.next'):
@@ -79,7 +118,7 @@ class InstallerTest(unittest.TestCase):
         self.provision()
         candidate = self.config['release']
         self.args.checksums = None
-        for version in ('0.12.0', '0.13.0', '0.14.0', '0.15.0', '0.16.0'):
+        for version in ('0.12.0', '0.13.0', '0.14.0', '0.15.0', '0.16.0', '0.16.1'):
             with self.subTest(version=version), patch.object(init, 'load_release', return_value=(
                     candidate['image'], candidate['version'])), patch.object(installation.Stack, 'verify_image'), \
                     patch.object(installation.Stack, 'compose'), patch.object(installation.Stack, 'mongo'), \
@@ -101,10 +140,12 @@ class InstallerTest(unittest.TestCase):
     def test_backup_previous_release_and_restore_on_current(self):
         candidate = self.config['release']
         self.config['release'] = {'version': '0.13.0', 'image': 'sha256:' + 'c' * 64}
+        self.config['console'] = 9011
+        del self.config['reporting']
         stack = self.provision()
         target = self.root / 'restored'
-        version = 'db version v7.0.1'
-        with patch.object(stack, 'has_volume', return_value=True), patch.object(snapshot, 'docker', return_value=version), \
+        version = 'db version v7.0.25'
+        with patch.object(stack, 'has_volume', return_value=True), \
                 patch.object(stack, 'compose', side_effect=['mongo\nconsole\ngateway', version, None]), \
                 patch.object(stack, 'maintenance') as maintenance, patch.object(stack, 'start'), \
                 patch.object(stack, 'mongo'), patch.object(snapshot, 'stop_database'), patch.object(snapshot, 'transfer'):
@@ -115,6 +156,8 @@ class InstallerTest(unittest.TestCase):
                 patch.object(installation.Stack, 'maintenance') as maintenance, patch.object(installation.Stack, 'reset_owner') as reset:
             restored = snapshot.restore(target, self.args, candidate)
             self.assertEqual(restored.config['release'], candidate)
+            self.assertEqual(restored.config['reporting'], 9011)
+            self.assertEqual(restored.config['console'], 8093)
             self.assertIsNone(restored.config['previous'])
             maintenance.assert_called_once_with('check-catalog')
             reset.assert_called_once_with(restored=True)
@@ -134,7 +177,7 @@ class InstallerTest(unittest.TestCase):
 
     def test_snapshot_pair_checks_before_creating_a_volume(self):
         stack = self.provision()
-        with patch.object(snapshot, 'backup_preflight', return_value='db version v7.0.1'), \
+        with patch.object(snapshot, 'backup_preflight', return_value='db version v7.0.50'), \
                 patch.object(stack, 'mongo'), patch.object(stack, 'compose'), \
                 patch.object(stack, 'start'), patch.object(snapshot, 'stop_database'), patch.object(snapshot, 'transfer'):
             snapshot.backup(stack, self.args.backup, self.args.state_backup)
@@ -178,12 +221,11 @@ class InstallerTest(unittest.TestCase):
     def test_backup_refuses_offline_stack_or_different_mongo_version(self):
         stack = self.provision()
         with patch('sys.stderr'), patch.object(stack, 'compose', return_value='mongo') as compose:
-            with self.assertRaisesRegex(SystemExit, 'Start all three'):
+            with self.assertRaisesRegex(SystemExit, 'Start all'):
                 snapshot.backup(stack, self.args.backup, self.args.state_backup)
             self.assertEqual(compose.call_count, 1)
         with patch('sys.stderr'), patch.object(stack, 'has_volume', return_value=True), \
-                patch.object(stack, 'compose', side_effect=['mongo\nconsole\ngateway', 'db version v7.0.1']), \
-                patch.object(snapshot, 'docker', return_value='db version v7.0.2'):
+                patch.object(stack, 'compose', side_effect=['mongo\nconsole\ngateway\nreporting', 'db version v7.0.2']):
             with self.assertRaisesRegex(SystemExit, 'same MongoDB version'):
                 snapshot.backup(stack, self.args.backup, self.args.state_backup)
         self.assertFalse(self.args.backup.exists())

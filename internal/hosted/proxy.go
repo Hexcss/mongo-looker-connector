@@ -50,8 +50,8 @@ type proxy struct {
 	loginBudget, mcpBudget admission.Budget
 }
 
-// Production uses two distinct ingress services. Only a deliberately combined
-// installation (the default for the loopback demo) serves both surfaces.
+// The private Cloud Run rehearsal still uses a combined proxy. Standalone
+// installations always select a single surface, including in the demo.
 func hostedMode() (string, error) {
 	switch mode := os.Getenv("MLC_HOSTED_MODE"); mode {
 	case "", "admin", "reporting":
@@ -88,6 +88,9 @@ func OpenStandalone(upstream string) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	if mode == "" {
+		return nil, errors.New("standalone requires MLC_HOSTED_MODE=admin or reporting")
+	}
 	u, err := url.Parse(upstream)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.Path != "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("MLC_STANDALONE_UPSTREAM must be an HTTP(S) origin")
@@ -104,6 +107,11 @@ func OpenStandalone(upstream string) (http.Handler, error) {
 	return p, nil
 }
 
+func localHost(hostPort string) bool {
+	host := (&url.URL{Host: hostPort}).Hostname()
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
 func (p *proxy) sameOrigin(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if fetchSite := r.Header.Get("Sec-Fetch-Site"); fetchSite != "" && fetchSite != "same-origin" {
@@ -112,8 +120,7 @@ func (p *proxy) sameOrigin(r *http.Request) bool {
 	if origin == "https://"+r.Host {
 		return true
 	}
-	host := (&url.URL{Host: r.Host}).Hostname()
-	return p.standalone && (host == "localhost" || host == "127.0.0.1" || host == "::1") && origin == "http://"+r.Host
+	return p.standalone && localHost(r.Host) && origin == "http://"+r.Host
 }
 
 func (p *proxy) upstream(r *http.Request, method, path, authKey, secret string, body io.Reader) (*http.Response, error) {
@@ -142,6 +149,12 @@ func (p *proxy) serve(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
+	// Refuse a legacy reverse proxy forwarding the original public Host to
+	// the admin listener. The access boundary is the loopback binding.
+	if p.standalone && p.mode == "admin" && !localHost(r.Host) {
+		http.NotFound(w, r)
+		return
+	}
 	if p.mode != "admin" {
 		if r.URL.Path == "/mcp" {
 			p.serveMCP(w, r)

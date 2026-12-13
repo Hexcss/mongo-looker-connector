@@ -19,7 +19,9 @@ The proxies run separate modes of the same image. Only the gateway identity has 
 
 ## Prepare and deploy
 
-Use a fresh checkout for this environment. From the repository root, set the three values below, then edit the private variable file. Pick explicit collection lists and per-revision limits. All three services use one vCPU per instance, scale to zero and share the same configured limits. Set `workspace_members` to the required Google users and groups. For the first deployment only, set `bootstrap_operator` to one of those users, in the form `user:owner@example.org`. Sign that user into gcloud on the trusted bootstrap host.
+Use a fresh checkout for this environment. From the repository root, set the three values below, then edit the private variable file. Pick explicit collection lists and per-revision limits. Set `workspace_members` to the required Google users and groups. For initial setup or [owner recovery](#recover-the-primary-owner), set `bootstrap_operator` to the primary owner's Google identity, in the form `user:owner@example.org`. Sign that user into gcloud on the trusted bootstrap host.
+
+The example mirrors the [sandbox gateway baseline](../../../docs/capacity.md) of one instance per revision, one vCPU, 512 MiB and four concurrent requests. Both proxies share these production limits and all three services can scale to zero. Budget database connections for overlapping revisions and brief excess instances under [Cloud Run scaling](https://docs.cloud.google.com/run/docs/configuring/max-instances). Measure latency, connection counts and permission changes on your actual installation before increasing capacity.
 
 ```bash
 export PROJECT_ID='your-production-project'
@@ -61,6 +63,22 @@ Remove `bootstrap_operator` from the variable file immediately, including after 
 
 Visit the admin origin, complete IAP sign-in and use the bootstrap email and temporary password to set a new password. Remove the temporary file once the password change succeeds. Grant each teammate a distinct workspace role. IAP checks access to the service, while the named session determines the workspace role and recorded actor. Offboard a user by disabling the workspace account, removing IAP access including group membership, and separately revoking any reporting or MCP keys they held. Check that the existing session and each revoked key are denied.
 
+### Recover the primary owner
+
+Use this procedure if the initial credential was lost, its 24-hour activation period expired, or the owner forgot their workspace password. It requires a working catalog and access to the original owner's Google identity. Recover that identity and IAP access with the identity administrator first if necessary. A reset invalidates existing workspace sessions for this owner. Separately issued reporting and MCP keys remain active.
+
+1. Confirm the project, state bucket, original owner email and recovery authorization. Start with a clean plan. Set `bootstrap_operator` to the original owner. Review and apply a plan granting only the two temporary permissions described above. Keep the closing steps ready.
+2. On the trusted host, run the following command using a new destination in a private directory. The explicit recovery flag reads the team inventory and resets only the active primary owner matching the operator email and account ID. The helper submits the observed revision once. Ordinary bootstrap never resets an existing account.
+
+   ```bash
+   set -o pipefail
+   "$tf" -chdir="$prod" output -json owner_bootstrap |
+     python3 -B "$prod/bootstrap.py" --recover-owner --password-file "$HOME/.mlc-recovery-password"
+   ```
+
+3. **Immediately remove `bootstrap_operator` even on failure.** Review and apply the [close plan](#create-the-first-owner). Check both grants were removed, the next plan has zero changes and the temporary operator no longer has direct gateway access. If interrupted after sending the reset, check the `user.reset_password` audit event before repeating. HTTP 409 during recovery indicates a concurrent change. Review the current state before a new attempt.
+4. Sign in through IAP, replace the temporary password within 24 hours and remove the private password file. Sign in again and check the owner role, rejection of the old session and the [audit history](../../../docs/audit.md). For an interrupted initial setup with **no** primary owner, follow [first owner creation](#create-the-first-owner) instead. Stop on a mismatched account.
+
 ## Verify and operate
 
 Run these anonymous probes without following redirects or passing credentials.
@@ -80,9 +98,18 @@ Expect a gateway denial, an IAP redirect or denial, HTTP 404 for the public admi
 
 Cloud Scheduler calls the private readiness endpoint every five minutes. Confirm successful runs and verify a notification reaches the on-call team. The `alert_subscription` output identifies the Pub/Sub incident queue. A queue alone does not page a person. See the [operations guide](../../../docs/operations.md) for request correlation, catalog failures, isolated source failures, latency and error alerts. Before a release, rehearse recovery with disposable resources, including a restored connection whose credential version has retired. Catalog recovery cannot recover a destroyed secret version.
 
+### Rehearse alerting and full catalog recovery
+
+Use an isolated installation, a dedicated state bucket and synthetic data. Agree on maximum time to acknowledge an alert, maximum downtime and maximum acceptable data loss before testing. Assign the responder and record each transition in UTC.
+
+1. **Prepare the recovery material.** Protect the last working Terraform inputs, image digest, connector settings, source inventory, ordered dataset definitions, schemas, membership and grant reviews, and independent audit history. Record the recovery point. Make one later dataset change and revoke one test key. Preserve the revocation independently. Back up source databases and Google reports separately.
+2. **Verify paging.** Coordinate a drill with the actual on-call recipient. Rehearse a source outage and a catalog outage separately on the isolated installation. Exercise the incomplete-audit policy with a labeled synthetic incident. Record detection, delivery, human acknowledgement and recovery for each policy. Confirm an unrelated report survives the source outage. Check the next scheduled readiness success. Investigate any missing or late page.
+3. **Rebuild in isolation.** Start the recovery timer at loss of service. Suspend changes and isolate the old catalog. Preserve revocations and evidence. Use an isolated [Firestore recovery copy](https://docs.cloud.google.com/firestore/native/docs/pitr) if available to inspect configuration. Never attach a stale copy to live services. Rebuild a fresh workspace using the reviewed infrastructure and new numeric secret versions. Close owner bootstrap, test allowed and excluded IAP users, then reauthorize named users and recreate connections, datasets and reviewed grants. Keep MCP disabled until separately approved.
+4. **Verify before cutover.** Reconnect a private test report to the replacement origin and connector deployment as needed. Check exact filtered and unfiltered totals against the synthetic source. Require old sessions, superseded credentials and the post-snapshot revoked key to fail. Check fresh authorized reads, denied fields, alert delivery, scheduled readiness and zero drift. Stop the timer when the refreshed chart is correct and access checks pass. Record elapsed time, the recovery point, changes lost or reconciled and whether both objectives held. Keep failed rehearsals out of service.
+
 ### Rollback
 
-Keep the previous approved digest and compatible source versions. Review a new plan changing only the version inputs, apply it, then repeat access, data, readiness, notification and drift checks. The services update separately. Watch for mixed revisions during the rollout and stop on unexpected permissions or incompatible catalog changes. Keep the current catalog and revocations during an image rollback.
+Keep the previous approved digest and compatible source versions. In an isolated three-service installation, record the reporting origin and serving revisions. Review a new plan changing only the version inputs, apply it, then repeat access, data, readiness, notification and drift checks. Verify the gateway, admin and reporting services each send 100% of traffic to the intended revision and the reporting URL stays unchanged. Roll forward and repeat. The services update separately. Watch for mixed revisions during the rollout and stop on unexpected permissions or incompatible catalog changes. Keep the current catalog and revocations during an image rollback.
 
 **Use only approved releases supporting split administration and reporting.** The public proxy starts with `serve-reporting` so that older, combined-only images such as v0.14 refuse startup. Never remove this argument to force a downgrade. The [private rollback rehearsal](../rehearsal/README.md) intentionally uses a different, fully private topology.
 

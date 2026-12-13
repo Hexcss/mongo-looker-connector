@@ -39,7 +39,7 @@ For Claude Code, add the following to the project's `.mcp.json`, start Claude Co
 }
 ```
 
-The gateway advertises `MLC_MCP_ORIGIN` for client configuration and uses `MLC_ADMIN_ORIGIN` for draft review links. Each setting falls back to `MLC_LOOKER_GATEWAY_ORIGIN` when omitted. Set these on the gateway with HTTPS origins, without paths or trailing slashes. The Cloud Run stacks supply the split origins. On a standalone installation using a single origin, relative review links resolve against that origin.
+The gateway advertises `MLC_MCP_ORIGIN` for client configuration and uses `MLC_ADMIN_ORIGIN` for draft review links. The MCP endpoint can use `MLC_LOOKER_GATEWAY_ORIGIN` when the two public endpoints share a host. Draft links use only the private admin origin. Set these on the gateway with HTTPS origins, without paths or trailing slashes. The Cloud Run stacks supply the split origins. On standalone installations, open the relative draft path on the private console (default `http://localhost:8093`) or select the draft under **Recent agent drafts**.
 
 In the sandbox, the draft review link points to an IAM-protected service. Use the [launcher](../deploy/sandbox/README.md) to sign in as an editor or owner, then select **Pipeline workspace → Recent agent drafts**. A local launcher address belongs only to that browser session. Keep the public reporting origin in remote MCP client settings.
 

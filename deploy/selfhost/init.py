@@ -65,20 +65,22 @@ def legacy_config(state):
 
 
 def transition(state, current, args):
-    """Journal both sides until both running services match the selected image."""
+    """Journal both sides until every running service matches the selected image."""
     pending = state / 'pending.json'
     if pending.exists():
         change = json.loads(pending.read_text())
         older, newer = change['from'], change['to']
         target = newer if args.action == 'upgrade' else older
+        require(args.console_port is None or args.console_port == ports(None, target)['console'],
+                'Retry with the same private console port or roll back.')
         if args.archive:
             require(target['release'] == release(args), 'Retry with the same upgrade image or roll back.')
     elif args.action == 'upgrade':
-        older = current
+        older = dict(current, **ports(args, current))
         candidate = release(args)
         require(candidate['version'] == CURRENT and current['release']['version'] in PREVIOUS,
                 f'This installer upgrades supported releases from v{LEGACY} through v{PREVIOUS[-1]} to v{CURRENT}.')
-        newer = target = dict(current, release=candidate, previous=current['release'])
+        newer = target = dict(older, release=candidate, previous=current['release'])
     else:
         require(current.get('previous'), 'There is no previous release to roll back to.')
         newer = current
@@ -96,6 +98,11 @@ def transition(state, current, args):
     Stack(state, current).record_legacy()
     if not pending.exists():
         write_json(pending, {'from': older, 'to': newer})
+    if 'reporting' not in current:
+        # A partial upgrade must not leave the old combined listener behind.
+        stack.compose('stop', 'console')
+    if args.action == 'upgrade':
+        stack.mongo(upgrade=True)
     stack.start()
     write_json(state / 'installation.json', stack.config)
     pending.unlink()
@@ -143,7 +150,7 @@ def existing(state, args):
         stack.maintenance('check-catalog')
     elif args.action in ('recover-owner', 'rotate-key'):
         require(config['release']['version'] != LEGACY, f'Upgrade to v{CURRENT} before maintenance.')
-        stack.compose('stop', 'console', 'gateway')
+        stack.compose('stop', *reversed(stack.services))
         if args.action == 'recover-owner':
             stack.reset_owner()
         else:
@@ -154,7 +161,7 @@ def existing(state, args):
             staged.replace(state / 'encryption-key')
             sync_directory(state)
     stack.start()
-    write_json(manifest, config)
+    write_json(manifest, stack.config)
     return stack
 
 
@@ -185,6 +192,7 @@ def main():
     parser.add_argument('--state-dir', type=Path, default=Path.home() / '.local/share/mongo-looker-connector')
     parser.add_argument('--gateway-port', type=int)
     parser.add_argument('--console-port', type=int)
+    parser.add_argument('--reporting-port', type=int)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--archive', type=Path, help='Release Docker archive, verified against SHA256SUMS')
     mode.add_argument('--demo', action='store_true', help='Build locally and install sample data')
@@ -200,8 +208,9 @@ def main():
     require(not args.archive or args.action in ('up', 'upgrade', 'restore'), 'This action does not accept an archive.')
     require(args.action == 'up' or not (args.demo or args.owner or args.ca_file), 'Use these options only during installation.')
     require(not args.ca_file or not state.exists(), 'Supply --ca-file on first installation.')
-    require(args.action in ('up', 'restore') or (args.gateway_port is None and args.console_port is None),
-            'Set ports on up or restore.')
+    require(args.action in ('up', 'restore') or (args.gateway_port is None and args.reporting_port is None
+                                                and (args.console_port is None or args.action == 'upgrade')),
+            'Set ports on up or restore. Upgrade accepts only --console-port.')
     if args.action in ('backup', 'restore'):
         require(args.backup and args.state_backup, 'Specify both --backup FILE and --state-backup DIR.')
         paths = [state.resolve(), args.backup.resolve(), args.state_backup.resolve()]
@@ -216,7 +225,11 @@ def main():
     with (state.parent / ('.' + project + '.lock')).open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         stack = run(state, args)
-    print(f"Console http://localhost:{stack.config['console']}/")
+    print(f"Private console http://localhost:{stack.config['console']}/")
+    if stack.split:
+        print(f"Reporting proxy http://127.0.0.1:{stack.config['reporting']}")
+    else:
+        print('Previous release is private only. The public reporting proxy is stopped.')
     print(f"Compose project {project} · v{stack.config['release']['version']}")
     for name in ('recovery-password', 'initial-owner-password'):
         if (state / name).is_file():

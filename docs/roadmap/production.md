@@ -79,6 +79,17 @@ The [v0.14.0 release record](https://github.com/Hexcss/mongo-looker-connector/re
 
 Repeat the access and delivery checks with the production identity provider, database topology and on-call channel. The single-account viewer limitation above still applies.
 
+## v0.17 Production readiness
+
+[Release evidence](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0) · [Compatibility](../operations.md#release-compatibility) · [Security policy](../../SECURITY.md)
+
+- [x] [Standalone lifecycle](../../tests/selfhost_smoke.py) covers a private admin port, reporting-only requests, recovery with retired keys denied, interrupted upgrade, public shutdown on rollback and re-upgrade from the previous release. Restore both the previous 7.0.25 catalog snapshot and a new 7.0.50 snapshot in disposable volumes.
+- [x] [Release checks](../../deploy/security/README.md) verify Go, npm, the frontend, the archived gateway and the reduced catalog image. Publish three CycloneDX inventories with the exact archive checksum and security summary. Inspect lower-severity findings on each build.
+- [x] [First chart](../setup-check.md) uses isolated orders and exact date totals. [Production recovery](../../deploy/terraform/production/README.md) covers a temporary, matching operator and a revision-checked owner reset with automated contract tests.
+- [ ] Before approving either profile, have another operator follow the guide, complete Google consent and exercise a real HTTPS report. Repeat the four-account test above, measure sustained demand and record the deployment limits.
+- [ ] Before approving Cloud, run the **production** root in a separate project. Test IAP and enforced MFA, bootstrap closure, owner lockout, offboarding and three-service rollback. A sandbox IAM deployment and a two-service private rehearsal do not cover those conditions.
+- [ ] Set maximum acceptable downtime and data loss for each profile. Time full isolated recovery through the first correct chart, verify old sessions and keys stay denied and confirm an on-call person receives and acknowledges an alert. Rehearse catalog loss independently of a single-connection repair.
+
 ## v1.0 Release decision
 
 - [ ] A new operator follows only the published instructions to install, connect a source, publish a scoped report, upgrade, recover and roll back. Repeat for each supported deployment profile. Link the evidence above and list any remaining exclusions.

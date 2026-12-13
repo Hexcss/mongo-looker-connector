@@ -52,6 +52,12 @@ func run(ctx context.Context) error {
 			return errors.New("unknown gateway command")
 		}
 		switch os.Args[1] {
+		case "serve-standalone-reporting":
+			// Pre-split standalone images reject this command. Never let a
+			// rollback start their combined console on the reporting port.
+			if os.Getenv("MLC_HOSTED_MODE") != "reporting" || os.Getenv("MLC_STANDALONE_UPSTREAM") == "" || os.Getenv("MLC_HOSTED_GATEWAY") != "" {
+				return errors.New("serve-standalone-reporting requires a reporting-only standalone proxy")
+			}
 		case "serve-reporting":
 			// Older images reject this command. A downgrade must never accidentally
 			// expose the combined console on an unauthenticated Cloud Run service.
