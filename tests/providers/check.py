@@ -41,8 +41,12 @@ def record_plan(case, plan):
     indexes = plan["indexesUsed"]
     if indexes is not None and (not isinstance(indexes, list) or not all(isinstance(s, str) and s for s in indexes)):
         raise RuntimeError("Invalid Explain index list")
-    if case == "indexed_join" and (not indexes or not stats["documentsExamined"]):
-        raise RuntimeError("Missing indexed join evidence")
+    if case == "indexed_join":
+        # Firestore appends an installation-specific ID to the index descriptor.
+        # A foreign _id_ lookup alone says nothing about the initial orders match.
+        if not any(name == "amount_1" or name.partition("@")[0] in ("**/orders (amount ASC)", "orders (amount ASC)")
+                   for name in indexes or ()) or not stats["documentsExamined"]:
+            raise RuntimeError("Missing orders amount index or document count for the indexed join")
     stats["indexesUsed"] = indexes
     print(json.dumps(stats), flush=True)
 

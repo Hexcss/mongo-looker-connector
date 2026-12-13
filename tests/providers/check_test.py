@@ -28,6 +28,16 @@ class EvidenceTest(unittest.TestCase):
                 with self.subTest(bad=bad), self.assertRaises(RuntimeError):
                     check.record_plan("indexed_join", {**self.plan, **bad})
 
+    def test_require_the_orders_amount_index_even_if_the_lookup_used_an_index(self):
+        firestore = "**/orders (amount ASC)@[id = CAE]"
+        with redirect_stdout(StringIO()):
+            for indexes in (["amount_1", "_id_"], [firestore], ["_id_", firestore]):
+                check.record_plan("indexed_join", dict(self.plan, indexesUsed=indexes))
+            for indexes in (["_id_"], ["amount_10"], ["**/bench_orders (amount ASC)@[id = CAE]"],
+                            ["**/orders (amount DESC)@[id = CAE]"], ["**/orders (amountOther ASC)"]):
+                with self.subTest(indexes=indexes), self.assertRaises(RuntimeError):
+                    check.record_plan("indexed_join", dict(self.plan, indexesUsed=indexes))
+
     def test_explain_evidence_uses_only_known_fields(self):
         with redirect_stdout(StringIO()) as output:
             check.record_plan("indexed_join", dict(self.plan, providerDetails="hidden result"))

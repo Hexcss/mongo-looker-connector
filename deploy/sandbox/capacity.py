@@ -100,12 +100,19 @@ def run_wave(host, profile, phase, wave, jobs):
         sample = dict(ms=round((end - start) / 1e6, 2), status=status, outcome=outcome,
                       request_id=rid if re.fullmatch(r"[a-f0-9]{32}", rid) else None,
                       cache=observed if observed in ("MISS", "HIT") else None)
-        return start, sample
+        return start, end, sample
 
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-        starts, samples = zip(*pool.map(send, jobs))
+        starts, ends, samples = zip(*pool.map(send, jobs))
+    # A barrier synchronizes release, but dispatch can still be staggered.
+    # Require all timed client requests to have been in flight together.
+    overlap_ns = max(0, min(ends) - max(starts))
     emit("wave", profile=profile, phase=phase, wave=wave, samples=samples,
-         spread_ms=round((max(starts) - min(starts)) / 1e6, 2))
+         spread_ms=round((max(starts) - min(starts)) / 1e6, 2),
+         overlap_ms=overlap_ns / 1e6 if len(jobs) > 1 else None)
+    if len(jobs) > 1 and not overlap_ns:
+        emit("failure", profile=profile, phase=phase, wave=wave, reason="no_request_overlap")
+        raise RuntimeError("The timed requests did not overlap.")
     return samples
 
 

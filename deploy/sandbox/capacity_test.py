@@ -94,7 +94,27 @@ class MeasurementTests(TestCase):
         self.assertNotIn("private", log.getvalue())
         self.assertEqual([s["outcome"] for s in sample], ["ok"] * 4)
         self.assertEqual([s["request_id"] for s in sample], ["f" * 32, None, None, None])
-        self.assertEqual(len(json.loads(log.getvalue())["samples"]), 4)
+        wave = json.loads(log.getvalue())
+        self.assertEqual(len(wave["samples"]), 4)
+        self.assertGreater(wave["overlap_ms"], 0)
+
+    def test_wave_rejects_successful_requests_without_a_shared_interval(self):
+        body = {"fields": ["name"], "rows": []}
+        jobs = [({}, body, body, None)] * 4
+        # A barrier can release all workers but the scheduler may still serialize them.
+        with (patch("capacity.ThreadPoolExecutor") as pool, patch("capacity.Barrier"),
+              patch("capacity.http.client.HTTPSConnection") as client,
+              patch("capacity.perf_counter_ns", side_effect=range(8)), redirect_stdout(io.StringIO()) as log):
+            pool.return_value.__enter__.return_value.map = map
+            response = client.return_value.getresponse.return_value
+            response.status = 200
+            response.getheader.side_effect = lambda name, default=None: default
+            response.read.return_value = json.dumps(body).encode()
+            with self.assertRaisesRegex(RuntimeError, "overlap"):
+                c.run_wave("fixture", "static", "first", 1, jobs)
+        wave = json.loads(log.getvalue().splitlines()[0])
+        self.assertEqual(wave["overlap_ms"], 0)
+        self.assertEqual([s["outcome"] for s in wave["samples"]], ["ok"] * 4)
 
     def test_failed_checks_still_revoke_and_check_each_reader(self):
         grants = [dict(datasetId=DATASET, fields=["orders"])]
