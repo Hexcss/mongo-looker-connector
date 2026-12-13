@@ -156,6 +156,9 @@ func (p *proxy) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/login.css":
 		h.Set("Content-Type", "text/css")
 		io.WriteString(w, style)
+	case r.Method == "GET" && (r.URL.Path == "/admin/mark.svg" || r.URL.Path == "/admin/inter.woff2"):
+		// Sign-in shares only these assets with the authenticated workspace.
+		p.assets.ServeHTTP(w, r)
 	case r.Method == "POST" && r.URL.Path == "/session/redeem":
 		p.redeem(w, r)
 	case r.Method == "POST" && r.URL.Path == "/session/login":
@@ -180,7 +183,7 @@ func (p *proxy) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		http.SetCookie(w, sessionCookie("", -1))
 		http.Redirect(w, r, "/", 303)
-	case r.Method == "GET" && (r.URL.Path == "/admin/" || r.URL.Path == "/admin/console.js" || r.URL.Path == "/admin/console.css" || r.URL.Path == "/admin/icons.svg"):
+	case r.Method == "GET" && (r.URL.Path == "/admin/" || r.URL.Path == "/admin/console.js" || r.URL.Path == "/admin/console.css"):
 		p.assets.ServeHTTP(w, r)
 	case privatePath.MatchString(r.URL.Path):
 		p.api(w, r, cookie.Value)

@@ -3,17 +3,18 @@ import { after, before, test } from 'node:test';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
 
 let server, browser, origin;
 before(async () => {
   server = createServer(async (request, response) => {
     const loginAsset = { '/': 'login.html', '/login.js': 'login.js', '/login.css': 'login.css' }[request.url];
     const name = { '/admin/': 'index.html', '/admin/console.js': 'console.js',
-      '/admin/console.css': 'console.css', '/admin/icons.svg': 'icons.svg' }[request.url] || loginAsset;
+      '/admin/console.css': 'console.css', '/admin/mark.svg': 'mark.svg', '/admin/inter.woff2': 'inter.woff2' }[request.url] || loginAsset;
     try {
       const directory = loginAsset ? '../../internal/hosted/' : '../../internal/console/static/';
       const asset = await readFile(new URL(directory + name, import.meta.url));
-      const type = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' }[name.split('.').pop()];
+      const type = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', woff2: 'font/woff2' }[name.split('.').pop()];
       response.writeHead(200, { 'Content-Type': type, 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'" }).end(asset);
     } catch { response.writeHead(404).end(); }
   });
@@ -145,7 +146,7 @@ test('create, rotate, update and delete a multi-database connection with revisio
   await dialog.getByLabel('Database name').nth(1).fill('reports');
   await dialog.getByLabel('Collections').nth(1).fill('daily');
   await dialog.getByRole('button', { name: 'Save connection' }).click();
-  await page.getByRole('button', { name: 'sales', exact: true }).click();
+  await page.getByRole('button', { name: 'sales Console managed', exact: true }).click();
   assert.deepEqual(requests.at(-1).body, { id: 'sales', uri: 'mongodb+srv://fixture.invalid', databases: { crm: ['accounts', 'leads'], reports: ['daily'] } });
   await page.getByRole('button', { name: 'Edit connection' }).click();
   assert.equal(await dialog.getByLabel('Connection URI').inputValue(), '');
@@ -160,7 +161,7 @@ test('create, rotate, update and delete a multi-database connection with revisio
   assert.equal(requests.at(-1).body.uri, 'mongodb+srv://rotated.invalid');
   await page.getByRole('button', { name: 'Delete connection' }).click();
   await dialog.getByRole('button', { name: 'Delete connection' }).click();
-  await page.getByRole('button', { name: 'sales', exact: true }).waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'sales Console managed', exact: true }).waitFor({ state: 'hidden' });
   assert.deepEqual(requests.at(-1).body, { revision: 'r2' });
 });
 
@@ -184,9 +185,16 @@ test('preview preserves exact input and field order and handles invalid JSON', a
   assert.ok(!('fields' in requests[1].body));
 });
 
+async function navigateOnPhone(page, name) {
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  const menu = page.getByRole('dialog', { name: 'Navigation' });
+  await menu.getByRole('link', { name, exact: true }).click();
+  await menu.waitFor({ state: 'hidden' });
+}
+
 test('issue and revoke a narrowly scoped token at mobile width', async t => {
   const { page, requests } = await fixture(t, { width: 390, height: 844 });
-  await page.getByRole('link', { name: 'Access tokens' }).click();
+  await navigateOnPhone(page, 'Access tokens');
   await page.getByRole('button', { name: 'Issue token' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Token label').fill('Finance');
@@ -262,7 +270,7 @@ test('an open editor retains the revision it actually displayed during a backgro
 
 test('publish a stable schema, issue a field-scoped grant, republish and delete a dataset', async t => {
   const { page, requests } = await fixture(t, { width: 390, height: 844 });
-  await page.getByRole('link', { name: 'Datasets', exact: true }).click();
+  await navigateOnPhone(page, 'Datasets');
   await page.getByRole('button', { name: 'Publish dataset' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Dataset ID').fill('sales');
@@ -273,7 +281,7 @@ test('publish a stable schema, issue a field-scoped grant, republish and delete 
   await dialog.getByLabel('Field name').nth(1).fill('amount');
   await dialog.getByLabel('Field type').nth(1).selectOption('NUMBER');
   await dialog.getByRole('button', { name: 'Publish dataset' }).click();
-  await page.getByRole('button', { name: 'Edit sales' }).waitFor();
+  await page.getByRole('button', { name: 'Edit dataset sales' }).waitFor();
   const publish = requests.at(-1);
   assert.equal(publish.body.collection, 'orders');
   assert.deepEqual(publish.body.fields, [{ name: '_id', type: 'TEXT' }, { name: 'amount', type: 'NUMBER' }]);
@@ -285,21 +293,21 @@ test('publish a stable schema, issue a field-scoped grant, republish and delete 
   assert.deepEqual(requests.at(-1).body, {
     connectionId: '@datasets', database: 'published', collection: 'sales', fields: ['_id', 'amount'], filters: { amount: 42 }
   });
-  await page.getByRole('link', { name: 'Access tokens' }).click();
+  await navigateOnPhone(page, 'Access tokens');
   await page.getByRole('button', { name: 'Issue token' }).click();
   await dialog.getByLabel('Token label').fill('Amounts only');
   await dialog.getByRole('group', { name: 'sales', exact: true }).getByLabel('amount', { exact: true }).check();
   await dialog.getByRole('button', { name: 'Issue token' }).click();
   await dialog.getByRole('button', { name: 'Done' }).click();
   assert.deepEqual(requests.at(-1).body.grants, [{ datasetId: 'sales', fields: ['amount'] }]);
-  await page.getByRole('link', { name: 'Datasets', exact: true }).click();
-  await page.getByRole('button', { name: 'Edit sales' }).click();
+  await navigateOnPhone(page, 'Datasets');
+  await page.getByRole('button', { name: 'Edit dataset sales' }).click();
   assert.equal(await dialog.getByLabel('Saved pipeline').inputValue(), pipeline);
   await dialog.getByRole('button', { name: 'Republish dataset' }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(requests.at(-1).body.revision, 'ds1');
   assert.ok(requests.at(-1).raw.includes(pipeline));
-  await page.getByRole('button', { name: 'Delete sales' }).click();
+  await page.getByRole('button', { name: 'Delete dataset sales' }).click();
   await dialog.getByRole('button', { name: 'Delete dataset' }).click();
   await page.getByRole('heading', { name: 'No datasets yet' }).waitFor();
   assert.deepEqual(requests.at(-1).body, { revision: 'ds2' });
@@ -495,13 +503,18 @@ test('hosted sign-in preserves credentials and localizes validation, failed logi
   await page.getByRole('button', {name:'Iniciar sesión'}).click();
   assert.equal(await page.getByLabel('Correo electrónico').evaluate(el => el.validationMessage), 'Introduce tu correo electrónico.');
   await page.getByLabel('Correo electrónico').fill('reader@example.invalid');
-  await page.getByLabel('Contraseña').fill('sample-password');
+  const password = page.getByLabel('Contraseña', { exact: true });
+  await password.fill('sample-password');
+  assert.equal(await password.getAttribute('type'), 'password');
+  await page.getByRole('button', { name: 'Mostrar contraseña' }).click();
+  assert.equal(await password.getAttribute('type'), 'text');
   await page.getByRole('button', {name:'Iniciar sesión'}).click();
   await page.getByText('El correo electrónico o la contraseña son incorrectos. (ID de solicitud ' + id + ')').waitFor();
+  assert.equal(await password.getAttribute('type'), 'password');
   await page.getByLabel('Idioma').selectOption('en');
   await page.getByText('The email or password is incorrect. (Request ID ' + id + ')').waitFor();
   assert.equal(await page.getByLabel('Email address').inputValue(), 'reader@example.invalid');
-  assert.equal(await page.getByLabel('Password').inputValue(), 'sample-password');
+  assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), 'sample-password');
   await page.reload();
   await page.getByRole('heading', { name: 'Sign in to your workspace' }).waitFor();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
@@ -669,7 +682,74 @@ test('named sign-in returns the reviewer to the exact draft', async t => {
   });
   await page.goto(origin + '/admin/' + draftHash);
   await page.getByLabel('Email address').fill('editor@example.invalid');
-  await page.getByLabel('Password').fill('fixture-password');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(origin + '/admin/' + draftHash);
+});
+
+test('workspace keeps edits across keyboard navigation, the phone menu and builder toggles', async t => {
+  const { page } = await fixture(t, { width: 1440, height: 900 }, { start: 'workspace' });
+  const result = page.getByRole('region', { name: 'Preview results' });
+  const first = result.getByRole('cell', { name: 'SO-1048' });
+  await first.waitFor();
+  const bounds = await first.boundingBox();
+  assert.ok(bounds.y + bounds.height <= page.viewportSize().height, 'first row should be visible without scrolling');
+  const input = page.getByLabel('Aggregation pipeline', { exact: true });
+  const pipeline = '[{"$match":{"serial":9007199254740993}}]';
+  await input.fill(pipeline);
+  const builder = page.getByRole('button', { name: 'Stage builder' });
+  const operation = page.getByRole('combobox', { name: 'Operation', exact: true });
+  await operation.selectOption('$sort');
+  await builder.press('Space');
+  assert.equal(await builder.getAttribute('aria-expanded'), 'false');
+  assert.ok(await operation.isHidden());
+  await page.getByRole('button', { name: 'Collapse sidebar' }).press('Enter');
+  await page.getByRole('link', { name: 'Connections', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Expand sidebar' }).press('Enter');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const toggle = page.getByRole('button', { name: 'Open menu' });
+  await toggle.press('Enter');
+  const menu = page.getByRole('dialog', { name: 'Navigation' });
+  await menu.getByRole('link', { name: 'My account' }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await toggle.evaluate(el => document.activeElement === el));
+  await builder.click();
+  assert.equal(await operation.inputValue(), '$sort');
+  assert.equal(await input.inputValue(), pipeline);
+  await toggle.click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await menu.waitFor({ state: 'hidden' });
+  assert.equal(await input.inputValue(), pipeline);
+});
+
+test('the login, editor, navigation and admin screens pass automated accessibility checks', async t => {
+  const { page } = await fixture(t, { width: 1280, height: 900 }, { start: 'workspace' });
+  await page.addInitScript({ path: fileURLToPath(import.meta.resolve('axe-core/axe.min.js')) });
+  const findings = [];
+  async function check(screen) {
+    const issues = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const result = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } });
+      return result.violations.flatMap(rule => rule.nodes.map(node => [rule.id, node.target, node.failureSummary]));
+    });
+    if (issues.length) findings.push({ screen, issues });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen);
+  }
+  await page.reload();
+  await page.getByRole('region', { name: 'Preview results' }).waitFor();
+  await check('workspace');
+  for (const route of ['datasets', 'tokens', 'team', 'mcp', 'account', 'connections']) {
+    await page.goto(origin + '/admin/#' + route);
+    await page.locator('main .panel').first().waitFor();
+    await check(route);
+  }
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  await check('connection form');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await check('navigation');
+  await page.goto(origin + '/');
+  await check('sign-in');
+  assert.deepEqual(findings, []);
 });

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.12.0)
+
+- Redesign sign-in and the console with Radix Themes controls, Lucide icons and locally hosted Inter. Share the reporting mark across sign-in, the console and the Looker Studio connector package.
+- Keep the query, stage builder and results together. Collapse the sidebar or stage builder for more room, use line numbers to navigate JSON and switch between rows and field types above the results.
+- Open the full navigation menu on phones and review grants, expirations and account roles in labeled rows. Improve keyboard navigation, Spanish labels and password visibility controls.
+
 ## [0.11.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.11.1)
 
 - Build the gateway with Go 1.26.12 and patched networking, cryptography and OpenTelemetry modules.

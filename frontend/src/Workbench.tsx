@@ -1,9 +1,10 @@
+import { Kbd } from '@radix-ui/themes';
 import { t } from './locale';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, message, useList } from './api';
 import type { Connection, DatasetField, Result } from './api';
-import { ActionForm, Alert, Empty, Icon } from './ui';
+import { Button, ActionForm, Alert, Empty, Icon } from './ui';
 
 type Sample = { fields: DatasetField[]; rows: Result['rows'] };
 type Source = { connectionId: string; database: string; collection: string };
@@ -36,13 +37,13 @@ export function SavedLaunch({ id }: { id: string }) {
   const [launch, setLaunch] = useState<Launch | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  return <>{launch ? <a className="secondary" href={launch.url} target="_blank" rel="noopener noreferrer">{t("Open in Looker Studio ")}<Icon name="arrow" /></a> :
-    <button className="secondary" disabled={busy} onClick={async () => {
+  return <>{launch ? <Button asChild variant="surface" color="gray"><a href={launch.url} target="_blank" rel="noopener noreferrer">{t("Open in Looker Studio ")}<Icon name="arrow" /></a></Button> :
+    <Button variant="surface" color="gray" disabled={busy} onClick={async () => {
       setBusy(true); setError('');
       try { await openLooker(() => api('workspace/looker/' + encodeURIComponent(id)), setLaunch); }
       catch (err) { setError(message(err)); }
       finally { setBusy(false); }
-    }}>{t("Open in Looker Studio ")}<Icon name="arrow" /></button>}
+    }}>{t("Open in Looker Studio ")}<Icon name="arrow" /></Button>}
     {error && <Alert>{error}</Alert>}</>;
 }
 
@@ -156,8 +157,7 @@ function StageBuilder({ source, databases, sample, append }: {
       append('{ ' + JSON.stringify(operation) + ': ' + operand + ' }');
     } catch (err) { setError(message(err)); }
   }
-  return <form className="stage-builder" onSubmit={insert}>
-    <h3><Icon name="layers" />{t(" Stage builder")}</h3>
+  return <form className="stage-builder" onSubmit={insert} id="stage-builder" aria-label={t("Stage builder")}>
     <label>{t("Operation")}<select value={operation} onChange={e => { choose(e.target.value); setValue(''); setError(''); }}>{operations.map(item =>
       <option key={item.op} value={item.op}>{t(item.title)} · {item.op}</option>)}</select></label>
     <p className="stage-hint">{t(active.hint)}</p>
@@ -165,14 +165,14 @@ function StageBuilder({ source, databases, sample, append }: {
       <datalist id="workspace-fields">{names.map(item => <option key={item} value={item} />)}</datalist></label>}
     {operation === '$lookup' && <JoinFields source={source} databases={databases} />}
     {operation === '$match' && <>
-      <label>{t('Comparison')}<select value={predicate} onChange={e => setComparison(e.target.value)}>
+      <label className="comparison">{t('Comparison')}<select value={predicate} onChange={e => setComparison(e.target.value)}>
         {comparisons.map(op => <option key={op} value={op}>{t(labels[op])}</option>)}</select></label>
       <label>{t('Value')}<input value={value} placeholder={exampleText || t('Value')} required={example == null} onChange={e => setValue(e.target.value)} /></label>
     </>}
     {operation === '$sort' && <label>{t("Order")}<select value={direction} onChange={e => setDirection(e.target.value)}>
       <option value="-1">{t("Descending")}</option><option value="1">{t("Ascending")}</option></select></label>}
     {operation === '$limit' && <label>{t("Rows")}<input type="number" min="1" step="1" value={value} placeholder="10" onChange={e => setValue(e.target.value)} /></label>}
-    <button className="secondary add-stage"><Icon name="plus" />{t("Add stage")}</button>
+    <Button variant="surface" color="gray" className="add-stage"><Icon name="plus" />{t("Add stage")}</Button>
     {error && <Alert>{error}</Alert>}
   </form>;
 }
@@ -245,17 +245,35 @@ function WorkspaceEditor({ items, initialID, owner, draft }: WorkspaceProps & { 
   const collection = collections.includes(coll) ? coll : collections[0];
   const [pipeline, setPipeline] = useState(draft?.pipelineText ?? '[\n]');
   return <>
-    <div className="work-heading"><h1 id="page-title" tabIndex={-1}>{t("Pipeline workspace")}</h1><p>{t("Build an aggregation and explore its output before connecting a report.")}</p></div>
+    <div className="work-heading">
+      <h1 id="page-title" tabIndex={-1}>{t("Pipeline workspace")}</h1>
+      {!draft && <Button color="gray" variant="surface" aria-label={t('Recent agent drafts')} title={t('Recent agent drafts')} aria-expanded={showDrafts} aria-controls="draft-list" onClick={() => setShowDrafts(!showDrafts)}>
+        <Icon name="history" /><span>{t('Recent agent drafts')}</span><Icon name="down" />
+      </Button>}
+    </div>
     {draft && <section className="panel draft-review"><h2>{t('Review agent draft')} · {draft.name}</h2>
       <p>{t('Review the stages and preview the results before publishing this query.')}</p>
       <DiscardDraft id={draft.id} discarded={() => { location.hash = 'workspace'; }} /></section>}
-    {!draft && <details className="panel draft-review" onToggle={e => setShowDrafts(e.currentTarget.open)}>
-      <summary>{t('Recent agent drafts')}</summary>{showDrafts && <DraftList />}</details>}
+    {!draft && <section id="draft-list" className="panel draft-review" hidden={!showDrafts} aria-label={t('Recent agent drafts')}>
+      {showDrafts && <DraftList />}
+    </section>}
     {!connection ? <section className="panel"><Empty icon="database" title={t("No connections yet")}>{owner ? <><a href="#connections">{t("Open Connections")}</a>{t(" to add a source.")}</> : t('Ask a workspace owner to add a source.')}</Empty></section> :
-    <><section className="source-bar" aria-label={t("Data source")}><span className="source-mark"><Icon name="database" /></span>
-      <label>{t("Connection")}<select value={connection.id} onChange={e => { setID(e.target.value); setDB(''); setColl(''); }}>{items.map(item => <option key={item.id}>{item.id}</option>)}</select></label>
-      <Icon name="right" /><label>{t("Database")}<select value={database ?? ''} onChange={e => { setDB(e.target.value); setColl(''); }}>{databases.map(name => <option key={name}>{name}</option>)}</select></label>
-      <Icon name="right" /><label>{t("Collection")}<select value={collection ?? ''} onChange={e => setColl(e.target.value)}>{collections.map(name => <option key={name}>{name}</option>)}</select></label>
+    <><section className="source-bar" aria-label={t("Data source")}>
+      <label>{t("Connection")}<span><Icon name="cable" />
+        <select value={connection.id} onChange={e => { setID(e.target.value); setDB(''); setColl(''); }}>
+          {items.map(item => <option key={item.id}>{item.id}</option>)}
+        </select><Icon name="down" /></span>
+      </label>
+      <label>{t("Database")}<span><Icon name="database" />
+        <select value={database ?? ''} onChange={e => { setDB(e.target.value); setColl(''); }}>
+          {databases.map(name => <option key={name}>{name}</option>)}
+        </select><Icon name="down" /></span>
+      </label>
+      <label>{t("Collection")}<span><Icon name="layers" />
+        <select value={collection ?? ''} onChange={e => setColl(e.target.value)}>
+          {collections.map(name => <option key={name}>{name}</option>)}
+        </select><Icon name="down" /></span>
+      </label>
     </section>{collection ? <Pipeline key={JSON.stringify([connection.id, connection.revision, database, collection, collections])} source={{ connectionId: connection.id, database, collection }} databases={connection.databases} pipeline={pipeline} edit={setPipeline} owner={owner} /> :
       <section className="panel"><Empty icon="folder" title={t("No collection selected")}>{t("Choose a connection with an available collection.")}</Empty></section>}</>}
   </>;
@@ -279,6 +297,9 @@ function Pipeline({ source, databases, pipeline, edit, owner }: { source: Source
   const request = useRef<AbortController | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const syntax = useRef<HTMLPreElement>(null);
+  const gutter = useRef<HTMLPreElement>(null);
+  const [builder, setBuilder] = useState(() => !matchMedia('(max-width: 1000px)').matches);
+  const numbers = useMemo(() => pipeline.split('\n').map((_, i) => i + 1).join('\n'), [pipeline]);
   const highlighted = useMemo(() => pipeline.split(/("(?:\\.|[^"\\])*"|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|\b(?:true|false|null)\b)/g).map((token, i) => {
     if (i % 2 === 0) return token;
     const kind = token.startsWith('"$') ? 'operator' : token.startsWith('"') ? 'string' : 'literal';
@@ -329,42 +350,63 @@ function Pipeline({ source, databases, pipeline, edit, owner }: { source: Source
     editor.current?.focus();
   }
   return <>
-    <section className="work-panel"><header className="work-panel-title"><h2><Icon name="terminal" />{t("Aggregation pipeline")}</h2>
-      <span className="mode"><Icon name="lock" />{t("Read only")}</span></header>
-      <div className="editor-split"><div className="editor-column">
-        <div className="editor-frame"><div className="editor-caption"><span>pipeline.json</span><span>JSON</span></div>
-          <div className="code-surface"><pre className="syntax-view" aria-hidden="true" ref={syntax}>{highlighted}{'\n'}</pre>
+    <section className="work-panel panel" data-builder={builder}>
+      <header className="work-panel-title">
+        <h2><Icon name="braces" />{t("Aggregation pipeline")}</h2>
+        <span className="mode"><Icon name="lock" />{t("Read-only access")}</span>
+        <button className="toggle-builder" aria-expanded={builder} aria-controls="stage-builder" onClick={() => setBuilder(!builder)}>
+          <Icon name="sliders" />{t('Stage builder')}<Icon name="down" />
+        </button>
+      </header>
+      <div className="editor-column">
+        <div className="code-surface">
+          <pre className="line-numbers" ref={gutter} aria-hidden="true">{numbers}</pre>
+          <div className="code-layer">
+            <pre className="syntax-view" aria-hidden="true" ref={syntax}>{highlighted}{'\n'}</pre>
             <textarea ref={editor} aria-label={t("Aggregation pipeline")} className="pipeline-input" value={pipeline} spellCheck={false} autoCapitalize="off" autoComplete="off" onChange={e => change(e.target.value)}
-              onScroll={e => { if (syntax.current) { syntax.current.scrollTop = e.currentTarget.scrollTop; syntax.current.scrollLeft = e.currentTarget.scrollLeft; } }}
-              onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void run(); } }} /></div>
-          <div className="editor-status">{stageCount === null ? t('Editing JSON') : stageCount + (stageCount === 1 ? t(' stage') : t(' stages'))}</div></div>
-        <div className="run-toolbar"><button className="primary" disabled={busy} onClick={run}><Icon name="play" />{busy ? t('Running…') : t('Run preview')}</button>
-          <button className="secondary" disabled={explaining} onClick={explain}><Icon name="search" />{explaining ? t('Explaining…') : t('Explain')}</button>
-          <kbd>{t("Ctrl / ⌘ + Enter to preview")}</kbd></div>
+              onScroll={e => {
+                if (syntax.current) { syntax.current.scrollTop = e.currentTarget.scrollTop; syntax.current.scrollLeft = e.currentTarget.scrollLeft; }
+                if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop;
+              }}
+              onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void run(); } }} />
+          </div>
+        </div>
+        <div className="run-toolbar">
+          <Button disabled={busy} onClick={run}><Icon name="play" />{busy ? t('Running…') : t('Run preview')}</Button>
+          <Button variant="surface" color="gray" disabled={explaining} onClick={explain}><Icon name="tree" />{explaining ? t('Explaining…') : t('Explain')}</Button>
+          <Kbd size="1">{/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'} + Enter</Kbd>
+          <span className="editor-status">{stageCount === null ? t('Editing JSON') : stageCount + (stageCount === 1 ? t(' stage') : t(' stages'))}</span>
+        </div>
         <span role="status" className="sr-only">{explaining ? t('Running Explain.') : plan ? t('Execution plan ready.') : ''}</span>
         {planError && <Alert>{planError}</Alert>}
         {plan && <ExecutionPlan value={plan} />}
         {error && <Alert>{error}</Alert>}
-      </div><StageBuilder source={source} databases={databases} sample={result ?? sample} append={add} /></div>
+      </div>
+      <StageBuilder source={source} databases={databases} sample={result ?? sample} append={add} />
     </section>
-    <section className="work-panel output" aria-busy={busy || sampling}><header className="work-panel-title"><h2><Icon name="grid" />{t("Output preview")}</h2>
-      {result && <span className="sample-count" role="status">{result.rows.length} {result.rows.length === 1 ? t('row') : t('rows')} · {result.fields.length} {result.fields.length === 1 ? t('field') : t('fields')}</span>}</header>
-      <div className="output-toolbar"><div className="view-switch" role="group" aria-label={t("Preview view")}>{(['rows', 'fields'] as const).map(tab =>
-        <button key={tab} aria-pressed={tab === view} onClick={() => setView(tab)}>{tab === 'rows' ? t('Rows') : t('Fields')}</button>)}</div>
-        {launch ? <a className="secondary" target="_blank" rel="noopener noreferrer" href={launch.url}>{t("Open in Looker Studio ")}<Icon name="arrow" /></a> :
-          <button className="secondary launch-button" disabled={!result?.fields.length || busy} onClick={() => setPublish(true)}>{t("Open in Looker Studio ")}<Icon name="arrow" /></button>}</div>
+    <section className="panel output" aria-busy={busy || sampling}>
+      <div className="output-toolbar">
+        <h2 className="sr-only">{t("Output preview")}</h2>
+        <div className="view-switch" role="group" aria-label={t("Preview view")}>{(['rows', 'fields'] as const).map(tab =>
+          <button key={tab} aria-pressed={tab === view} onClick={() => setView(tab)}>
+            <Icon name={tab === 'rows' ? 'grid' : 'rows'} />{tab === 'rows' ? t('Rows') : t('Fields')}
+          </button>)}
+        </div>
+        {result && <span className="sample-count" role="status">{result.rows.length} {result.rows.length === 1 ? t('row') : t('rows')} · {result.fields.length} {result.fields.length === 1 ? t('field') : t('fields')}</span>}
+        {launch ? <Button asChild variant="surface" color="gray"><a target="_blank" rel="noopener noreferrer" href={launch.url}>{t("Open in Looker Studio ")}<Icon name="arrow" /></a></Button> :
+          <Button variant="surface" color="gray" className="launch-button" disabled={!result?.fields.length || busy} onClick={() => setPublish(true)}>{t("Open in Looker Studio ")}<Icon name="arrow" /></Button>}</div>
       {launch && <div role="status" className="saved-notice"><p>{t("Saved as ")}<strong>{launch.datasetId}</strong>.</p><p>{owner ? <>{t("In ")}<a href="#tokens">{t("Access tokens")}</a>{t(", issue a key that covers this dataset’s fields and any others you report on through this gateway.")}</> : t('Ask an owner for a key that covers this dataset’s fields and your other datasets on this gateway.')}{t(" Reauthorizing replaces the gateway’s saved key. Reopen the Looker Studio link afterward.")}</p></div>}
       {!result ? <div className="result-note" role="status">{busy || sampling && empty ? t('Loading preview…') : empty && sampleError ? sampleError + t(' Use Run preview to retry.') : t('Run preview to see the rows and fields for this pipeline.')}</div> :
         view === 'fields' ? <div className="table-scroll" role="region" aria-label={t("Preview fields")} tabIndex={0}><table><thead><tr><th>{t("Field")}</th><th>{t("Looker Studio type")}</th></tr></thead>
           <tbody>{result.fields.map(field => <tr key={field.name}><td>{field.name}</td><td>{field.type}</td></tr>)}</tbody></table>{!result.fields.length && <p className="result-note">{t("No fields returned.")}</p>}</div> :
         result.rows.length ? <div className="table-scroll" role="region" aria-label={t("Preview results")} tabIndex={0}><table><thead><tr>{result.fields.map(field =>
-          <th key={field.name}>{field.name}<span className="col-type">{field.type}</span></th>)}</tr></thead><tbody>{result.rows.map((row, i) => <tr key={i}>
-            {row.map((cell, j) => <td key={j}>{cell === null ? <em>null</em> : String(cell)}</td>)}</tr>)}</tbody></table></div> : <p className="result-note">{t("No rows returned. Try adjusting the filter.")}</p>}
+          <th scope="col" key={field.name} data-type={field.type}>{field.name}<span className="col-type">{field.type}</span></th>)}</tr></thead><tbody>{result.rows.map((row, i) => <tr key={i}>
+            {row.map((cell, j) => <td key={j} data-type={result.fields[j]?.type}>{cell === null ? <em>null</em> : String(cell)}</td>)}</tr>)}</tbody></table></div> : <p className="result-note">{t("No rows returned. Try adjusting the filter.")}</p>}
     </section>
     {publish && <ActionForm title={t("Open in Looker Studio")} confirm={t("Save and open")} close={() => setPublish(false)} submit={async () => {
       await openLooker(() => api('workspace/open', 'POST', pipelineBody(source, pipeline, id)), published => { setLaunch(published); setPublish(false); });
     }}><p>{t("Save this pipeline and its output fields as a reusable dataset.")}</p>
-      <label>{t("Dataset ID")}<input autoFocus required pattern="[a-zA-Z0-9_\-]{1,64}" maxLength={64} value={id} placeholder="e.g. orders_by_region" onChange={e => setID(e.target.value)} /></label>
+      <label>{t("Dataset ID")}<input autoFocus required pattern="[a-zA-Z0-9_\-]{1,64}" maxLength={64} value={id} placeholder={t("e.g. orders_by_region")} onChange={e => setID(e.target.value)} /></label>
       <p className="hint"><Icon name="key" />{t("Looker Studio needs a reporting token with a grant for this dataset. ")}{owner ? t('Create one in Access tokens after saving.') : t('Ask a workspace owner for access after saving.')}</p>
     </ActionForm>}
   </>;
