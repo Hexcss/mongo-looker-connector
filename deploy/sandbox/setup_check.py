@@ -25,6 +25,8 @@ GOOGLE_LINKS = ("https://lookerstudio.google.com/datasources/create?",
                 "https://datastudio.google.com/datasources/create?")
 SALES = {"firstOrderAt": "YEAR_MONTH_DAY_SECOND", "region": "TEXT", "territory": "TEXT",
          "channel": "TEXT", "orders": "NUMBER", "revenueEUR": "NUMBER"}
+ORDERS_DATASET = "setup-orders"
+ORDERS_FIELDS = {"_id": "TEXT", "amount": "NUMBER", "orderedAt": "YEAR_MONTH_DAY_SECOND"}
 
 
 class SetupError(Exception):
@@ -126,6 +128,20 @@ def probe(host, headers, dataset, fields):
     return schema
 
 
+def verify_orders(query):
+    """Compare the published two-order fixture using the same dates as the first chart."""
+    expected = [["order-001", 42, "20261101120000"], ["order-002", 17, "20261102153000"]]
+    fields = list(ORDERS_FIELDS)
+    for count in (2, 1):
+        result = query({
+            "connectionId": "@datasets", "database": "published", "collection": ORDERS_DATASET,
+            "fields": fields, "chartOrder": True,
+            "dateRange": {"field": "orderedAt", "startDate": "2026-11-01", "endDate": f"2026-11-0{count}"},
+        })
+        if result != {"fields": fields, "rows": expected[:count]}:
+            raise SetupError("Unexpected orders fixture result. Check the source, schema, sort and UTC date range.")
+
+
 @contextmanager
 def temporary_key(host, admin):
     path = "/api/v1/admin/tokens"
@@ -178,6 +194,8 @@ def sandbox(args, deployment):
 
 def check(args):
     deployment = os.getenv("EXPECTED_CONNECTOR_ID", "")
+    if args.fixture_orders and (args.sandbox or args.dataset is not None or args.field):
+        raise SetupError("Use --fixture-orders separately from --sandbox, --dataset and --field.")
     if args.pinned_link_file:
         pinned = os.getenv("EXPECTED_PINNED_CONNECTOR_ID", "")
         if pinned == deployment:
@@ -189,8 +207,8 @@ def check(args):
             raise SetupError("Sandbox mode discovers its own settings and issues a disposable credential.")
         sandbox(args, deployment)
         return
-    if args.pinned_package or not all((args.origin, args.package, args.dataset, args.field, args.link_file, args.key_file)):
-        raise SetupError("Provide --origin, --package, --dataset, --field, --link-file and --key-file or use --sandbox.")
+    if args.pinned_package or not all((args.origin, args.package, args.link_file, args.key_file)):
+        raise SetupError("Provide --origin, --package, --link-file and --key-file or use --sandbox.")
     label = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
     if not re.fullmatch(rf"https://(?:{label}\.)+{label}(?::[1-9][0-9]{{0,4}})?", args.origin):
         raise SetupError("Use the trusted lowercase HTTPS reporting origin without a trailing slash.")
@@ -200,23 +218,29 @@ def check(args):
         address.port
     except ValueError:
         raise SetupError("Invalid reporting port.") from None
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", args.dataset):
-        raise SetupError("Use the published dataset ID.")
-    fields = {}
-    for value in args.field:
+    dataset = ORDERS_DATASET if args.fixture_orders else args.dataset
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", dataset or "") or not (args.fixture_orders or args.field):
+        raise SetupError("Use --dataset and --field for a published dataset or --fixture-orders for setup-orders.")
+    fields = dict(ORDERS_FIELDS) if args.fixture_orders else {}
+    for value in args.field or []:
         name, _, kind = value.rpartition(":")
         if not name or name in fields or kind not in {"TEXT", "NUMBER", "BOOLEAN", "YEAR_MONTH_DAY_SECOND"}:
             raise SetupError("Use one --field name:TYPE per required chart field.")
         fields[name] = kind
-    check_link(args.link_file.read_text().strip(), deployment, args.origin, args.dataset)
+    check_link(args.link_file.read_text().strip(), deployment, args.origin, dataset)
     check_package(args.package, args.origin)
-    probe(address.netloc, {"X-MLC-Token": read_key(args.key_file)}, args.dataset, fields)
+    headers = {"X-MLC-Token": read_key(args.key_file)}
+    probe(address.netloc, headers, dataset, fields)
+    if args.fixture_orders:
+        verify_orders(lambda body: request(address.netloc, "POST", "/api/v1/query", headers, body))
+        print("Verified both orders and the November 1 filter with totals of 59 and 42.")
     print("Verified the local connector, handoff, dataset grant and required field types.")
 
 
 def main():
     parser = SetupParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--sandbox", action="store_true", help="Check November sales with a temporary reporting key.")
+    parser.add_argument("--fixture-orders", action="store_true", help="Check the setup-orders fixture and date filters.")
     parser.add_argument("--origin", help="Trusted public HTTPS reporting origin from installation settings.")
     parser.add_argument("--package", type=Path, help="Local single-origin generic connector directory.")
     parser.add_argument("--pinned-package", type=Path, help="Local private connector directory for --sandbox.")

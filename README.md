@@ -16,14 +16,14 @@ The sandbox includes 10,000 synthetic orders, 20,000 line items, 500 customers a
 
 ### Start a new workspace
 
-On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for a local demo, a candidate build or an upgrade from v0.12.0, v0.13.0, v0.14.0, v0.15.0 or v0.16.0.
+On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for BuildKit prerequisites, a local demo and the upgrade from v0.16.1. **Pause public forwarding before upgrading.** Only the reporting proxy should be reachable through public HTTPS.
 
 ```sh
 python3 deploy/selfhost/init.py --owner admin@example.org \
   --archive "$HOME/Downloads/mongo-looker-connector-linux-amd64.tar.gz"
 ```
 
-The installer creates a MongoDB catalog without sample data and generates a first-use owner password. Open the local console, choose your own password and add teammates under **Team members**. The [recovery guide](deploy/selfhost/README.md#storage-and-recovery) covers backups, rollback, owner recovery and catalog key rotation. For the Google Cloud hosted service, see the [Terraform guide](deploy/terraform/README.md).
+The installer creates a MongoDB catalog without sample data and generates a first-use owner password. Open the [private console](http://localhost:8093/) on the Docker host, choose your own password and add teammates under **Team members**. The [recovery guide](deploy/selfhost/README.md#storage-and-recovery) covers backups, rollback, owner recovery and catalog key rotation. For the Google Cloud hosted service, see the [Terraform guide](deploy/terraform/README.md).
 
 ## Publish a managed dataset
 
@@ -81,6 +81,8 @@ Operators define named connections and their database and collection allowlists 
 | Firestore Enterprise with MongoDB compatibility | The sandbox smoke exercises a named database through Cloud Run with workload identity and read-only IAM. See the roadmap for run evidence. |
 | MongoDB Atlas | Uses the MongoDB driver connection path. A live Atlas deployment remains unverified. |
 
+Forward only the [standalone reporting listener](deploy/selfhost/README.md#publish-to-looker-studio) to public HTTPS. The default is port 8091. Keep the gateway on 8092 and the console on 8093 private.
+
 Use the [first-chart guide](docs/setup-check.md) to check your gateway URL, deployment and reporting permissions. The [provider matrix](docs/roadmap/production.md#v016-provider-and-viewer-tests) covers native MongoDB 7.0.25 and 8.0.40 over TLS and Firestore Enterprise with MongoDB compatibility. [Browser measurements](docs/sales-benchmark.md#verify-a-candidate) track visible chart results separately from [gateway response times](docs/capacity.md).
 
 See the [production readiness checklist](docs/roadmap/production.md) for the proposed v1.0 support scope, upgrade and recovery tests, and remaining provider checks.
@@ -92,6 +94,10 @@ See the [production readiness checklist](docs/roadmap/production.md) for the pro
 Choose the [independent production stack](deploy/terraform/production/README.md) for a dedicated project or the [sandbox](deploy/terraform/README.md) for a synthetic fixture. Both keep the gateway private and serve Looker Studio and MCP on a separate, key-protected reporting origin. Production uses IAP and requires your organization to enforce MFA. Open the sandbox portal with the [local IAM launcher](deploy/sandbox/README.md).
 
 Owners can check the catalog under **Operations**, search the [audit history](docs/audit.md) and test individual sources under **Connections**. The [operations guide](docs/operations.md) covers alerts, offboarding, recovery and rollback.
+
+## Security and support
+
+[Report a vulnerability privately](SECURITY.md) · [Supported configurations](docs/operations.md#release-compatibility) · [Release inventory](https://github.com/Hexcss/mongo-looker-connector/releases)
 
 ## Contribute
 

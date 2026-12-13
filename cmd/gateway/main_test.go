@@ -67,3 +67,23 @@ func TestReportingCommandRequiresSplitProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestStandaloneReportingCommandRejectsIncompatibleConfiguration(t *testing.T) {
+	previous := os.Args
+	t.Cleanup(func() { os.Args = previous })
+	os.Args = []string{"gateway", "serve-standalone-reporting"}
+	t.Setenv("PORT", "invalid")
+	for _, tc := range []struct{ mode, upstream, standalone string }{
+		{"", "", "http://gateway:8080"},
+		{"admin", "", "http://gateway:8080"},
+		{"reporting", "", ""},
+		{"reporting", "https://gateway.run.app", "http://gateway:8080"},
+	} {
+		t.Setenv("MLC_HOSTED_MODE", tc.mode)
+		t.Setenv("MLC_HOSTED_GATEWAY", tc.upstream)
+		t.Setenv("MLC_STANDALONE_UPSTREAM", tc.standalone)
+		if err := run(context.Background()); err == nil || !strings.Contains(err.Error(), "reporting-only") {
+			t.Fatalf("unsafe standalone proxy startup: %v", err)
+		}
+	}
+}

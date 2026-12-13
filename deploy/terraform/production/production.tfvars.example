@@ -4,7 +4,7 @@ region            = "europe-west1"
 name_prefix       = "mlc-prod"
 image_uri         = "europe-west1-docker.pkg.dev/example-production/releases/gateway@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 workspace_members = ["group:analytics@example.org"]
-limits            = { max_instances = 2, concurrency = 6, memory_mib = 1024 }
+limits            = { max_instances = 1, concurrency = 4, memory_mib = 512 }
 
 connections = {
   sales = {
@@ -14,7 +14,7 @@ connections = {
   }
 }
 
-# Temporary for initial owner setup. Remove and apply again immediately.
+# Temporary for initial owner setup or recovery. Remove and apply again immediately.
 # bootstrap_operator = "user:owner@example.org"
 
 # Set these to existing production resources when available.

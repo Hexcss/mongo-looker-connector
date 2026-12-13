@@ -123,7 +123,7 @@ class SetupCheckTest(unittest.TestCase):
         link.write_text(handoff())
         key.write_text(KEY)
         key.chmod(0o600)
-        args = SimpleNamespace(sandbox=False, origin=ORIGIN, package=self.directory, link_file=link, key_file=key,
+        args = SimpleNamespace(sandbox=False, fixture_orders=False, origin=ORIGIN, package=self.directory, link_file=link, key_file=key,
                                pinned_link_file=None, pinned_package=None, dataset="sales", field=["amount:NUMBER"])
         responses = [{"connections": ["@datasets"]}, {"fields": [{"name": "amount", "type": "NUMBER"}]}]
         with (patch.dict(os.environ, EXPECTED_CONNECTOR_ID=GENERIC),
@@ -133,6 +133,45 @@ class SetupCheckTest(unittest.TestCase):
             ("reports.example.org", "GET", "/api/v1/connections"),
             ("reports.example.org", "POST", "/api/v1/schema")])
         self.assertEqual(req.call_args.args[4], {"connectionId": "@datasets", "database": "published", "collection": "sales"})
+
+    def test_orders_fixture_checks_exact_rows_and_chart_filters_only_when_requested(self):
+        check.package(self.directory, ORIGIN)
+        link, key = self.directory / "link", self.directory / "credential"
+        link.write_text(handoff(dict(CONFIG, collection="setup-orders")))
+        key.write_text(KEY)
+        key.chmod(0o600)
+        args = SimpleNamespace(sandbox=False, fixture_orders=True, origin=ORIGIN, package=self.directory,
+                               link_file=link, key_file=key, pinned_link_file=None, pinned_package=None,
+                               dataset=None, field=None)
+        fields = {"_id": "TEXT", "amount": "NUMBER", "orderedAt": "YEAR_MONTH_DAY_SECOND"}
+        rows = [["order-001", 42, "20261101120000"], ["order-002", 17, "20261102153000"]]
+        replies = [{"connections": ["@datasets"]},
+                   {"fields": [{"name": k, "type": t} for k, t in fields.items()]},
+                   {"fields": list(fields), "rows": rows}, {"fields": list(fields), "rows": rows[:1]}]
+        with (patch.dict(os.environ, EXPECTED_CONNECTOR_ID=GENERIC),
+              patch.object(check, "request", side_effect=replies) as req, patch("builtins.print")):
+            check.check(args)
+        self.assertEqual(req.call_count, 4)
+        for day, call in zip(("02", "01"), req.call_args_list[2:]):
+            self.assertEqual(call.args[:4], ("reports.example.org", "POST", "/api/v1/query", {"X-MLC-Token": KEY}))
+            self.assertEqual(call.args[4], {"connectionId": "@datasets", "database": "published",
+                                            "collection": "setup-orders", "fields": list(fields), "chartOrder": True,
+                                            "dateRange": {"field": "orderedAt", "startDate": "2026-11-01",
+                                                          "endDate": "2026-11-" + day}})
+        for bad in (dict(replies[2], fields=list(reversed(fields))),
+                    dict(replies[2], rows=[["sensitive", 42, "20261101120000"]]), replies[2]):
+            with (patch.dict(os.environ, EXPECTED_CONNECTOR_ID=GENERIC),
+                  patch.object(check, "request", side_effect=[*replies[:3], bad]),
+                  self.assertRaisesRegex(check.SetupError, "fixture") as error):
+                check.check(args)
+            self.assertNotIn("sensitive", str(error.exception))
+
+    def test_orders_mode_rejects_mixed_inputs_before_network_access(self):
+        for extra in (["--sandbox"], ["--dataset", "sales"], ["--field", "sales:NUMBER"]):
+            result = subprocess.run([sys.executable, "-B", check.__file__, "--fixture-orders", *extra],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("fixture", result.stderr)
 
     def test_sandbox_follows_generated_link_and_checks_revocation(self):
         public = "https://mlc-console-abc.run.app"

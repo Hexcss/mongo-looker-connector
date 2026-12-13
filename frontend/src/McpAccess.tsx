@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, hostedLoopback, message, useList } from './api';
+import { api, message, useList } from './api';
 import type { Connection, Token } from './api';
 import { EditExpiry, ExpiryTime, useExpiryClock } from './Expiration';
 import { t } from './locale';
@@ -12,9 +12,8 @@ type McpKey = Token & { expiresAt: string; allowDrafts?: boolean; allowPublish?:
 const tokenPath = 'mcp/tokens';
 
 function ClientSetup({ endpoint }: { endpoint?: string }) {
-  // The random loopback launcher only proxies the console. Its origin is never a remote MCP endpoint.
-  const loopbackLauncher = hostedLoopback || /^mlc-[a-f0-9]+\.localhost$/i.test(location.hostname);
-  const url = endpoint || (loopbackLauncher ? '' : location.origin + '/mcp');
+  // Only the gateway knows the reporting origin. The admin service cannot serve MCP.
+  const url = endpoint;
   return <details className="panel mcp-setup"><summary>{t('Connect a client')}</summary>
     {url ? <div className="mcp-examples">
       <p>{t('Set MLC_MCP_TOKEN in your client environment, then add the matching configuration and start a new session.')}</p>
@@ -24,7 +23,7 @@ function ClientSetup({ endpoint }: { endpoint?: string }) {
         <pre><code>{JSON.stringify({ mcpServers: { mongo_gateway: {
           type: 'http', url, headers: { Authorization: 'Bearer ${MLC_MCP_TOKEN}' }
         } } }, null, 2)}</code></pre></div>
-    </div> : <p className="detail-content">{t('Open the hosted console or set MLC_MCP_ORIGIN on the gateway to get your public MCP endpoint.')}</p>}
+    </div> : <p className="detail-content">{t('To show client settings, set MLC_MCP_ORIGIN on the gateway to the HTTPS reporting origin.')}</p>}
   </details>;
 }
 

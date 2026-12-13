@@ -17,7 +17,7 @@ variables {
       databases = { revenue = ["orders", "zones"] }
     }
   }
-  limits = { max_instances = 2, concurrency = 6, memory_mib = 1024 }
+  limits = { max_instances = 1, concurrency = 4, memory_mib = 512 }
 }
 
 run "no_implicit_sources" {
@@ -111,9 +111,9 @@ run "independent_production" {
   assert {
     condition = alltrue([for service in [google_cloud_run_v2_service.gateway, google_cloud_run_v2_service.proxy["admin"], google_cloud_run_v2_service.proxy["reporting"]] :
       service.template[0].containers[0].image == var.image_uri &&
-      service.template[0].containers[0].resources[0].limits["memory"] == "1024Mi" &&
-      service.template[0].max_instance_request_concurrency == 6 &&
-      service.template[0].scaling[0].max_instance_count == 2
+      service.template[0].containers[0].resources[0].limits["memory"] == "512Mi" &&
+      service.template[0].max_instance_request_concurrency == 4 &&
+      service.template[0].scaling[0].max_instance_count == 1
     ])
     error_message = "Run all components from the same immutable image under explicit resource limits."
   }

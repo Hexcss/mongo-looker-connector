@@ -350,7 +350,7 @@
   "Time zone": "Zona horaria",
   "Connect a client": "Conectar un cliente",
   "Set MLC_MCP_TOKEN in your client environment, then add the matching configuration and start a new session.": "Define MLC_MCP_TOKEN en el entorno de tu cliente, añade la configuración correspondiente e inicia una sesión nueva.",
-  "Open the hosted console or set MLC_MCP_ORIGIN on the gateway to get your public MCP endpoint.": "Abre la consola alojada o configura MLC_MCP_ORIGIN en la pasarela para obtener la URL pública de MCP.",
+  "To show client settings, set MLC_MCP_ORIGIN on the gateway to the HTTPS reporting origin.": "Para ver los ajustes del cliente, configura MLC_MCP_ORIGIN en la pasarela con el origen HTTPS de los informes.",
   "Edit expiration": "Editar vencimiento",
   "Save expiration": "Guardar vencimiento",
   "Edit expiration for": "Editar vencimiento de",

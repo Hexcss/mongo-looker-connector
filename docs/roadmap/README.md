@@ -1,12 +1,12 @@
 # Roadmap
 
-**Current release · [v0.16.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1)** · [Delivery history](#delivery-history)
+**Current release · [v0.17.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0)** · [Delivery history](#delivery-history)
 
 The [standalone installer](../../deploy/selfhost/README.md) supports verified release images, upgrades, rollback, owner recovery, key rotation and backups. The [recovery record](production.md#v013-install-upgrade-and-recovery) includes a restore to an independent host.
 
 ## Next milestone
 
-**v1.0 · Self-hosted release.** Repeat setup and recovery with a new operator. Verify [four distinct Google viewers](production.md#v016-provider-and-viewer-tests) before claiming independent viewer coverage. [Release decision](production.md#v10-release-decision)
+**v1.0.0-rc.1 · Independent verification.** Repeat setup and recovery with a new operator on each proposed profile. Verify organization IAP and MFA, owner recovery, full restoration and human paging before signing off a cloud installation. Verify [four distinct Google viewers](production.md#v016-provider-and-viewer-tests) before claiming independent viewer coverage. [Release decision](production.md#v10-release-decision)
 
 ## Proposed path to v1.0
 
@@ -49,6 +49,7 @@ The [production checklist](production.md) records the gaps and the evidence need
 | **v0.15 · Production operations** | [Release and sandbox verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.15.0) | [Separate public clients from administration](production.md#v015-production-operations), plan independently, trace changes and rehearse outage recovery and private rollback. |
 | **v0.16 · Provider and viewer tests** | [Release and measurements](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.0) | [Provider matrix](production.md#v016-provider-and-viewer-tests), [setup checks](../setup-check.md), four tabs on one Google account and four independent reporting keys. Separate viewer accounts remain pending. |
 | **v0.16.1 · Access and reporting fixes** | [Release evidence](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1) | [Production checks](production.md#v0161-access-and-reporting-fixes) |
+| **v0.17 · Production readiness** | [Release and sandbox evidence](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0) | [Split standalone access, catalog upgrade, release scans, onboarding and recovery](production.md#v017-production-readiness) |
 
 ## v0.1 delivery record
 

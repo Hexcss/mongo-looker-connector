@@ -1118,6 +1118,18 @@ test('private hosted launcher supports session logout and return from an expired
   assert.equal(page.url(), local + '/#mcp');
 });
 
+test('standalone administration never advertises an unconfigured reporting URL', async t => {
+  const { page } = await fixture(t);
+  await page.route('**/api/v1/admin/mcp', route => route.fulfill({ json: { enabled: false } }));
+  await page.goto(origin + '/admin/#mcp');
+  await page.getByText('Connect a client', { exact: true }).click();
+  assert.equal(await page.locator('.mcp-examples pre').count(), 0);
+  assert.match(await page.getByRole('main').innerText(), /MLC_MCP_ORIGIN/);
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('es');
+  await page.getByText(/MLC_MCP_ORIGIN/).waitFor();
+  assert.match(await page.getByRole('main').innerText(), /configura MLC_MCP_ORIGIN/i);
+});
+
 test('both local launchers hide localhost MCP URLs and only the hosted launcher uses operator sessions', async t => {
   const { page } = await fixture(t);
   await page.route('**/api/v1/admin/mcp', route => route.fulfill({ json: { enabled: false } }));

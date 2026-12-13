@@ -5,13 +5,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
-from installation import (CURRENT, LEGACY, MONGO, SUPPORTED, Stack, docker, ports, private_dir, project_for,
+import catalog
+from installation import (CURRENT, LEGACY, SUPPORTED, Stack, docker, ports, private_dir, project_for,
                           require, sync_directory, write_json, write_private)
 
 REQUIRED = {'root-password', 'control-password', 'control-uri', 'encryption-key', 'owner-email',
@@ -47,7 +47,7 @@ def transfer(stack, archive, *, extract):
     require(not docker('ps', '-q', '--filter', 'volume=' + stack.volume), 'Metadata volume must be offline.')
     mode = 'rw' if extract else 'ro'
     cmd = ['docker', 'run', '--rm', '--network=none', '--read-only', '-i',
-           '--entrypoint', 'tar', '-v', f'{stack.volume}:/data/db:{mode},z', MONGO, '-C', '/data/db']
+           '--entrypoint', 'tar', '-v', f'{stack.volume}:/data/db:{mode},z', catalog.image_id(), '-C', '/data/db']
     if extract:
         subprocess.run([*cmd, '-xzf', '-'], stdin=archive, check=True)
     else:
@@ -56,14 +56,12 @@ def transfer(stack, archive, *, extract):
 
 def backup_preflight(stack):
     running = stack.compose('ps', '--status', 'running', '--services', capture=True).splitlines()
-    require({'mongo', 'gateway', 'console'} <= set(running), 'Start all three services before taking a backup.')
+    require({'mongo', *stack.services} <= set(running), 'Start all services before taking a backup.')
     require(stack.has_volume(), 'Metadata volume is missing.')
-    # v0.12.0 used a floating mongo:7 tag. Never assume a different mongod
-    # build will read a physical database snapshot on another host.
+    # Only the previous pinned patch has a tested forward path.
     server = stack.compose('exec', '-T', 'mongo', 'mongod', '--version', capture=True).splitlines()[0]
-    target = docker('run', '--rm', '--network=none', '--entrypoint', 'mongod', MONGO, '--version').splitlines()[0]
-    require(re.fullmatch(r'db version v7\.0\.\d+', server) and server == target,
-            'Physical backup requires the same MongoDB version as the restore image. Check mongod --version.')
+    require(server == catalog.SERVER or (server, catalog.SERVER) == (catalog.LEGACY_SERVER, 'db version v7.0.50'),
+            'Physical backup requires the same MongoDB version or the tested 7.0.25 to 7.0.50 transition.')
     if stack.config['release']['version'] != LEGACY:
         stack.maintenance('check-catalog')
     return server
@@ -101,7 +99,7 @@ def backup(stack, archive, private):
     with archive.open('x+b') as out:
         try:
             with phase('service shutdown'):
-                stack.compose('stop', 'console', 'gateway')
+                stack.compose('stop', *reversed(stack.services))
             with phase('database shutdown'):
                 stop_database(stack)
             with phase('archive creation'):
@@ -113,7 +111,8 @@ def backup(stack, archive, private):
             with phase('service restart'):
                 stack.start()
         out.seek(0)
-        write_json(private / 'snapshot.json', {'mongo': MONGO, 'server': server, 'files': hashes, 'sha256': digest(out)})
+        write_json(private / 'snapshot.json', {'mongo': catalog.BASE if server == catalog.SERVER else catalog.LEGACY_IMAGE,
+                                               'server': server, 'files': hashes, 'sha256': digest(out)})
     print('Snapshot complete. Store the private state separately from the database backup.')
 
 
@@ -123,7 +122,8 @@ def restore(state, args, release):
     private_dir(private)
     manifest = json.loads((private / 'snapshot.json').read_text())
     files = set(manifest['files'])
-    require(manifest['mongo'] == MONGO and REQUIRED <= files <= REQUIRED | OPTIONAL,
+    supported = {(catalog.BASE, catalog.SERVER), (catalog.LEGACY_IMAGE, catalog.LEGACY_SERVER)}
+    require((manifest['mongo'], manifest['server']) in supported and REQUIRED <= files <= REQUIRED | OPTIONAL,
             'Unsupported or incomplete backup.')
     with archive.open('rb') as src, tempfile.TemporaryDirectory(dir=state.parent) as tmp:
         require(digest(src) == manifest['sha256'], 'The catalog archive does not match the state backup.')

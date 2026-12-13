@@ -2,7 +2,34 @@
 
 Use a private test report and a dedicated Google test account. The generic connector keeps one key per Google user and gateway. Replacing it can affect existing data sources. See [key rotation](looker-studio.md#replace-a-shared-key) before using a shared account.
 
-The steps below use one public reporting origin and the sandbox's two synthetic orders. If the sandbox already has the November sales dataset, you can [check the installation directly](#check-the-seeded-sandbox).
+The chart uses two [synthetic orders](../tests/providers/seed.js). A regular standalone install starts empty. The optional installer demo uses different data. If the sandbox already has the larger November sales dataset, you can [check that installation directly](#check-the-seeded-sandbox).
+
+## Choose a test installation
+
+### Standalone with a disposable TLS source
+
+Use the checkout matching the verified Linux/amd64 release archive and its adjacent `SHA256SUMS`. Install the [standalone prerequisites](../deploy/selfhost/README.md#install-a-release) plus OpenSSL and Python 3.11+. From the repository root, run this in a private terminal on the Docker host.
+
+```sh
+archive="$HOME/Downloads/mongo-looker-connector-linux-amd64.tar.gz"
+python3 -B tests/providers/check.py first-chart "$archive" --interactive
+```
+
+The helper starts a fresh, disposable workspace and an independent TLS MongoDB source on a private Docker network. It creates a read-only source user and prints paths to the private files. It leaves existing installations alone. Keep this terminal open while you work.
+
+1. Open the printed private console URL locally. Sign in as `owner@example.invalid` with the initial password from the indicated file. Choose a new password. Under **Connections**, add `demo`. Paste the contents of the reader URI file and allow only database `sales`, collection `orders`. Test the connection.
+2. Configure a test hostname with a valid HTTPS certificate. Follow the [reporting-only proxy guide](../deploy/selfhost/README.md#publish-to-looker-studio), replacing its default port with the **printed reporting port**. Keep the console and the gateway private. Verify the public endpoint checks in that guide.
+3. Use a second terminal in the checkout for the remaining commands. Keep the printed state directory for connector registration. When finished, revoke the temporary reporting key and remove the HTTPS forwarding rule **before** pressing Enter in the first terminal. The helper stops the stack and removes the private files and disposable data. Verify forwarding and cleanup separately after an interruption.
+
+For an automated check, omit `--interactive`. The same fixture runs on loopback with a test deployment ID. The helper publishes the dataset, checks the handoff, reads totals of 59 and 42 through the reporting proxy, checks admin denial, revokes the key and removes the installation. Verify public TLS, Google consent and chart rendering separately.
+
+### Independent Google Cloud installation
+
+Ask the database operator to provision an isolated, empty TLS MongoDB test source reachable from the test gateway. Populate only this disposable database with the [provider fixture](../tests/providers/seed.js), where `sales` refers to the `sales` database. The operator owns the setup credentials. Give the gateway a separate read-only identity for the orders and store its URI in Secret Manager. In the [independent Terraform root](../deploy/terraform/production/README.md), configure connection `demo` with the pinned secret version and `databases = { sales = ["orders"] }`. Test the connection after signing in through IAP. Never seed a live source.
+
+### Existing sandbox
+
+Use the [private launcher](../deploy/sandbox/README.md). Select the existing `demo` connection and the `mlc-sandbox` database. It already contains the two orders. Keep the existing connector deployment ID for a shared sandbox.
 
 ## Package and deploy
 
@@ -24,11 +51,17 @@ The steps below use one public reporting origin and the sandbox's two synthetic 
    export EXPECTED_CONNECTOR_ID='replace-with-generic-deployment-id'
    ```
 
-5. Apply the same origin and ID through [sandbox Terraform](../deploy/terraform/README.md#configure-the-workspace-handoff), the production root's `connector_id`, or the [standalone installer](../deploy/selfhost/README.md#publish-to-looker-studio). Use a separate deployment for the [private IAM connector](looker-studio.md#install-the-connector), which asks only for a key.
+5. Apply the same origin and ID through [sandbox Terraform](../deploy/terraform/README.md#configure-the-workspace-handoff) or the production root's `connector_id`. For the disposable standalone installation, replace the path below with the printed state directory. Use a separate deployment for the [private IAM connector](looker-studio.md#install-the-connector), which asks only for a key.
+
+   ```sh
+   state='/replace/with/printed/state/directory'
+   MLC_LOOKER_CONNECTOR_ID="$EXPECTED_CONNECTOR_ID" MLC_LOOKER_GATEWAY_ORIGIN="$origin" \
+     python3 -B deploy/selfhost/init.py up --state-dir "$state"
+   ```
 
 ## Publish and check the handoff
 
-In the [admin console](administration.md), open **Pipeline workspace** and select **demo → mlc-sandbox → orders**. Run this preview.
+In the [admin console](administration.md), open **Pipeline workspace**. Select **demo → sales → orders** for a fresh test installation or **demo → mlc-sandbox → orders** for the existing sandbox. Run this preview.
 
 ```json
 [
@@ -51,11 +84,10 @@ with open(sys.argv[1], "x") as f:
 
 python3 -B deploy/sandbox/setup_check.py \
   --origin "$origin" --package "$work/generic" --link-file "$work/handoff.url" \
-  --key-file "$work/key" --dataset setup-orders \
-  --field _id:TEXT --field amount:NUMBER --field orderedAt:YEAR_MONTH_DAY_SECOND
+  --key-file "$work/key" --fixture-orders
 ```
 
-The check compares the link with the expected deployment, origin and dataset. It checks the local single-origin package's source, authentication mode, scopes and URL allowlist before reading the private key file. It contacts only the operator-supplied origin for discovery and schema. A missing dataset grant requires access to the published dataset itself. A missing field grant requires checking the published schema and the token's field list.
+The check compares the link with the expected deployment, origin and dataset. It checks the local single-origin package's source, authentication mode, scopes and URL allowlist before reading the private key file. It contacts only the operator-supplied origin. The `--fixture-orders` option verifies discovery, schema and the exact ordered IDs, amounts and UTC timestamps for both chart date ranges. For your own data, replace it with `--dataset DATASET_ID` and one `--field name:TYPE` per required field to check discovery and schema only. A missing dataset grant requires access to the published dataset itself. A missing field grant requires checking the published schema and the token's field list.
 
 ## Authorize and render
 

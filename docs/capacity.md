@@ -32,7 +32,7 @@ Use Python 3.10+ and a signed-in sandbox operator. Verify the [published sales d
 set -o pipefail
 export PROJECT_ID=mongo-looker-connector TF_VAR_region=europe-west1
 export OPERATOR_ACCOUNT="$(gcloud config get-value account)"
-export EXPECTED_VERSION=0.16.1
+export EXPECTED_VERSION=0.17.0
 export EXPECTED_REVISION="$(git rev-parse HEAD)"  # when HEAD built the deployed image
 WORK="$(mktemp -d)"
 python3 -B deploy/sandbox/capacity.py sandbox | tee "$WORK/capacity.jsonl"
