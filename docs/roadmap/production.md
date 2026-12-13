@@ -90,6 +90,16 @@ Repeat the access and delivery checks with the production identity provider, dat
 - [ ] Before approving Cloud, run the **production** root in a separate project. Test IAP and enforced MFA, bootstrap closure, owner lockout, offboarding and three-service rollback. A sandbox IAM deployment and a two-service private rehearsal do not cover those conditions.
 - [ ] Set maximum acceptable downtime and data loss for each profile. Time full isolated recovery through the first correct chart, verify old sessions and keys stay denied and confirm an on-call person receives and acknowledges an alert. Rehearse catalog loss independently of a single-connection repair.
 
+## v1.0.0-rc.1 Independent verification
+
+[Candidate measurements, test boundaries and owners](rc1.md)
+
+- [x] Run [sustained concurrent API filters](../capacity.md#sustained-filtering) on synthetic fixtures. Record timings and cache accuracy separately from browser rendering.
+- [x] Rehearse losing the standalone catalog and private state on a disposable host installation. Restore to a new volume and compare scoped connector results and revoked credentials.
+- [x] Rebuild a reviewed report in a separate empty Firestore catalog on the private sandbox. Check the old password, session, reporting keys and grant approval.
+- [ ] Agree recovery targets for each profile. Include source recovery, off-site transfer, host preparation, routing, human alert acknowledgement and an actual refreshed chart in the acceptance timings.
+- [ ] Complete the new operator, independent viewer and organization project checks above. Record any limits on the proposed production workload.
+
 ## v1.0 Release decision
 
 - [ ] A new operator follows only the published instructions to install, connect a source, publish a scoped report, upgrade, recover and roll back. Repeat for each supported deployment profile. Link the evidence above and list any remaining exclusions.
