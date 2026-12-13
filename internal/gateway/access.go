@@ -281,7 +281,7 @@ func (s *Server) openRecord(ctx context.Context, meta control.Connection, visibl
 		return connection{}, nil, err
 	}
 	// Request-owned pools never retain a retired credential across revisions.
-	c, err := openConnection(uri, visible)
+	c, err := openConnection(uri, visible, &s.pools.Managed)
 	if err != nil {
 		return connection{}, nil, err
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -56,5 +57,55 @@ func TestRequestDiagnosticsGiveSafeStageAndReference(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(logs.String()+w.Body.String()), "canary") || strings.Contains(logs.String(), spoof) {
 		t.Fatal("request diagnostics exposed client data")
+	}
+}
+
+// A real ping and disconnect must change only the source pool telemetry.
+// Neither the MongoDB address nor the configured connection ID belongs there.
+func TestDiagnosticsMeasureSourcePoolLifetime(t *testing.T) {
+	uri := os.Getenv("MLC_TEST_MONGO_URI")
+	if uri == "" {
+		t.Skip("set MLC_TEST_MONGO_URI for the native driver")
+	}
+	t.Setenv("POOL_TEST_URI", uri)
+	s, err := Open(`[{"id":"private-test-source","uriEnv":"POOL_TEST_URI","databases":{"analytics":["orders"]}}]`, "dev", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close(context.Background()) })
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	snapshot := func() map[string]map[string]int {
+		t.Helper()
+		logs.Reset()
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest("GET", "/health", nil))
+		var entry struct {
+			Pools map[string]map[string]int `json:"source_pools"`
+		}
+		if err := json.Unmarshal(logs.Bytes(), &entry); err != nil || len(entry.Pools) != 2 {
+			t.Fatal("missing source pool counters")
+		}
+		if strings.Contains(logs.String(), "private-test-source") || strings.Contains(logs.String(), "127.0.0.1") ||
+			strings.Contains(w.Body.String(), "source_pools") {
+			t.Fatal("sensitive source diagnostics exposed")
+		}
+		return entry.Pools
+	}
+	if err := s.connections["private-test-source"].client.Ping(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot()
+	if before["static"]["ready"] < 1 || before["static"]["open"] < 1 || before["managed"]["created"] != 0 {
+		t.Fatal(before)
+	}
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	after := snapshot()["static"]
+	if after["open"] != 0 || after["peak"] < before["static"]["open"] || after["created"] < before["static"]["ready"] {
+		t.Fatal(after)
 	}
 }
