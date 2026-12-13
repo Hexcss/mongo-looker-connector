@@ -52,6 +52,12 @@ func run(ctx context.Context) error {
 			return errors.New("unknown gateway command")
 		}
 		switch os.Args[1] {
+		case "serve-reporting":
+			// Older images reject this command. A downgrade must never accidentally
+			// expose the combined console on an unauthenticated Cloud Run service.
+			if os.Getenv("MLC_HOSTED_MODE") != "reporting" || os.Getenv("MLC_HOSTED_GATEWAY") == "" || os.Getenv("MLC_STANDALONE_UPSTREAM") != "" {
+				return errors.New("serve-reporting requires a reporting-only Cloud Run proxy")
+			}
 		case "init-owner":
 			return initMongoOwner(ctx)
 		case "check-catalog", "recover-owner", "sanitize-restore", "rotate-key":
