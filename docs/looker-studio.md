@@ -103,6 +103,8 @@ If Looker Studio reports an error processing credentials, open the failed `setCr
 
 ## Data handling and terms
 
-The script stores the reporting token in per-user Apps Script properties. It sends that token to the configured company gateway and sends the Google OAuth token to Google IAM to obtain the gateway invocation credential. The gateway sends the requested schema and rows through Apps Script to Looker Studio. Data source credential and report sharing settings determine who can view results. Revoking a token in the console prevents subsequent reads from the gateway. Previously fetched report data can remain in Looker Studio caches.
+The script stores the reporting token in per-user Apps Script properties. The generic connector sends the reporting token to the selected registered HTTPS gateway. The private Cloud Run connector also uses the user's Google OAuth token with Google IAM to obtain an invocation credential for the pinned gateway.
+
+The gateway sends the requested schema and rows through Apps Script to Looker Studio. Data source credential and report sharing settings determine who can view results. Revoking a token in the console prevents subsequent reads from the gateway. Previously fetched report data can remain in Looker Studio caches.
 
 The source is provided under the [Apache 2.0 license](../LICENSE). The organization deploying the connector manages its access policy, retention and user support, and should provide its own service terms and privacy notice to its users.

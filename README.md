@@ -16,11 +16,14 @@ The sandbox includes 10,000 synthetic orders, 20,000 line items, 500 customers a
 
 ### Start a new workspace
 
+On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for a local demo, a candidate build or an upgrade from v0.12.0.
+
 ```sh
-python3 deploy/selfhost/init.py --owner admin@example.org
+python3 deploy/selfhost/init.py --owner admin@example.org \
+  --archive "$HOME/Downloads/mongo-looker-connector-linux-amd64.tar.gz"
 ```
 
-The installer creates the MongoDB catalog and generates a first-use owner password. Open the local console, choose your own password and add teammates under **Team members**. For Google Cloud installations, the Terraform guide covers the hosted service and the operator’s initial owner setup. [Self-hosting guide](deploy/selfhost/README.md) · [Terraform deployment](deploy/terraform/README.md)
+The installer creates a MongoDB catalog without sample data and generates a first-use owner password. Open the local console, choose your own password and add teammates under **Team members**. The [recovery guide](deploy/selfhost/README.md#storage-and-recovery) covers backups, rollback, owner recovery and catalog key rotation. For the Google Cloud hosted service, see the [Terraform guide](deploy/terraform/README.md).
 
 ## Publish a managed dataset
 
@@ -61,18 +64,22 @@ Try `GET /api/v1/connections` to discover the configured connection, or send the
 ```mermaid
 flowchart LR
     client["API client"] -->|HTTPS| gateway["Go gateway"]
-    looker["Looker Studio community connector"] -->|Scoped reporting token + Google identity| gateway
+    looker["Looker Studio"] -->|Generic connector| console["Hosted console"]
+    console -->|Scoped reporting token| gateway
+    looker -->|Pinned connector with token + Google identity| gateway
     gateway -->|Read-only aggregation| mongo["MongoDB"]
     gateway -->|Workload OIDC| firestore["Firestore Enterprise with MongoDB compatibility"]
 ```
 
-Operators define named connections and their database and collection allowlists in the console or deployment configuration. Managed credentials are stored in Secret Manager. The gateway uses the same scope for discovery, schema sampling, and queries. It flattens nested fields, preserves high-precision numeric values as text when needed, and caps execution time and response size.
+Operators define named connections and their database and collection allowlists in the console or deployment configuration. The Google Cloud stack stores managed credentials in Secret Manager. The standalone installer encrypts them in the MongoDB catalog with a key kept on the host. The gateway uses the same scope for discovery, schema sampling, and queries. It flattens nested fields, preserves high-precision numeric values as text when needed, and caps execution time and response size.
 
 | Source | Verification |
 | --- | --- |
 | Self-hosted MongoDB | Docker smoke covers discovery, schema inference, an exact query result, and denial of access to an unlisted collection. |
 | Firestore Enterprise with MongoDB compatibility | The sandbox smoke exercises a named database through Cloud Run with workload identity and read-only IAM. See the roadmap for run evidence. |
-| MongoDB Atlas | Uses the MongoDB driver connection path. An Atlas deployment is a separate verification milestone. |
+| MongoDB Atlas | Uses the MongoDB driver connection path. A live Atlas deployment remains unverified. |
+
+See the [production readiness checklist](docs/roadmap/production.md) for the proposed v1.0 support scope, upgrade and recovery tests, and remaining provider checks.
 
 **Connect a Looker Studio report.** Install the Apps Script community connector against your private gateway, enter a collection-scoped token, then select the connection, database, and collection. Select a BSON date field to enable report date ranges. [Connector setup](docs/looker-studio.md) · [Roadmap](docs/roadmap/README.md)
 

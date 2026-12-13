@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.13.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0)
+
+- Install the standalone gateway and console from a checksum-verified Linux/amd64 image. Select `--demo` explicitly for a local build with sample data. Restarts preserve ports and Looker Studio settings.
+- Upgrade a running v0.12.0 installation, retry a partial rollout or roll back both services using their recorded image IDs.
+- Recover the primary owner and rotate the MongoDB catalog key from the installation host. [Back up and restore](deploy/selfhost/README.md#storage-and-recovery) to a fresh volume with prior sessions and keys invalidated, secondary accounts disabled and agent drafts cleared.
+
 ## [0.12.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.12.0)
 
 - Redesign sign-in and the console with Radix Themes controls, Lucide icons and locally hosted Inter. Share the reporting mark across sign-in, the console and the Looker Studio connector package.

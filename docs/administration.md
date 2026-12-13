@@ -26,7 +26,7 @@ PROJECT_ID=your-project-id OPERATOR_ACCOUNT=your-account python3 deploy/sandbox/
 
 The command saves the temporary password in a new, owner-readable file at `~/.local/state/mongo-looker-connector/PROJECT_ID/owner-password`. Choose another destination with `--password-file`. A second run preserves the existing account and password. After choosing a personal password, remove the temporary password file.
 
-For operator recovery or setup from a browser, launch an operator session from the checkout.
+On a standalone installation, use the [host-only owner recovery command](../deploy/selfhost/README.md#recover-the-primary-owner). For Google Cloud operator recovery or setup from a browser, launch an operator session from the checkout.
 
 ```sh
 PROJECT_ID=your-project-id OPERATOR_ACCOUNT=your-account python3 deploy/sandbox/hosted_console.py
@@ -60,7 +60,9 @@ Keep the launcher running while you work. It binds to loopback, exchanges the in
 
 Open **Connections** and add a stable connection ID, a read-only MongoDB URI, and the databases and collections to expose. Use TLS for managed connections. The gateway accepts MongoDB SRV connections, SCRAM over TLS, and the Firestore Enterprise workload OIDC connection form. Network routes and database permissions must already allow the gateway to reach the source.
 
-The gateway stores configuration in its dedicated Firestore Native database and credentials in pinned Secret Manager versions. The saved URI never returns to the browser. During an edit, leave the URI blank to keep it. Supplying a replacement invalidates existing token grants for that connection. The old secret version has a 15-minute grace period for in-flight reads. On an active gateway, a background cleanup retires superseded versions; scale-to-zero can delay physical destruction. A concurrent edit returns a conflict so you can refresh before applying changes. Connections provisioned through environment variables or Terraform are visible in the console and edited at their provisioning source.
+The saved URI never returns to the browser. During an edit, leave the URI blank to keep it. Supplying a replacement invalidates existing token grants for that connection. Review and [republish affected datasets](datasets.md#edit-republish-and-revoke) before issuing replacement grants. A concurrent edit returns a conflict so you can refresh before applying changes. Connections provisioned through environment variables or Terraform are visible in the console and edited at their provisioning source.
+
+The [standalone installer](../deploy/selfhost/README.md#storage-and-recovery) encrypts managed connection URIs in the MongoDB catalog with a key kept on the host. The Google Cloud stack stores configuration in Firestore Native and credentials in pinned Secret Manager versions. On Google Cloud, the old secret version has a 15-minute grace period for in-flight reads. A background task retires superseded versions while the gateway runs. Scaling to zero can delay cleanup.
 
 ## Preview a query
 
