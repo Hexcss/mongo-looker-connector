@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -65,16 +65,24 @@ jobs:
       - name: Build and exercise the Docker gateway
         if: hashFiles('compose.yaml') != ''
         run: ./tests/smoke-local.sh
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Exercise standalone installation, recovery and rollback
         run: |
           python3 -B -m unittest discover -s deploy/selfhost -p '*_test.py'
           work=$(mktemp -d)
           asset=mongo-looker-connector-linux-amd64.tar.gz
           mkdir "$work/previous" "$work/current"
+          previous=39da1cff2bfe942b8454f9e3902ebc59dee7e27b # v0.16.1
+          git fetch --depth=1 https://github.com/Hexcss/mongo-looker-connector.git "$previous"
+          git archive "$previous" deploy/selfhost | tar -x -C "$work/previous"
           curl --fail --silent --show-error --location --retry 3 \
-            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v0.16.0/$asset" \
+            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v0.16.1/$asset" \
             --output "$work/previous/$asset"
-          echo "7ffaf166560f5bde300a91257bd65dd2b499e362bc9894842f4d14608b4bfc1a  $asset" > "$work/previous/SHA256SUMS"
+          echo "f4c047b2a6a4b131770eaaa42622b25ed3612bc0a3d964b74c79cd2ca4d346a3  $asset" > "$work/previous/SHA256SUMS"
           (cd "$work/previous" && sha256sum --check --strict SHA256SUMS)
           image="mongo-looker-connector:$(cat VERSION)"
           docker build --build-arg "REVISION=$GITHUB_SHA" -t "$image" .
@@ -82,7 +90,22 @@ jobs:
           (cd "$work/current" && sha256sum "$asset" > SHA256SUMS)
           python3 -B tests/providers/check_test.py
           python3 -B tests/providers/check.py native "$work/current/$asset"
-          python3 -B tests/selfhost_smoke.py "$work/current/$asset" "$work/previous/$asset"
+          python3 -B tests/selfhost_smoke.py "$work/current/$asset" "$work/previous/$asset" \
+            --previous-installer "$work/previous/deploy/selfhost"
+          echo "ARCHIVE=$work/current/$asset" >> "$GITHUB_ENV"
+      - name: Verify release dependencies and both runtime images
+        run: |
+          python3 -B deploy/security/check_test.py
+          python3 -B deploy/security/check.py "$ARCHIVE" "$RUNNER_TEMP/security"
+      - name: Retain release inventory and security check summary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-inventory
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/security/*.cdx.json
+            ${{ runner.temp }}/security/checks.json
+            ${{ runner.temp }}/security/go-modules.txt
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         if: hashFiles('deploy/terraform/**/*.tf') != ''
         with:
@@ -109,11 +132,6 @@ jobs:
           python3 -B -m unittest discover -s deploy/terraform/production -p '*_test.py'
       - name: Verify the loopback console launcher
         run: python3 -B -m unittest discover -s deploy/sandbox -p '*_test.py'
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - name: Test the Looker Studio connector
         run: node --test connector/connector.test.mjs
       - name: Rebuild and exercise the browser console
