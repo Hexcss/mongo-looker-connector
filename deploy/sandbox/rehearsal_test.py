@@ -83,7 +83,8 @@ class RehearsalTest(unittest.TestCase):
         self.assertNotIn("sensitive", str(err.exception))
 
     def test_report_revokes_after_failure(self):
-        request = Mock(side_effect=[({"secret": "secret", "token": {"id": "a" * 32}}, {}),
+        snapshot = {"connections": [{"id": "demo", "grantRevision": "v1"}]}
+        request = Mock(side_effect=[(snapshot, {}), ({"secret": "secret", "token": {"id": "a" * 32}}, {}),
                                     drill.DrillError("query failed"), ({}, {})])
         with patch("rehearsal.request", request), patch("sys.stdout", new_callable=io.StringIO) as log:
             with self.assertRaises(drill.DrillError):

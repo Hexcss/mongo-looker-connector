@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from audit_smoke import events, successful
 from report_smoke import deny_portal, request, sandbox_clients
+from reviewed_grants import reviewed_grants
 
 BASE = "/api/v1/admin/"
 SETTINGS = BASE + "mcp"
@@ -87,7 +88,8 @@ def main():
             cleanup.callback(manage, "PUT", SETTINGS, {"enabled": False})
 
         def issue(grants, **permissions):
-            item = manage("POST", KEYS, {"label": label + "-key", "expiresAt": expiry(900), "grants": grants, **permissions}, 201)
+            reviewed = reviewed_grants(grants, lambda path: manage("GET", "/api/v1/admin/" + path))
+            item = manage("POST", KEYS, {"label": label + "-key", "expiresAt": expiry(900), "grants": reviewed, **permissions}, 201)
             path = KEYS + "/" + item["token"]["id"]
             cleanup.callback(manage, "DELETE", path, None, 204)
             return Client(endpoint.netloc, item["secret"]), path

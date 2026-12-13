@@ -13,8 +13,11 @@ class TeamSmokeTest(unittest.TestCase):
 
         def request(host, method, path, headers, body=None, *args, **kwargs):
             self.assertEqual(host, "backend.run.app")
+            if path == "/api/v1/admin/connections":
+                return {"connections": [{"id": "demo", "grantRevision": "demo-v1"}]}
             if path == "/api/v1/admin/users":
-                return {"user": {"id": "test"}, "temporaryPassword": "fixture"}
+                user = {"id": "test", "revision": "v1", "temporaryPasswordExpiresAt": "2027-01-02T10:00:00Z"}
+                return {"users": [user]} if method == "GET" else {"user": user, "temporaryPassword": "fixture"}
             if path == "/api/v1/admin/tokens":
                 return {"token": {"id": "test"}, "secret": "fixture"}
             return {"connections": ["demo"]}

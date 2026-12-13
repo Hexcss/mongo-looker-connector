@@ -20,6 +20,7 @@ from time import perf_counter_ns
 from benchmark_seed import REGIONS
 from capacity_auth import rehearsal_clients
 from console import _gcloud
+from reviewed_grants import reviewed_grants
 from rehearsal import DrillError
 from report_smoke import request, sandbox_clients
 from sales_report import DATASET, DEFINITION, FIELDS, expected_rows
@@ -248,6 +249,7 @@ def sandbox():
         create("datasets", compare_definition(datasets["managed"], name))
         grants = [dict(datasetId=key, fields=list(TYPES)) for key in datasets.values()]
         grants.append(dict(datasetId=DATASET, fields=FIELDS))
+        grants = reviewed_grants(grants, lambda path: request(gateway, "GET", ADMIN + path, admin))
         readers = [issue(cleanup, gateway, admin, host, {}, grants) for _ in range(3)]
         # Revoke the fourth key before replacing it with one that cannot read revenue.
         with ExitStack() as fourth:
@@ -257,7 +259,7 @@ def sandbox():
             capacity_met = regional_run(host, datasets, all_readers)
             if not joined_run(host, all_readers):
                 return False
-        restricted = [dict(datasetId=DATASET, fields=FIELDS[:-1])]
+        restricted = [dict(grants[-1], fields=FIELDS[:-1])]
         readers.append(issue(cleanup, gateway, admin, host, {}, restricted))
         return restricted_run(host, readers) and capacity_met
 
@@ -284,7 +286,8 @@ def rehearsal():
     host, transport, admin = rehearsal_clients(burst=True)
     with ExitStack() as cleanup:
         grant = dict(connectionId="demo", database=DATABASE, collection="orders")
-        reader = issue(cleanup, host, admin, host, transport, [grant])
+        reviewed = reviewed_grants([grant], lambda path: request(host, "GET", ADMIN + path, admin))
+        reader = issue(cleanup, host, admin, host, transport, reviewed)
         return recovery_run(host, transport, reader)
 
 

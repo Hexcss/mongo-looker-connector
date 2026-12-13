@@ -141,7 +141,8 @@ class SetupCheckTest(unittest.TestCase):
         url = handoff(dict(CONFIG, gatewayOrigin="https%3A%2F%2Fmlc-console-abc.run.app", collection=dataset))
         discovery = {"connections": ["@datasets"]}
         schema = {"fields": [{"name": name, "type": kind} for name, kind in check.SALES.items()]}
-        replies = [{"datasetId": dataset, "url": url}, {"secret": KEY, "token": {"id": "a" * 32}},
+        replies = [{"datasetId": dataset, "url": url}, {"datasets": [{"id": dataset, "grantRevision": "v1"}]},
+                   {"secret": KEY, "token": {"id": "a" * 32}},
                    discovery, schema, discovery, schema, None, None]
         args = SimpleNamespace(package=None, pinned_package=None)
         with (patch.dict(os.environ, PROJECT_ID="example-project", OPERATOR_ACCOUNT="test"),
@@ -151,9 +152,10 @@ class SetupCheckTest(unittest.TestCase):
               patch.object(check.sales_report, "verify") as verify, patch("builtins.print") as output):
             check.sandbox(args, GENERIC)
         calls = req.call_args_list
-        self.assertEqual(calls[1].args[4]["grants"], [{"datasetId": dataset, "fields": check.sales_report.FIELDS}])
-        self.assertEqual(calls[3].args[3], {"X-MLC-Token": KEY})
-        self.assertEqual(calls[5].args[3], {"X-MLC-Token": KEY, "iam": "reporting"})
+        self.assertEqual(calls[2].args[4]["grants"], [
+            {"datasetId": dataset, "fields": check.sales_report.FIELDS, "grantRevision": "v1"}])
+        self.assertEqual(calls[4].args[3], {"X-MLC-Token": KEY})
+        self.assertEqual(calls[6].args[3], {"X-MLC-Token": KEY, "iam": "reporting"})
         verify.assert_called_once_with("mlc-console-abc.run.app", KEY)
         self.assertEqual(calls[-2].args[:2], (host, "DELETE"))
         self.assertEqual(calls[-1].kwargs["expected"], 401)
@@ -173,7 +175,8 @@ class SetupCheckTest(unittest.TestCase):
 
     def test_temporary_grant_revoked_even_on_failed_probe(self):
         issued = {"secret": KEY, "token": {"id": "a" * 32}}
-        with patch.object(check, "request", side_effect=[issued, None]) as request:
+        listed = {"datasets": [{"id": check.sales_report.DATASET, "grantRevision": "v1"}]}
+        with patch.object(check, "request", side_effect=[listed, issued, None]) as request:
             with self.assertRaisesRegex(check.SetupError, "probe"):
                 with check.temporary_key("gateway.run.app", {"X-MLC-Request": "console"}):
                     raise check.SetupError("probe failed")

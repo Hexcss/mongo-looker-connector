@@ -10,6 +10,7 @@ import secrets
 
 from audit_smoke import events, successful
 from console import _gcloud
+from reviewed_grants import reviewed_grants
 from report_smoke import request, sandbox_clients
 
 
@@ -59,8 +60,9 @@ def verify():
     with ExitStack() as cleanup:
         label = "verify-offboarding-" + secrets.token_hex(8)
         expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+        reviewed = reviewed_grants([grant], lambda path: request(gateway, "GET", base + path, admin))
         issued = request(gateway, "POST", base + "tokens", admin,
-                         {"label": label, "grants": [grant], "expiresAt": expires}, 201)
+                         {"label": label, "grants": reviewed, "expiresAt": expires}, 201)
         key_id = issued["token"]["id"]
         cleanup.callback(request, gateway, "DELETE", base + "tokens/" + key_id, admin, None, 204)
         shared = {**reporting, "Authorization": "Bearer " + issued["secret"]}
@@ -72,7 +74,13 @@ def verify():
         member = base + "users/" + user_id
         temporary = created["temporaryPassword"]
         password = secrets.token_urlsafe(24)
+
+        def revision():
+            users = request(gateway, "GET", base + "users", admin)["users"]
+            return next(u["revision"] for u in users if u["id"] == user_id)
+
         try:
+            require(created["user"]["temporaryPasswordExpiresAt"], "Missing temporary password deadline")
             session = login(temporary)
             require(console(session, "GET", "me")["mustChangePassword"], "Missing initial password reset")
             console(session, "GET", "datasets", code=403)
@@ -88,7 +96,7 @@ def verify():
             console(session, "PUT", "audit", {"retentionDays": 0}, 403)
             sample = {**grant, "pipeline": [{"$match": {"amount": 42}}]}
             console(session, "POST", "workspace/explain", sample, 403)
-            request(gateway, "PUT", member, admin, {"role": "editor", "disabled": False})
+            request(gateway, "PUT", member, admin, {"role": "editor", "disabled": False, "revision": revision()})
             console(session, "GET", "me", code=401)
             session = login(password)
             require(console(session, "GET", "me")["role"] == "editor", "Role change did not persist")
@@ -102,13 +110,16 @@ def verify():
             require(console(session, "POST", "workspace/explain", sample)["documentsExamined"] >= 1,
                     "Unexpected explain plan")
             console(session, "POST", "tokens", {}, 403)
-            reset = request(gateway, "POST", member + "/reset-password", admin, {})
+            reset = request(gateway, "POST", member + "/reset-password", admin, {"revision": revision()})
             console(session, "GET", "me", code=401)
             login(password, 401)
             session = login(reset["temporaryPassword"])
             require(console(session, "GET", "me")["mustChangePassword"], "Missing reset requirement")
         finally:
-            request(gateway, "PUT", member, admin, {"role": "viewer", "disabled": True})
+            previous = revision()
+            request(gateway, "PUT", member, admin, {"role": "viewer", "disabled": True, "revision": previous})
+        request(gateway, "PUT", member, admin, {"role": "editor", "disabled": False, "revision": previous}, 409)
+        request(gateway, "POST", member + "/reset-password", admin, {"revision": previous}, 409)
         console(session, "GET", "me", code=401)
         login(reset["temporaryPassword"], 401)
         # A separate reporting key can still read its grant until explicitly revoked.
