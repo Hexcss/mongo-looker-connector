@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, lines, message } from './api';
 import type { Connection, Result } from './api';
-import { Alert, Empty, Icon, PageHeading } from './ui';
+import { Button, Alert, Empty, Icon, PageHeading } from './ui';
 
 export function Preview({ items, initialID }: { items: Connection[]; initialID: string | null }) {
   const [id, setID] = useState(initialID ?? '');
@@ -59,9 +59,9 @@ export function Preview({ items, initialID }: { items: Connection[]; initialID: 
         <p className="field-note">{t("Leave blank to infer fields from the results.")}</p>
         {error && <Alert>{error}</Alert>}
       </div>
-      <footer className="editor-actions"><button disabled={busy || !collection} className="primary"><Icon name="play" />{busy ? t('Running…') : t('Run preview')}</button><small>Ctrl / ⌘ + Enter</small></footer>
+      <footer className="editor-actions"><Button disabled={busy || !collection}><Icon name="play" />{busy ? t('Running…') : t('Run preview')}</Button><small>Ctrl / ⌘ + Enter</small></footer>
     </form>
-    <section className="panel results" aria-busy={busy}><div className="panel-header"><h2>{t("Results")}</h2>{result && <span className="mode" role="status">{result.rows.length} {result.rows.length === 1 ? 'row' : 'rows'} · {result.fields.length} {result.fields.length === 1 ? 'column' : 'columns'}</span>}</div>
+    <section className="panel results" aria-busy={busy}><div className="panel-header"><h2>{t("Results")}</h2>{result && <span className="mode" role="status">{result.rows.length} {result.rows.length === 1 ? t('row') : t('rows')} · {result.fields.length} {result.fields.length === 1 ? t('column') : t('columns')}</span>}</div>
       {result?.rows.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label={t("Preview results")}><table><thead><tr>{result.fields.map(field => <th key={field} scope="col">{field}</th>)}</tr></thead><tbody>{result.rows.map((row, i) => <tr key={i}>{row.map((value, j) => <td key={j}>{value === null ? <em>null</em> : String(value)}</td>)}</tr>)}</tbody></table></div> :
         <Empty icon="grid" title={busy ? t('Running preview…') : result ? t('No rows returned') : t('No preview yet')}>{result ? t('Adjust the pipeline or choose another collection.') : t('Rows from the selected collection will appear here.')}</Empty>}
     </section></> : <section className="panel"><Empty icon="database" title={t("Add a connection first")}><a href="#connections">{t("Open Connections")}</a>{t(" to configure the first collection.")}</Empty></section>}

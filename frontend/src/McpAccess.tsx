@@ -4,7 +4,8 @@ import type { Connection, Token } from './api';
 import { Expiration, futureExpiry, localMinute } from './Expiration';
 import { t } from './locale';
 import { GrantList, IssueToken, Secret } from './Tokens';
-import { ActionForm, Alert, Badge, Empty, Icon, PageHeading } from './ui';
+import { Button, ActionForm, Alert, Badge, Empty, Icon, PageHeading } from './ui';
+import { InventoryTable } from './InventoryTable';
 
 type McpSettings = { enabled: boolean; endpoint?: string };
 type McpKey = Token & { expiresAt: string; allowDrafts?: boolean; allowPublish?: boolean };
@@ -48,23 +49,23 @@ function KeyInventory({ keys, enabled, edit, revoke }: {
     const timer = window.setTimeout(() => setNow(Date.now()), Math.min(next - Date.now() + 1, 2147483647));
     return () => window.clearTimeout(timer);
   }, [keys, now]);
-  return <div className="table-scroll" tabIndex={0} role="region" aria-label={t('MCP keys')}><table className="token-table">
-    <thead><tr>{['Key label', 'Grants', 'Expiration', 'Status'].map(title => <th key={title} scope="col">{t(title)}</th>)}
-      <th scope="col"><span className="sr-only">{t('Actions')}</span></th></tr></thead>
-    <tbody>{keys.map(key => {
-      const expired = Date.parse(key.expiresAt) <= Math.max(now, Date.now());
-      const status = key.revoked ? 'Revoked' : expired ? 'Expired' : enabled ? 'Active' : 'Paused';
-      return <tr key={key.id}><td><strong>{key.label}</strong><small>{key.id}</small></td>
-        <td><GrantList grants={key.grants} />{key.allowDrafts && <small>{t('Can save drafts')}</small>}
-          {key.allowPublish && <small>{t('Can publish datasets')}</small>}</td>
-        <td><time dateTime={key.expiresAt}>{new Date(key.expiresAt).toLocaleString(document.documentElement.lang, {
-          year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
-        })}</time></td><td><Badge accent={status === 'Active'}>{t(status)}</Badge></td>
-        <td><div className="mcp-key-actions">{!expired && !key.revoked && <button className="text-button"
-          aria-label={t('Edit expiration for ') + key.label} onClick={() => edit(key)}>{t('Edit expiration')}</button>}
-          {!key.revoked && <button className="danger-link" aria-label={t('Revoke ') + key.label}
-            onClick={() => revoke(key)}>{t('Revoke')}</button>}</div></td></tr>;
-    })}</tbody></table></div>;
+  const current = Math.max(now, Date.now());
+  const expired = (key: McpKey) => Date.parse(key.expiresAt) <= current;
+  return <InventoryTable label={t('MCP keys')} items={keys} columns={[
+    { label: 'Key label', render: key => <>{key.label}<small><code>{key.id}</code></small></> },
+    { label: 'Grants', render: key => <><GrantList grants={key.grants} />{key.allowDrafts && <small>{t('Can save drafts')}</small>}
+      {key.allowPublish && <small>{t('Can publish datasets')}</small>}</> },
+    { label: 'Expiration', render: key => <time dateTime={key.expiresAt}>{new Date(key.expiresAt).toLocaleString(document.documentElement.lang, {
+      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+    })}</time> },
+    { label: 'Status', render: key => {
+      const status = key.revoked ? 'Revoked' : expired(key) ? 'Expired' : enabled ? 'Active' : 'Paused';
+      return <Badge accent={status === 'Active'}>{t(status)}</Badge>;
+    } }
+  ]} actions={key => !key.revoked && <>
+    {!expired(key) && <button className="text-button" aria-label={t('Edit expiration for ') + key.label} onClick={() => edit(key)}>{t('Edit expiration')}</button>}
+    <button className="danger-link" aria-label={t('Revoke ') + key.label} onClick={() => revoke(key)}>{t('Revoke')}</button>
+  </>} />;
 }
 
 export function McpAccess({ refreshKey }: { refreshKey: number }) {
@@ -101,11 +102,11 @@ export function McpAccess({ refreshKey }: { refreshKey: number }) {
     {error && <Alert>{error}</Alert>}
     <section className="panel mcp-service"><div><h2>{t('MCP server')} {settings && <Badge accent={settings.enabled}>{settings.enabled ? t('Enabled') : t('Disabled')}</Badge>}</h2>
       <p>{t('Disabling the server pauses all MCP clients. Unexpired keys resume when you enable it again.')}</p></div>
-      <button className="secondary" disabled={!settings || saving} onClick={toggle}>
-        {saving ? t('Working…') : settings?.enabled ? t('Disable MCP') : t('Enable MCP')}</button></section>
+      <Button variant="surface" color="gray" disabled={!settings || saving} onClick={toggle}>
+        {saving ? t('Working…') : settings?.enabled ? t('Disable MCP') : t('Enable MCP')}</Button></section>
     <section className="panel"><div className="panel-header"><h2>{t('MCP keys')}</h2>
-      <button className="primary" disabled={!settings?.enabled || !connections.list?.length} onClick={() => { setIssuing(true); setNotice(''); }}>
-        <Icon name="plus" />{t('Issue MCP key')}</button></div>
+      <Button disabled={!settings?.enabled || !connections.list?.length} onClick={() => { setIssuing(true); setNotice(''); }}>
+        <Icon name="plus" />{t('Issue MCP key')}</Button></div>
       {notice && <p className="notice" role="status">{notice}</p>}
       {connections.error && <Alert>{connections.error}</Alert>}
       {keys.error ? <Alert>{keys.error}</Alert> : !keys.list ? <p role="status" className="loading">{t('Loading keys…')}</p> :

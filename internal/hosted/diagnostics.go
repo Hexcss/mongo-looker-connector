@@ -12,7 +12,7 @@ func routeTemplate(path string) string {
 	case "/", "/mcp", "/session/login", "/session/logout", "/session/redeem",
 		"/api/v1/connections", "/api/v1/collections", "/api/v1/query", "/api/v1/schema":
 		return path
-	case "/admin/", "/admin/console.js", "/admin/console.css", "/admin/icons.svg", "/login.css", "/login.js":
+	case "/admin/", "/admin/console.js", "/admin/console.css", "/admin/mark.svg", "/admin/inter.woff2", "/login.css", "/login.js":
 		return "console_asset"
 	}
 	if reportingDatabasePath.MatchString(path) {

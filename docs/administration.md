@@ -8,6 +8,14 @@ Open the Terraform `hosted_console_url` and sign in with the email and password 
 
 The console limits rejected sign-in submissions per client address. The gateway also limits credential failures per normalized email and runs up to four password checks concurrently per instance. Successful sign-ins and temporary service errors release their reservations. A busy client receives HTTP 429 with a `Retry-After` delay.
 
+### Navigate the workspace
+
+On a phone, use **Open menu** in the top left. On desktop, select **Collapse sidebar** to give the editor more room. Choose your account at the bottom of the navigation to manage your password or sign out. The language selector in the header changes the interface between English and Spanish while keeping the current pipeline intact.
+
+Choose a connection, database and collection in **Pipeline workspace**. The first preview shows a sample of the collection. Open **Stage builder** to add a stage, or type the pipeline directly. You can collapse the builder without losing the values you entered. The read-only indicator refers to database access. You can edit the pipeline.
+
+Use **Run preview**, Ctrl+Enter or ⌘+Enter, then switch between **Rows** and **Fields**. Editing the pipeline clears the previous output until you run a new preview. **Recent agent drafts** opens the review list beside the workspace title.
+
 ### Initialize the sandbox owner
 
 An allowlisted Google Cloud operator can create the primary owner once. Use the operator's email as the initial sign-in, or add `--email` to assign another address.
