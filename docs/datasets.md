@@ -25,6 +25,14 @@ Open **Datasets** in the administration console. Choose a source connection, dat
 
 The fields and their order stay fixed across empty results, source additions and subsequent reads. A missing value returns null. A value incompatible with its declared type fails the query. Supported types are `TEXT`, `NUMBER`, `BOOLEAN` and `YEAR_MONTH_DAY_SECOND`. Use scalar output fields and normalize any mixed source types in the saved pipeline. Nested output paths use dots. Publication uses the gateway's [read-only pipeline rules](query.md).
 
+## Validate a publication
+
+**Validate report** runs an uncached chart query with every declared field. For the example above, open **Test report filters**, enter `orderId` in **Report fields**, add `{"sales":42}` under **Equality filters** and select `orderedAt` for 1 November 2026. Expect one matching row. The filter uses `sales` without displaying it. The optional test runs separately and its settings stay out of the saved dataset.
+
+An empty result preserves the declared schema. Investigate empty results and fields missing or null in every row before relying on their types. A later source write can still change a result. The gateway checks again when saving, including publications from the workspace and MCP, and rejects incompatible values during subsequent reporting.
+
+A mixed-type column can appear after the preview window. Normalize it in the source or project a consistently typed field. If the full chart exceeds [report limits](query.md#limits), group rows or narrow the saved pipeline. A test filter cannot hide an oversized unfiltered result. An explicit `$limit` changes the meaning of totals and is appropriate only when the report intentionally selects a subset.
+
 ## Grant access and connect a report
 
 In **Access tokens**, select the dataset and the fields the recipient may read. For example, grant `orderId` and `sales` to an aggregate report and only `orderId` to a directory report. A dataset grant alone gives no access to the underlying collection. Issue a separate raw collection grant only to users who should query it directly.
@@ -49,7 +57,7 @@ Text equality compares the UTF-8 bytes of native BSON strings, including case an
 
 ## Edit, republish and revoke
 
-Editing or deleting a dataset requires its latest revision. A concurrent edit returns HTTP 409 so the operator can reload first. Republishing issues a new revision. Issue replacement dataset grants for that revision, including when a deleted ID is reused. Rotating a managed source credential also requires the administrator to review and republish the dataset against the current source before granting access again.
+Editing or deleting a dataset requires its latest revision. A concurrent edit returns HTTP 409 so the operator can reload first. Republishing issues a new revision. [Review and replace the affected grants](administration.md#rotate-a-reporting-token) for that revision, including when a deleted ID is reused. Rotating a managed source credential also requires the administrator to review and republish the dataset against the current source before granting access again.
 
 ## Cache behavior
 
