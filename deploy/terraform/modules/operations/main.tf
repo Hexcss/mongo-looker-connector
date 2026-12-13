@@ -73,9 +73,15 @@ resource "google_pubsub_topic_iam_member" "publisher" {
 locals {
   services = sort(tolist(setunion(var.proxy_names, [var.gateway_name])))
   selector = join(" OR ", [for s in local.services : "resource.labels.service_name=${jsonencode(s)}"])
-  requests = "resource.type=\"cloud_run_revision\" AND resource.labels.location=${jsonencode(var.region)} AND (${local.selector}) AND jsonPayload.message=\"HTTP request\""
+  regional = "resource.type=\"cloud_run_revision\" AND resource.labels.location=${jsonencode(var.region)}"
+  requests = "${local.regional} AND (${local.selector}) AND jsonPayload.message=\"HTTP request\""
   channels = concat([google_monitoring_notification_channel.delivery.name], sort(tolist(var.notification_channels)))
   failures = {
+    audit = {
+      scope  = "${local.regional} AND resource.labels.service_name=${jsonencode(var.gateway_name)}"
+      query  = "jsonPayload.error_code=\"audit_incomplete\""
+      remedy = "Reconcile pending audit entries by request ID against current state and gateway logs. Check catalog writes and preserve evidence. Do not retry the original change automatically."
+    }
     catalog = {
       query  = "jsonPayload.error_code=\"catalog_unavailable\""
       remedy = "Check GET /ready with an invoker identity. Verify catalog availability, IAM and database name. Restore access, then confirm readiness and a known report before closing."
@@ -133,7 +139,7 @@ resource "google_monitoring_alert_policy" "incident" {
   conditions {
     display_name = each.key
     condition_matched_log {
-      filter = "${local.requests} AND ${each.value.query}"
+      filter = "${try(each.value.scope, local.requests)} AND ${each.value.query}"
     }
   }
   alert_strategy {
