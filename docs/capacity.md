@@ -57,3 +57,22 @@ At least one request must return the exact two orders. Only HTTP 429 rejections 
 Each JSON line records a UTC event. Wave samples include elapsed milliseconds, dispatch spread, HTTP status, outcome, cache header and a validated request ID for matching [gateway pool metrics](diagnostics.md#source-connections-under-load). The timer starts at simultaneous client dispatch and includes DNS, fresh TLS and transfer through the last response byte. A first selection indicates a result-cache miss, without asserting a service cold start. The median uses the middle pair and p95 uses nearest rank, so p95 is the slowest of 16 samples.
 
 Use the same UTC window and revision when reporting Cloud Monitoring CPU, memory and instance counts. Retain the sample sizes, errors, rejections, cache counts and final pass state with the results. This workload establishes a measured operating point only for the tested fixture, deployment and concurrency.
+
+## Summarize gateway resource usage
+
+Allow three minutes after the last request for metrics to arrive. With the same sandbox environment and read access to Logging and Monitoring, run the summary against each saved file.
+
+```sh
+python3 -B deploy/sandbox/capacity_resources.py "$WORK/capacity.jsonl"
+python3 -B deploy/sandbox/capacity_resources.py "$WORK/burst.jsonl"
+```
+
+The first output line covers gateway logs for the exact 64 comparison request IDs or the rehearsal requests that reached the gateway. A Cloud Run 429 can precede application logging. The command rejects missing or duplicate matches and mixed revisions. It reports distinct Cloud Run instances as a proxy for gateway process count and omits the instance IDs.
+
+- `created_delta` sums each instance’s last observed creation count minus its first. Activity before the first matching request, including the initial connection, falls outside that delta.
+- `open_last_sum` adds the last observed open counts per instance. Those observations can occur at different times.
+- `peak_per_instance` is the highest process-lifetime peak reported by a sampled instance. It may predate the run.
+
+CPU and memory use [Cloud Run utilization distributions](https://cloud.google.com/monitoring/api/metrics_gcp_p_z#run) for the observed gateway revision. Each line shows the observed minute count and largest one-minute mean percentage, weighted by observation count within each interval. Include every interval that overlaps the full run from setup through cleanup. Both telemetry sources can include other work on the same deployment. These values cannot isolate individual requests or compare CPU between interleaved connection types.
+
+To replay without network access, add `--offline capture.json`. Provide a local JSON object containing `logs` (the matching gateway LogEntry array) and `cpu` and `memory` (the corresponding raw Monitoring timeSeries list responses). Keep raw captures private. A missing metric or incomplete log set fails the check. Wait for ingestion and rerun the summary against the original file.
