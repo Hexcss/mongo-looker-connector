@@ -169,6 +169,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         elif size:
             return self.send_error(400)
 
+        response_started = False
         upstream = http.client.HTTPSConnection(server.upstream, timeout=65)
         try:
             tokens = server.tokens()
@@ -190,6 +191,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             response_body = result.read(8 * 1024 * 1024 + 1)
             if len(response_body) > 8 * 1024 * 1024:
                 return self.send_error(502, "Gateway response too large")
+            response_started = True
             self.send_response(result.status)
             if redirect:
                 self.send_header("Location", "/")
@@ -204,7 +206,10 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(response_body)
         except (OSError, http.client.HTTPException, subprocess.SubprocessError, RuntimeError, ValueError, KeyError, IndexError):
-            self.send_error(502, "Could not authenticate or reach the private gateway")
+            # Navigation can cancel an in-flight preview after headers are sent.
+            # In that case the client is gone and a second response is invalid.
+            if not response_started:
+                self.send_error(502, "Could not authenticate or reach the private gateway")
         finally:
             upstream.close()
 

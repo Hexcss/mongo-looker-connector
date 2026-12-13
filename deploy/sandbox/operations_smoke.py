@@ -65,7 +65,7 @@ def notifications(messages, failures):
         try:
             data = item["message"]["data"]
             if isinstance(data, str):
-                data = json.loads(data if data.lstrip().startswith("{") else base64.b64decode(data, validate=True))
+                data = json.loads(data if data.lstrip().startswith("{") else base64.b64decode(data, altchars=b"-_", validate=True))
             incident = data["incident"]
             labels = (incident.get("resource") or {}).get("labels") or {}
             if incident["state"] != "open" or labels.get("service_name", DRILL) != DRILL:
