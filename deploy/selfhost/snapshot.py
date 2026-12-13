@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from installation import (CURRENT, LEGACY, MONGO, Stack, docker, ports, private_dir, project_for,
+from installation import (CURRENT, LEGACY, MONGO, SUPPORTED, Stack, docker, ports, private_dir, project_for,
                           require, sync_directory, write_json, write_private)
 
 REQUIRED = {'root-password', 'control-password', 'control-uri', 'encryption-key', 'owner-email',
@@ -64,7 +64,7 @@ def backup_preflight(stack):
     target = docker('run', '--rm', '--network=none', '--entrypoint', 'mongod', MONGO, '--version').splitlines()[0]
     require(re.fullmatch(r'db version v7\.0\.\d+', server) and server == target,
             'Physical backup requires the same MongoDB version as the restore image. Check mongod --version.')
-    if stack.config['release']['version'] == CURRENT:
+    if stack.config['release']['version'] != LEGACY:
         stack.maintenance('check-catalog')
     return server
 
@@ -132,7 +132,7 @@ def restore(state, args, release):
         prepared.mkdir(mode=0o700)
         require(copy_state(private, prepared, files) == manifest['files'], 'Backup state checksum mismatch.')
         config = json.loads((prepared / 'installation.json').read_text())
-        require(config['release']['version'] in (LEGACY, CURRENT) and release['version'] == CURRENT,
+        require(config['release']['version'] in SUPPORTED and release['version'] == CURRENT,
                 'Restore requires a compatible catalog and the current release image.')
         config.update(project=project_for(state), release=release, previous=None, **ports(args, config))
         stack = Stack(state, config)

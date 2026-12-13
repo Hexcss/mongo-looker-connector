@@ -21,6 +21,8 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SELFHOST = ROOT / 'deploy/selfhost'
+CURRENT = (ROOT / 'VERSION').read_text().strip()
+PREVIOUS = '0.13.0'
 MONGO = (ROOT / 'tests/local/Dockerfile').read_text().split()[1]
 OWNER = 'owner@example.invalid'
 HANDOFF = {'MLC_LOOKER_CONNECTOR_ID': 'fixture-connector', 'MLC_LOOKER_GATEWAY_ORIGIN': 'https://reports.example.invalid'}
@@ -213,7 +215,7 @@ def recover_and_restore(live, restored, archive, source):
     live.admin('me', expected=401)
     live.login(previous, 401)
     live.change_password('recovery-password')
-    live.verify('0.13.0')
+    live.verify(CURRENT)
 
     key = live.state / 'encryption-key'
     retired = live.state.parent / 'retired-key'
@@ -230,7 +232,7 @@ def recover_and_restore(live, restored, archive, source):
     finally:
         current.replace(key)
     live.run('up')
-    live.verify('0.13.0')
+    live.verify(CURRENT)
     live.admin('mcp', {'enabled': True}, method='PUT')
     expiry = datetime.now(timezone.utc) + timedelta(hours=1)
     agent = live.admin('mcp/tokens', {'label': 'agent', 'grants': GRANTS, 'expiresAt': expiry.isoformat()}, 201)
@@ -293,6 +295,11 @@ def recover_and_restore(live, restored, archive, source):
 
 
 def upgrade_and_rollback(legacy, archive):
+    backup = legacy.state.parent / 'before-upgrade.tar.gz'
+    private = legacy.state.parent / 'before-upgrade-state'
+    legacy.run('backup', '--backup', backup, '--state-backup', private)
+    assert backup.stat().st_size > 0 and (private / 'snapshot.json').is_file()
+    legacy.verify(PREVIOUS)
     # Interrupt the upgrade after Compose updates the gateway but before updating
     # the console. Real Docker handles the retry and rollback without this shim.
     shim = legacy.state.parent / 'docker'
@@ -317,18 +324,19 @@ os.execv(os.environ['REAL_DOCKER'], sys.argv)
     assert docker('inspect', '--format', '{{.Image}}', legacy.service('console')) == old
     legacy.run('upgrade', '--archive', archive)
     assert not (legacy.state / 'pending.json').exists()
-    legacy.verify('0.13.0')
+    legacy.verify(CURRENT)
     legacy.run('rollback')
-    legacy.verify('0.12.0')
-    print('PASS mixed-version upgrade interruption, retry and rollback with original users, roles, grants, pipeline and report', flush=True)
+    legacy.verify(PREVIOUS)
+    print(f'PASS v{PREVIOUS} backup, interrupted v{CURRENT} upgrade, retry and rollback with original users, '
+          'roles, grants, pipeline and report', flush=True)
 
 
 def main():
     if not __debug__:
         raise SystemExit('Run with Python assertions enabled.')
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('candidate', type=Path, help='v0.13.0 Docker save archive with adjacent SHA256SUMS')
-    parser.add_argument('previous', type=Path, help='v0.12.0 archive with adjacent SHA256SUMS')
+    parser.add_argument('candidate', type=Path, help=f'v{CURRENT} Docker save archive with adjacent SHA256SUMS')
+    parser.add_argument('previous', type=Path, help=f'v{PREVIOUS} archive with adjacent SHA256SUMS')
     args = parser.parse_args()
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='mlc-selfhost-') as tmp, ExitStack() as cleanup:
@@ -338,14 +346,14 @@ def main():
         legacy = Installation(root / 'legacy', cleanup)
         source, cert, uri = fixture(root / 'fixture', cleanup)
         live.install(args.candidate, source, cert, uri)
-        live.verify('0.13.0')
+        live.verify(CURRENT)
         docker('stop', live.service('console'), live.service('gateway'))
         live.run('up')
-        live.verify('0.13.0')
+        live.verify(CURRENT)
         print('PASS release install, TLS read-only source, publication, field limits and restart with handoff', flush=True)
         recover_and_restore(live, restored, args.candidate, source)
         legacy.install(args.previous, source, cert, uri)
-        legacy.verify('0.12.0')
+        legacy.verify(PREVIOUS)
         upgrade_and_rollback(legacy, args.candidate)
 
 

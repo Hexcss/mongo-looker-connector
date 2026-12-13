@@ -20,7 +20,8 @@ from release_image import inspect_image
 HERE = Path(__file__).resolve().parent
 MONGO = 'mongo:7@sha256:a814f930db8c4514f5fe5dc3e489f58637fb7ee32a7b9bb0b7064d3274e90b8e'
 SETTINGS = ('MLC_LOOKER_CONNECTOR_ID', 'MLC_LOOKER_GATEWAY_ORIGIN', 'MLC_MCP_ORIGIN', 'MLC_TRUSTED_PROXY_IP')
-LEGACY, CURRENT = '0.12.0', '0.13.0'
+LEGACY, PREVIOUS, CURRENT = '0.12.0', '0.13.0', '0.14.0'
+SUPPORTED = (LEGACY, PREVIOUS, CURRENT)
 ORIGIN = re.compile(r'https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[1-9][0-9]{0,4})?')
 
 
@@ -141,7 +142,7 @@ class Stack:
         self.volume = self.project + '_metadata'
         self.config = config
         require(config['format'] == 1 and config['project'] == self.project
-                and config['release']['version'] in (LEGACY, CURRENT),
+                and config['release']['version'] in SUPPORTED,
                 'Wrong state path or unsupported installation format. Use restore for a new path.')
         self.env = os.environ.copy()  # Keep the caller's Docker context.
         self.env.update(settings({}, config['settings']), MLC_STATE_DIR=str(state),

@@ -20,7 +20,7 @@ class InstallerTest(unittest.TestCase):
         self.state = self.root / 'private'
         self.config = dict(format=1, project=installation.project_for(self.state), demo=False,
                            gateway=8092, console=8091, previous=None, settings={},
-                           release={'image': 'sha256:' + 'a' * 64, 'version': '0.13.0'})
+                           release={'image': 'sha256:' + 'a' * 64, 'version': '0.14.0'})
         self.args = SimpleNamespace(action='up', demo=False, owner=None, archive=None,
                                     console_port=None, gateway_port=None,
                                     backup=self.root / 'snapshot.tar.gz', state_backup=self.root / 'vault')
@@ -71,11 +71,59 @@ class InstallerTest(unittest.TestCase):
             start.assert_not_called()
             path.unlink()
 
+    def test_current_installer_matches_release(self):
+        self.assertEqual(installation.CURRENT, (installation.HERE.parents[1] / 'VERSION').read_text().strip())
+        self.assertEqual(self.config['release']['version'], installation.CURRENT)
+
+    def test_upgrade_and_rollback_preserve_the_exact_source_release(self):
+        self.provision()
+        candidate = self.config['release']
+        self.args.checksums = None
+        for version in ('0.12.0', '0.13.0'):
+            with self.subTest(version=version), patch.object(init, 'load_release', return_value=(
+                    candidate['image'], candidate['version'])), patch.object(installation.Stack, 'verify_image'), \
+                    patch.object(installation.Stack, 'compose'), patch.object(installation.Stack, 'mongo'), \
+                    patch.object(installation.Stack, 'maintenance') as maintenance, patch.object(installation.Stack, 'start'):
+                old = {'version': version, 'image': 'sha256:' + 'b' * 64}
+                original = dict(self.config, release=old)
+                installation.write_json(self.state / 'installation.json', original)
+                self.args.action = 'upgrade'
+                self.args.archive = self.root / 'release.tar.gz'
+                upgraded = init.existing(self.state, self.args)
+                self.assertEqual(upgraded.config, dict(original, release=candidate, previous=old))
+                self.args.action = 'rollback'
+                self.args.archive = None
+                rolled_back = init.existing(self.state, self.args)
+                self.assertEqual(rolled_back.config, original)
+                self.assertFalse((self.state / 'pending.json').exists())
+                self.assertEqual(maintenance.call_count, 2)
+
+    def test_backup_previous_release_and_restore_on_current(self):
+        candidate = self.config['release']
+        self.config['release'] = {'version': '0.13.0', 'image': 'sha256:' + 'c' * 64}
+        stack = self.provision()
+        target = self.root / 'restored'
+        version = 'db version v7.0.1'
+        with patch.object(stack, 'has_volume', return_value=True), patch.object(snapshot, 'docker', return_value=version), \
+                patch.object(stack, 'compose', side_effect=['mongo\nconsole\ngateway', version, None]), \
+                patch.object(stack, 'maintenance') as maintenance, patch.object(stack, 'start'), \
+                patch.object(stack, 'mongo'), patch.object(snapshot, 'stop_database'), patch.object(snapshot, 'transfer'):
+            snapshot.backup(stack, self.args.backup, self.args.state_backup)
+            maintenance.assert_called_once_with('check-catalog')
+        with patch.object(installation.Stack, 'compose'), patch.object(installation.Stack, 'mongo'), \
+                patch.object(installation.Stack, 'has_volume', return_value=False), patch.object(snapshot, 'transfer'), \
+                patch.object(installation.Stack, 'maintenance') as maintenance, patch.object(installation.Stack, 'reset_owner') as reset:
+            restored = snapshot.restore(target, self.args, candidate)
+            self.assertEqual(restored.config['release'], candidate)
+            self.assertIsNone(restored.config['previous'])
+            maintenance.assert_called_once_with('check-catalog')
+            reset.assert_called_once_with(restored=True)
+
     def test_failed_upgrade_preflight_does_not_replace_running_release(self):
-        self.config['release']['version'] = '0.12.0'
+        candidate = self.config['release']
+        self.config['release'] = {'version': '0.12.0', 'image': 'sha256:' + 'b' * 64}
         self.provision()
         self.args.action = 'upgrade'
-        candidate = {'version': '0.13.0', 'image': 'sha256:' + 'b' * 64}
         with patch.object(init, 'release', return_value=candidate), patch.object(init, 'Stack') as stack:
             stack.return_value.maintenance.side_effect = RuntimeError('invalid key')
             with self.assertRaisesRegex(RuntimeError, 'invalid key'):
