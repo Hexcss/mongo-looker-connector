@@ -418,6 +418,7 @@
   "Only owners can see affected grants. Ask an owner to review access before publishing.": "Solo los propietarios pueden ver los permisos afectados. Pide a un propietario que revise los permisos antes de publicar.",
   "Reports and agents using these grants may stop working. Coordinate the change with their owners.": "Los informes y agentes que usen estos permisos podrían dejar de funcionar. Coordina el cambio con sus propietarios.",
   "Only owners can review this change.": "Solo los propietarios pueden revisar este cambio.",
+  "Field {name} has incompatible values. Normalize it to one scalar type in a projection.": "El campo {name} contiene valores incompatibles. Usa una proyección para convertirlos a un único tipo escalar.",
   "Validate report": "Validar informe",
   "Report validation failed.": "No se pudo validar el informe.",
   "Review publication": "Revisar publicación",

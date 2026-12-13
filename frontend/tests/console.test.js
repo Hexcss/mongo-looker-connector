@@ -935,3 +935,16 @@ test('reporting tokens can be issued with a local expiration in Spanish', async 
   await dialog.getByLabel('Valor secreto del token').waitFor();
   assert.equal(requests.at(-1).body.expiresAt, await page.evaluate(() => new Date('2099-01-15T12:30').toISOString()));
 });
+
+test('Spanish validation identifies a late field type mismatch and keeps the request ID', async t => {
+  const { page } = await fixture(t, undefined, { start: 'datasets', datasets: [salesDataset] });
+  await page.route('**/datasets/validate', route => route.fulfill({ status: 400, json: { error: {
+    reason: 'field_type', requestId: 'a'.repeat(32),
+    message: 'Field "amount" has incompatible values. Normalize it to one scalar type in a projection.'
+  } } }));
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('es');
+  await page.getByRole('button', { name: 'Editar conjunto de datos sales' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Validar informe' }).click();
+  assert.match(await dialog.getByRole('alert').innerText(), /El campo "amount".*incompatibles.*a{32}/);
+});

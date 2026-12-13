@@ -35,6 +35,13 @@ export async function api(path: string, method = 'GET', body?: string, signal?: 
       if (prefix && error.message.startsWith(prefix)) {
         throw new Error(`${t('Stage')} ${error.stage}. ${t(error.message.slice(prefix.length))}${reference}`);
       }
+      if (error.reason === 'field_type') {
+        const field = /^Field (".*") has incompatible values\./.exec(error.message);
+        if (field) {
+          const template = t('Field {name} has incompatible values. Normalize it to one scalar type in a projection.');
+          throw new Error(template.replace('{name}', () => field[1]) + reference);
+        }
+      }
       throw new Error(t(error.message) + reference);
     }
     if (response.status === 401 || response.status === 403) {
