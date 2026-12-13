@@ -27,7 +27,11 @@ after(async () => {
   if (server?.listening) await new Promise(resolve => server.close(resolve));
 });
 
-async function fixture(t, viewport, { role = 'owner', rotate = false, start = 'connections', users = [], drafts = [] } = {}) {
+async function fixture(t, viewport, {
+  role = 'owner', rotate = false, start = 'connections', users = [], drafts = [], tokens = [], datasets = [],
+  impact = { datasets: [], fields: [], grants: [], redacted: false },
+  validation = { valid: true, rowCount: 3, empty: false, reportFields: ['amount'], missingFields: [] }
+} = {}) {
   const page = await browser.newPage({ viewport });
   t.after(() => page.close());
   page.setDefaultTimeout(4500);
@@ -35,8 +39,6 @@ async function fixture(t, viewport, { role = 'owner', rotate = false, start = 'c
   page.on('pageerror', error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   const connections = [{ id: 'warehouse', managed: false, revision: '', databases: { reporting: ['orders', 'regions'] } }];
-  const tokens = [];
-  const datasets = [];
   const mcpTokens = [];
   let mcpEnabled = false;
   const requests = [];
@@ -53,7 +55,7 @@ async function fixture(t, viewport, { role = 'owner', rotate = false, start = 'c
     if (method !== 'GET') {
       assert.equal(request.headers()['content-type'], 'application/json');
       assert.equal(request.headers()['x-mlc-request'], 'console');
-      requests.push({ resource, id, method, body, raw: request.postData() });
+      requests.push({ resource, id, action, method, body, raw: request.postData() });
     }
     if (method === 'GET') reads.push({ resource, id, action });
     if (resource === 'me') return result({ id: 'self', email: 'analyst@example.invalid', role, operator: role === 'owner' && !rotate, mustChangePassword: rotate });
@@ -89,8 +91,10 @@ async function fixture(t, viewport, { role = 'owner', rotate = false, start = 'c
       if (method === 'DELETE') connections.splice(connections.findIndex(c => c.id === id), 1);
       return result({});
     }
+    if (resource === 'impact') return result(impact);
     if (resource === 'datasets') {
       if (method === 'GET') return result({ datasets });
+      if (id === 'validate') return result(validation);
       if (method === 'POST') datasets.push({ ...body, pipelineText: body.pipeline.length ? '[{"$match":{"serial":9007199254740993}}]' : '[]', revision: 'ds1' });
       if (method === 'PUT') Object.assign(datasets.find(d => d.id === id), body, { revision: 'ds2' });
       if (method === 'DELETE') datasets.splice(datasets.findIndex(d => d.id === id), 1);
@@ -119,11 +123,15 @@ async function fixture(t, viewport, { role = 'owner', rotate = false, start = 'c
     if (resource === 'tokens') {
       if (method === 'GET') return result({ tokens });
       if (method === 'POST') {
-        const token = { id: 'fixture-token', label: body.label, grants: body.grants, createdAt: '2026-05-02T10:00:00Z', revoked: false };
+        const old = tokens.find(token => token.id === id);
+        const token = { id: 'fixture-token', label: body.label, grants: body.grants || old?.grants, createdAt: '2026-05-02T10:00:00Z',
+          revoked: false, expiresAt: body.expiresAt || old?.expiresAt, replaces: old?.id };
         tokens.push(token);
         return result({ token, secret: 'mlc_browser_test_value' });
       }
-      tokens.find(token => token.id === id).revoked = true;
+      const token = tokens.find(token => token.id === id);
+      if (method === 'PUT') token.expiresAt = body.expiresAt;
+      if (method === 'DELETE') token.revoked = true;
       return result({});
     }
     return route.abort();
@@ -151,17 +159,25 @@ test('create, rotate, update and delete a multi-database connection with revisio
   await page.getByRole('button', { name: 'Edit connection' }).click();
   assert.equal(await dialog.getByLabel('Connection URI').inputValue(), '');
   await dialog.getByLabel('Collections').first().fill('accounts');
+  await dialog.getByRole('button', { name: 'Review changes' }).click();
+  await dialog.getByRole('heading', { name: 'Change impact' }).waitFor();
+  assert.deepEqual(requests.at(-1).body.connection.databases, { crm: ['accounts'], reports: ['daily'] });
   await dialog.getByRole('button', { name: 'Save connection' }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.deepEqual(requests.at(-1).body, { revision: 'r1', databases: { crm: ['accounts'], reports: ['daily'] } });
   await page.getByRole('button', { name: 'Edit connection' }).click();
   await dialog.getByLabel('Connection URI').fill('mongodb+srv://rotated.invalid');
+  await dialog.getByRole('button', { name: 'Review changes' }).click();
+  await dialog.getByRole('heading', { name: 'Change impact' }).waitFor();
+  assert.equal(requests.at(-1).body.connection.rotateCredential, true);
+  assert.ok(!requests.at(-1).raw.includes('rotated.invalid'));
   await dialog.getByRole('button', { name: 'Save connection' }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(requests.at(-1).body.uri, 'mongodb+srv://rotated.invalid');
   await page.getByRole('button', { name: 'Delete connection' }).click();
   await dialog.getByRole('button', { name: 'Delete connection' }).click();
   await page.getByRole('button', { name: 'sales Console managed', exact: true }).waitFor({ state: 'hidden' });
+  assert.deepEqual(requests.at(-2).body, { connection: { id: 'sales', revision: 'r2' }, delete: true });
   assert.deepEqual(requests.at(-1).body, { revision: 'r2' });
 });
 
@@ -263,6 +279,7 @@ test('an open editor retains the revision it actually displayed during a backgro
   await page.getByLabel('Connection ID').waitFor();
   reply();
   await response;
+  await page.getByRole('button', { name: 'Review changes' }).click();
   await page.getByRole('button', { name: 'Save connection' }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   assert.equal(requests.at(-1).body.revision, 'old');
@@ -280,6 +297,7 @@ test('publish a stable schema, issue a field-scoped grant, republish and delete 
   await dialog.getByRole('button', { name: 'Add field' }).click();
   await dialog.getByLabel('Field name').nth(1).fill('amount');
   await dialog.getByLabel('Field type').nth(1).selectOption('NUMBER');
+  await dialog.getByRole('button', { name: 'Validate report' }).click();
   await dialog.getByRole('button', { name: 'Publish dataset' }).click();
   await page.getByRole('button', { name: 'Edit dataset sales' }).waitFor();
   const publish = requests.at(-1);
@@ -303,6 +321,7 @@ test('publish a stable schema, issue a field-scoped grant, republish and delete 
   await navigateOnPhone(page, 'Datasets');
   await page.getByRole('button', { name: 'Edit dataset sales' }).click();
   assert.equal(await dialog.getByLabel('Saved pipeline').inputValue(), pipeline);
+  await dialog.getByRole('button', { name: 'Validate report' }).click();
   await dialog.getByRole('button', { name: 'Republish dataset' }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(requests.at(-1).body.revision, 'ds1');
@@ -310,6 +329,7 @@ test('publish a stable schema, issue a field-scoped grant, republish and delete 
   await page.getByRole('button', { name: 'Delete dataset sales' }).click();
   await dialog.getByRole('button', { name: 'Delete dataset' }).click();
   await page.getByRole('heading', { name: 'No datasets yet' }).waitFor();
+  assert.deepEqual(requests.at(-2).body, { dataset: { id: 'sales', revision: 'ds2' }, delete: true });
   assert.deepEqual(requests.at(-1).body, { revision: 'ds2' });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
@@ -752,4 +772,166 @@ test('the login, editor, navigation and admin screens pass automated accessibili
   await page.goto(origin + '/');
   await check('sign-in');
   assert.deepEqual(findings, []);
+});
+
+const salesDataset = {
+  id: 'sales', revision: 'ds1', connectionId: 'warehouse', database: 'reporting', collection: 'orders',
+  pipelineText: '[{"$match":{"serial":9007199254740993}}]',
+  fields: [{ name: 'region', type: 'TEXT' }, { name: 'amount', type: 'NUMBER' }]
+};
+
+test('validation runs filter-only report fields and dates without persisting them, and reviews impact before writing', async t => {
+  const { page, requests } = await fixture(t, { width: 390, height: 844 }, {
+    start: 'datasets', datasets: [{ ...salesDataset, fields: [...salesDataset.fields, { name: 'orderedAt', type: 'YEAR_MONTH_DAY_SECOND' }] }],
+    impact: {
+      datasets: [{ id: 'sales', status: 'republish', sources: ['warehouse/reporting/orders', 'warehouse/reporting/regions'] }],
+      fields: [{ name: 'amount', before: 'NUMBER', after: 'TEXT' }],
+      grants: [
+        { kind: 'reporting', label: 'Finance', target: 'sales', status: 'invalidated', partial: true },
+        { kind: 'mcp', label: 'Forecast', target: 'warehouse/reporting/orders', status: 'restored', partial: false, tokenId: 'aa55cc228811', rawAccess: true }
+      ], redacted: false
+    },
+    validation: { valid: true, rowCount: 0, empty: true, reportFields: ['amount'], missingFields: [] }
+  });
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Edit dataset sales' }).click();
+  await dialog.getByLabel('Field type').nth(1).selectOption('TEXT');
+  await dialog.getByText('Test report filters').click();
+  await dialog.getByLabel('Report fields').fill('amount');
+  await dialog.getByLabel('Published date field').selectOption('orderedAt');
+  await dialog.getByLabel('Start date').fill('2026-03-01');
+  await dialog.getByLabel('End date').fill('2026-03-31');
+  await dialog.getByLabel('Equality filters').fill('{"region":"West"}');
+  await dialog.getByRole('button', { name: 'Validate report' }).click();
+  await dialog.getByText(/No rows matched/).waitFor();
+  assert.match(await dialog.innerText(), /warehouse\/reporting\/regions/);
+  assert.match(await dialog.innerText(), /NUMBER → TEXT/);
+  assert.match(await dialog.innerText(), /Finance/);
+  assert.match(await dialog.innerText(), /Forecast/);
+  assert.match(await dialog.innerText(), /aa55cc22/);
+  assert.match(await dialog.innerText(), /Direct collection access/);
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  const validation = requests.find(r => r.id === 'validate');
+  assert.deepEqual(validation.body.reportFields, ['amount']);
+  assert.deepEqual(validation.body.dateRange, { field: 'orderedAt', startDate: '2026-03-01', endDate: '2026-03-31' });
+  assert.deepEqual(validation.body.filters, { region: 'West' });
+  assert.ok(validation.raw.includes(salesDataset.pipelineText));
+  const changed = requests.find(r => r.resource === 'impact');
+  assert.ok(changed.raw.includes(salesDataset.pipelineText));
+  assert.equal(changed.body.dataset.revision, 'ds1');
+  assert.equal(changed.body.dataset.filters, undefined);
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  assert.equal(await dialog.getByLabel('Saved pipeline').inputValue(), salesDataset.pipelineText);
+  await dialog.getByLabel('Saved pipeline').fill('[]');
+  assert.equal(await dialog.getByRole('button', { name: 'Republish dataset' }).count(), 0);
+  await dialog.getByRole('button', { name: 'Validate report' }).click();
+  await dialog.getByRole('button', { name: 'Republish dataset' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(requests.filter(r => r.id === 'validate').length, 2);
+  assert.deepEqual(requests.at(-1).body, {
+    connectionId: 'warehouse', database: 'reporting', collection: 'orders', pipeline: [], revision: 'ds1',
+    fields: [{ name: 'region', type: 'TEXT' }, { name: 'amount', type: 'TEXT' }, { name: 'orderedAt', type: 'YEAR_MONTH_DAY_SECOND' }]
+  });
+  await page.getByRole('button', { name: 'Delete dataset sales' }).click();
+  await dialog.getByText(/Finance/).waitFor();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(requests.some(r => r.method === 'DELETE'), false);
+});
+
+test('failed validation prevents writes and redacted impact never claims access is unaffected', async t => {
+  const { page, requests } = await fixture(t, undefined, {
+    role: 'editor', start: 'datasets', datasets: [{ ...salesDataset }],
+    impact: { datasets: [], fields: [], grants: [], redacted: true },
+    validation: { valid: true, rowCount: 2, empty: false, reportFields: ['amount'], missingFields: ['amount'] }
+  });
+  await page.route('**/datasets/validate', route => route.fulfill({ status: 422, json: { error: { message: 'Incompatible schema' } } }), { times: 1 });
+  await page.getByRole('button', { name: 'Edit dataset sales' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Validate report' }).click();
+  await dialog.getByRole('alert').getByText('Incompatible schema').waitFor();
+  assert.equal(await dialog.getByRole('button', { name: 'Republish dataset' }).count(), 0);
+  await dialog.getByRole('button', { name: 'Validate report' }).click();
+  await dialog.getByText(/Only owners/).waitFor();
+  assert.match(await dialog.innerText(), /Missing or null.*amount/);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  assert.ok(!requests.some(r => r.method === 'PUT'));
+});
+
+test('stale reporting access requires a narrower approval and a separate verified cutover', async t => {
+  const stale = { datasetId: 'sales', fields: ['region', 'removed'] };
+  const raw = { connectionId: 'warehouse', database: 'reporting', collection: 'orders' };
+  const tokens = [{ id: 'old', label: 'Finance', grants: [raw, stale], staleGrants: [stale], approval: 'snapshot', createdAt: '2026-01-01T10:00:00Z' }];
+  const { page, requests } = await fixture(t, { width: 390, height: 844 }, {
+    start: 'tokens', tokens, datasets: [salesDataset]
+  });
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Rotate Finance' }).click();
+  await dialog.getByLabel('Token label').fill('Finance 2');
+  await dialog.getByLabel('region', { exact: true }).check();
+  assert.equal(await dialog.getByLabel('amount', { exact: true }).count(), 0);
+  assert.equal(await dialog.getByLabel('removed', { exact: true }).count(), 0);
+  const rotate = dialog.getByRole('button', { name: 'Create replacement' });
+  assert.ok(await rotate.isDisabled());
+  await dialog.getByLabel(/I approve/).check();
+  await rotate.click();
+  await dialog.getByLabel('Token secret').waitFor();
+  assert.match(await dialog.innerText(), /Looker Studio/);
+  assert.equal(requests.at(-1).action, 'rotate');
+  assert.equal(requests.at(-1).id, 'old');
+  assert.equal(requests.at(-1).body.approval, 'snapshot');
+  assert.deepEqual(requests.at(-1).body.grants, [raw, { datasetId: 'sales', fields: ['region'] }]);
+  assert.ok(!tokens[0].revoked);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Revoke Finance', exact: true }).click();
+  const revoke = dialog.getByRole('button', { name: 'Revoke token' });
+  assert.ok(await revoke.isDisabled());
+  await dialog.getByLabel('I verified the replacement with every data source.').check();
+  await revoke.click();
+  await page.getByText('Revoked', { exact: true }).waitFor();
+  assert.equal(requests.at(-1).id, 'old');
+  assert.equal(requests.at(-1).method, 'DELETE');
+  assert.ok(!tokens[1].revoked);
+  assert.ok(!(await page.content()).includes('mlc_browser_test_value'));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+test('reporting expiry migration, upcoming warning, automatic expiry and access-preserving rotation', async t => {
+  const base = { label: 'Sales', grants: [{ datasetId: 'sales', fields: ['region'] }], createdAt: '2026-01-01T10:00:00Z' };
+  const tokens = [{ ...base, id: 'old' }];
+  const { page, requests } = await fixture(t, undefined, { start: 'tokens', tokens });
+  await page.getByText('No expiration').waitFor();
+  await page.clock.install();
+  tokens.push({ ...base, id: 'ending', label: 'Test', expiresAt: new Date(Date.now() + 86400000).toISOString() });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByText('Expires within 7 days').waitFor();
+  await page.clock.fastForward(2 * 86400000);
+  await page.getByText('Expired', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Rotate Test' }).count(), 0);
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Edit expiration for Sales' }).click();
+  await dialog.getByLabel('Expiration').fill('2099-01-15T12:30');
+  await dialog.getByRole('button', { name: 'Save expiration' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const expected = await page.evaluate(() => new Date('2099-01-15T12:30').toISOString());
+  assert.deepEqual(requests.at(-1).body, { expiresAt: expected });
+  await page.getByRole('button', { name: 'Rotate Sales' }).click();
+  await dialog.getByRole('button', { name: 'Create replacement' }).click();
+  await dialog.getByLabel('Token secret').waitFor();
+  assert.equal(requests.at(-1).body.grants, undefined);
+  assert.equal(requests.at(-1).body.approval, undefined);
+  assert.equal(requests.at(-1).body.expiresAt, undefined);
+});
+
+test('reporting tokens can be issued with a local expiration in Spanish', async t => {
+  const { page, requests } = await fixture(t, undefined, { start: 'tokens' });
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('es');
+  await page.getByRole('button', { name: 'Emitir token' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Etiqueta del token').fill('Ventas');
+  await dialog.getByLabel('Definir vencimiento').check();
+  await dialog.getByLabel(/^Vencimiento/).fill('2099-01-15T12:30');
+  await dialog.getByLabel('orders', { exact: true }).check();
+  await dialog.getByRole('button', { name: 'Emitir token' }).click();
+  await dialog.getByLabel('Valor secreto del token').waitFor();
+  assert.equal(requests.at(-1).body.expiresAt, await page.evaluate(() => new Date('2099-01-15T12:30').toISOString()));
 });

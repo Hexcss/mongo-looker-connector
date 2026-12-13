@@ -55,14 +55,15 @@ export function Modal({ title, children, close, busy = false }: { title: string;
   </dialog>;
 }
 
-export function ActionForm({ title, children, submit, close, confirm, danger = false }: {
-  title: string; children: ReactNode; submit: () => Promise<void>; close: () => void; confirm: string; danger?: boolean
+export function ActionForm({ title, children, submit, close, confirm, danger = false, disabled = false, back }: {
+  title: string; children: ReactNode; submit: () => Promise<void>; close: () => void; confirm: string; danger?: boolean;
+  disabled?: boolean; back?: () => void
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || disabled) return;
     setBusy(true); setError('');
     try { await submit(); }
     catch (err) { setError(message(err)); }
@@ -71,8 +72,10 @@ export function ActionForm({ title, children, submit, close, confirm, danger = f
   return <Modal title={title} close={close} busy={busy}>
     <form onSubmit={send} autoComplete="off">
       <fieldset disabled={busy} className="form-fields">{children}{error && <Alert>{error}</Alert>}</fieldset>
-      <footer className="form-actions"><Button type="button" variant="surface" color="gray" disabled={busy} onClick={close}>{t("Cancel")}</Button>
-        <Button color={danger ? 'red' : undefined} disabled={busy}>{busy ? t('Working…') : confirm}</Button></footer>
+      <footer className="form-actions">
+        {back && <Button className="back" type="button" variant="ghost" color="gray" disabled={busy} onClick={back}>{t('Back')}</Button>}
+        <Button type="button" variant="surface" color="gray" disabled={busy} onClick={close}>{t("Cancel")}</Button>
+        <Button color={danger ? 'red' : undefined} disabled={busy || disabled}>{busy ? t('Working…') : confirm}</Button></footer>
     </form>
   </Modal>;
 }
