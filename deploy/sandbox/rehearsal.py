@@ -55,6 +55,8 @@ class Target:
         container, = spec["containers"]
         require(container["image"] == self.image, f"{name} has a different image.")
         env = {v["name"]: v.get("value") for v in container["env"]}
+        require(env.get("MLC_REHEARSAL_CATALOG_OUTAGE") == ("true" if outage and name == GATEWAY else None),
+                "Unexpected catalog outage setting.")
         expected = {
             "MLC_ADMIN_PROJECT": self.project, "MLC_ADMIN_DATABASE": CATALOG + ("-unavailable" if outage else ""),
             "MLC_ADMIN_SECRET": STORE, "MLC_ADMIN_EMAIL": self.email, "MLC_ADMIN_AUDIENCE": self.audience,

@@ -35,6 +35,12 @@ Keep the underlying gateway IAM-private. The public transport returns 404 for th
 3. Review reporting and MCP credentials the person held. These have independent lifetimes. Revoke personal keys now. For a shared report, [rotate the key](administration.md#rotate-a-reporting-token), verify each consumer, then revoke the old key. Test a new request with the old credential and expect 401. Review the event history for previous publications and remaining grants.
 4. Keep named users for routine work. If the person had privileged cloud or database access, review credential versions, sessions and deployment access with the project administrator.
 
+## Firestore startup
+
+The gateway waits before listening for connections. It reads catalog settings and the audit retention policy, then creates and removes a unique probe document in one Firestore transaction. This needs write access and leaves no probe or audit entry. The first successful attempt allows a normal cold start. After a failure, the gateway requires two consecutive successes. Attempts have a five-second timeout with backoff up to eight seconds. The process exits if the check cannot finish within 210 seconds.
+
+For repeated `catalog startup pending` messages, inspect the logged status code, selected database and runtime identity's conditional writer grant. Check the serving revision before redirecting traffic. Verify `/ready`, an authenticated write, a scoped read and revocation. Startup retries apply only to the probe. Runtime readiness remains a read check and failed audit writes still block the operation.
+
 ## Monitor an installation
 
 The [operations module](../deploy/terraform/modules/operations/main.tf) creates Cloud Logging metrics under the installation prefix. Chart `request_latency` as a percentile distribution in milliseconds, `server_errors` as a count and `ready` as a count of successful checks. Group by service and revision. A single failed request may appear at two layers. Use request IDs to correlate them. Metrics cover instrumented HTTP requests. Check Cloud Run request logs separately for ingress denials and startup failures.

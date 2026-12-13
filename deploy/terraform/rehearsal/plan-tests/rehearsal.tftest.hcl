@@ -54,6 +54,7 @@ run "private_disposable_pair" {
       !google_secret_manager_secret.managed.deletion_protection &&
       google_project_iam_member.fixture.role == "roles/datastore.viewer" &&
       local.gateway_env.MLC_ADMIN_DATABASE == google_firestore_database.catalog.name &&
+      !contains(keys(local.gateway_env), "MLC_REHEARSAL_CATALOG_OUTAGE") &&
       local.gateway_env.MLC_HOSTED_LOGIN_ENABLED == "true" &&
       output.admin_audience == "https://mlc-admin.invalid/projects/example-project/locations/europe-west1/services/mlc-rehearsal-gateway"
     )
@@ -67,6 +68,7 @@ run "catalog_outage" {
   assert {
     condition = (
       local.gateway_env.MLC_ADMIN_DATABASE == "mlc-rehearsal-unavailable" &&
+      lookup(local.gateway_env, "MLC_REHEARSAL_CATALOG_OUTAGE", "false") == "true" &&
       google_firestore_database.catalog.name == "mlc-rehearsal" &&
       local.gateway_env.MONGODB_URI == "mongodb://fixture.example/mlc-sandbox"
     )
