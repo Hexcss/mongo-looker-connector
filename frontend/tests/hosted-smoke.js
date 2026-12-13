@@ -77,7 +77,11 @@ try {
   await page.getByRole('button', { name: 'Run preview' }).click();
   const response = await preview;
   await checkWrite(response, 200);
-  assert.deepEqual(await response.json(), { fields: [{ name: '_id', type: 'TEXT' }, { name: 'amount', type: 'NUMBER' }], rows: [['order-001', 42]] });
+  assert.deepEqual(await response.json(), {
+    fields: [{ name: '_id', type: 'TEXT' }, { name: 'amount', type: 'NUMBER' }],
+    rows: [['order-001', 42]],
+    filterableFields: ['_id', 'amount']
+  });
   await page.getByText('order-001', { exact: true }).waitFor();
   if (process.env.MLC_SMOKE_JOINS === '1') await verifyJoin(page);
   if (process.env.MLC_SMOKE_DATASETS === '1') {

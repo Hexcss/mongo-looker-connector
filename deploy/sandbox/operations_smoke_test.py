@@ -62,6 +62,16 @@ class OperationsSmokeTest(TestCase):
         self.assertIn("_", encoded)
         self.assertEqual(ops.notifications([{"message": {"data": encoded}}], failures), {"catalog"})
 
+    def test_existing_incident_needs_a_fresh_publication(self):
+        failures = ops.correlate(logs(), ops.probes(evidence()))
+        when = failures["catalog"]
+        event = message("catalog", when - 900)
+        for offset, expected in [(-900, set()), (30, {"catalog"}), (901, set())]:
+            event["message"]["publishTime"] = datetime.fromtimestamp(when + offset, timezone.utc).isoformat()
+            self.assertEqual(ops.notifications([event], failures), expected)
+        event["message"]["publishTime"] = "invalid"
+        self.assertEqual(ops.notifications([event], failures), set())
+
     def test_pull_never_acknowledges_and_retries_partial_delivery(self):
         job = {"state": "ENABLED", "status": {}, "lastAttemptTime": datetime.now(timezone.utc).isoformat(),
                "httpTarget": {"uri": "https://mlc-sandbox-fixture.run.app/ready", "httpMethod": "GET"}}
