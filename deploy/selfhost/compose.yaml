@@ -1,14 +1,13 @@
 x-image: &gateway-image
-  image: ${MLC_SELFHOST_IMAGE:-mlc-selfhost:local}
-  build:
-    context: ../..
+  image: ${MLC_SELFHOST_IMAGE:?Run init.py to select a verified gateway image}
+  pull_policy: never
 x-meta: &mongo-config
   MLC_CONTROL_MONGO_DATABASE: mlc_gateway
   MLC_CONTROL_MONGO_URI_FILE: /run/secrets/control_uri
   MLC_CONTROL_MONGO_KEY_FILE: /run/secrets/key
 services:
   mongo:
-    image: mongo:7
+    image: mongo:7@sha256:a814f930db8c4514f5fe5dc3e489f58637fb7ee32a7b9bb0b7064d3274e90b8e
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: bootstrap
@@ -16,7 +15,7 @@ services:
     entrypoint: ["/bin/bash", "-ec", 'export MONGO_INITDB_ROOT_PASSWORD="$$(cat /run/secrets/root_password)"; exec docker-entrypoint.sh mongod']
     volumes:
       - "${MLC_STATE_DIR}/root-password:/run/secrets/root_password:ro,z"
-      - metadata:/data/db
+      - metadata:/data/db:rw,z
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "--eval", "quit(db.adminCommand({ping:1}).ok ? 0 : 1)"]
       interval: 3s
@@ -24,33 +23,27 @@ services:
       retries: 40
 
   provision:
-    image: mongo:7
+    image: mongo:7@sha256:a814f930db8c4514f5fe5dc3e489f58637fb7ee32a7b9bb0b7064d3274e90b8e
     profiles: [init]
     entrypoint: [mongosh, --quiet, --nodb, --file, /init/provision.js]
     volumes:
       - ./provision.js:/init/provision.js:ro,z
       - "${MLC_STATE_DIR}/root-password:/run/secrets/root_password:ro,z"
       - "${MLC_STATE_DIR}/control-password:/run/secrets/control_password:ro,z"
-      - "${MLC_STATE_DIR}/reporter-password:/run/secrets/reporter_password:ro,z"
     depends_on:
       mongo: {condition: service_healthy}
 
-  init-owner:
+  maintenance:
     <<: *gateway-image
     profiles: [init]
     user: "${MLC_INSTALL_UID}:${MLC_INSTALL_GID}"
-    command: [init-owner]
     environment:
       <<: *mongo-config
       MLC_OWNER_EMAIL_FILE: /run/secrets/owner_email
-      MLC_OWNER_PASSWORD_FILE: /run/secrets/owner_password
-      MLC_SAMPLE_REPORTER_URI_FILE: /run/secrets/reporter_uri
     volumes:
       - "${MLC_STATE_DIR}/control-uri:/run/secrets/control_uri:ro,z"
       - "${MLC_STATE_DIR}/encryption-key:/run/secrets/key:ro,z"
       - "${MLC_STATE_DIR}/owner-email:/run/secrets/owner_email:ro,z"
-      - "${MLC_STATE_DIR}/initial-owner-password:/run/secrets/owner_password:ro,z"
-      - "${MLC_STATE_DIR}/reporter-uri:/run/secrets/reporter_uri:ro,z"
 
   gateway:
     <<: *gateway-image
@@ -58,12 +51,14 @@ services:
     restart: unless-stopped
     environment:
       <<: *mongo-config
+      SSL_CERT_DIR: /run/mlc-ca:/etc/ssl/certs
       MLC_LOOKER_CONNECTOR_ID: ${MLC_LOOKER_CONNECTOR_ID:-}
       MLC_LOOKER_GATEWAY_ORIGIN: ${MLC_LOOKER_GATEWAY_ORIGIN:-}
       MLC_MCP_ORIGIN: ${MLC_MCP_ORIGIN:-}
     volumes:
       - "${MLC_STATE_DIR}/control-uri:/run/secrets/control_uri:ro,z"
       - "${MLC_STATE_DIR}/encryption-key:/run/secrets/key:ro,z"
+      - "${MLC_STATE_DIR}/trust:/run/mlc-ca:ro,z"
     depends_on:
       mongo: {condition: service_healthy}
     ports:

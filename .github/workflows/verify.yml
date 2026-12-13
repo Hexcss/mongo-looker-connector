@@ -65,6 +65,22 @@ jobs:
       - name: Build and exercise the Docker gateway
         if: hashFiles('compose.yaml') != ''
         run: ./tests/smoke-local.sh
+      - name: Exercise standalone installation, recovery and rollback
+        run: |
+          python3 -B -m unittest discover -s deploy/selfhost -p '*_test.py'
+          work=$(mktemp -d)
+          asset=mongo-looker-connector-linux-amd64.tar.gz
+          mkdir "$work/previous" "$work/current"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v0.12.0/$asset" \
+            --output "$work/previous/$asset"
+          echo "e3bc9c020ff510cf4b91fc3a26a0cb9b88de1e6d3ebd4fd68b30142fefaa777a  $asset" > "$work/previous/SHA256SUMS"
+          (cd "$work/previous" && sha256sum --check --strict SHA256SUMS)
+          image="mongo-looker-connector:$(cat VERSION)"
+          docker build --build-arg "REVISION=$GITHUB_SHA" -t "$image" .
+          docker save "$image" | gzip -n > "$work/current/$asset"
+          (cd "$work/current" && sha256sum "$asset" > SHA256SUMS)
+          python3 -B tests/selfhost_smoke.py "$work/current/$asset" "$work/previous/$asset"
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         if: hashFiles('deploy/terraform/**/*.tf') != ''
         with:
