@@ -160,6 +160,10 @@ class Installation:
                 'fields': fields or GRANTS[0]['fields'], 'chartOrder': True}
         return request(self.console, 'POST', '/api/v1/query', body, expected, **{'X-MLC-Token': token['secret']})
 
+    def publish(self, name):
+        return self.admin('workspace/open', {'id': name, 'connectionId': 'shop', 'database': 'sales',
+                                             'collection': 'orders', 'pipeline': PIPELINE}, 201)
+
     def install(self, archive, source, cert, uri):
         self.run('up', *self.ports, '--owner', OWNER, '--archive', archive, '--ca-file', cert, **HANDOFF)
         self.attach(source)
@@ -175,8 +179,7 @@ class Installation:
         self.admin('users', {'email': 'editor@example.invalid', 'role': 'editor'}, 201)
         self.connection = self.admin('connections', {'id': 'shop', 'databases': {'sales': ['orders']}, 'uri': uri}, 201)
         assert self.connection['managed'] and 'uri' not in self.connection
-        self.link = self.admin('workspace/open', {'id': 'revenue', 'connectionId': 'shop', 'database': 'sales',
-                                                  'collection': 'orders', 'pipeline': PIPELINE}, 201)
+        self.link = self.publish('revenue')
         params = parse_qs(urlsplit(self.link['url']).query)
         assert params['connectorId'] == [HANDOFF['MLC_LOOKER_CONNECTOR_ID']]
         assert json.loads(params['connectorConfig'][0])['gatewayOrigin'] == quote(HANDOFF['MLC_LOOKER_GATEWAY_ORIGIN'], safe='')
@@ -236,8 +239,13 @@ def recover_and_restore(live, restored, archive, source):
     live.run('backup', *snapshot)
     assert catalog.stat().st_size > 0 and not catalog.stat().st_mode & 0o077
     assert not state_backup.stat().st_mode & 0o077
+    live.publish('after-backup')
+    before_restore = {d['id'] for d in live.admin('datasets')['datasets']}
+    assert before_restore == {'revenue', 'after-backup'}
     live.admin('tokens/' + live.active['token']['id'], {}, 204, 'DELETE')
     live.query(live.active, 401)
+    # Measure archive age, including the original stack's restart after the cold snapshot.
+    archive_age = time.time() - catalog.stat().st_mtime
     started = time.monotonic()
     restored.run('restore', *snapshot, *restored.ports, '--archive', archive)
     restored.attach(source)
@@ -252,36 +260,46 @@ def recover_and_restore(live, restored, archive, source):
     key, = restored.admin('mcp/tokens')['tokens']
     assert key['id'] == agent['token']['id'] and key['revoked']
     assert restored.admin('connections')['connections'] == [live.connection]
-    assert restored.admin('datasets')['datasets'] == [live.dataset]
+    recovered = restored.admin('datasets')['datasets']
+    assert recovered == [live.dataset]
+    missing = before_restore - {d['id'] for d in recovered}
+    assert missing == {'after-backup'}
     assert restored.admin('workspace/looker/revenue') == live.link
     assert restored.query(restored.issue('reviewed'))['rows'] == ROWS
-    print(f'PASS restore to a fresh volume, revoked old access and verified all report rows in {time.monotonic()-started:.1f}s', flush=True)
+    print(f'PASS restore to a fresh volume from a {archive_age:.1f}s-old archive. '
+          f'{len(missing)} later dataset omitted, old access denied, original report verified in '
+          f'{time.monotonic()-started:.1f}s.', flush=True)
 
 
 def upgrade_and_rollback(legacy, archive):
-    # Fail once between staging the new version and starting the services. Real Docker
-    # handles every other invocation, including the subsequent retry and rollback.
+    # Interrupt the upgrade after Compose updates the gateway but before updating
+    # the console. Real Docker handles the retry and rollback without this shim.
     shim = legacy.state.parent / 'docker'
     shim.write_text("""#!/usr/bin/env python3
 import os
+import subprocess
 import sys
-if sys.argv[1] == 'compose' and 'up' in sys.argv and 'console' in sys.argv:
-    open(__file__ + '.interrupted', 'x').close()
+if sys.argv[1] == 'compose' and 'up' in sys.argv and 'gateway' in sys.argv and 'console' in sys.argv:
+    sys.argv.remove('console')
+    subprocess.run([os.environ['REAL_DOCKER'], *sys.argv[1:]], check=True)
     sys.exit(42)
 os.execv(os.environ['REAL_DOCKER'], sys.argv)
 """)
     shim.chmod(0o700)
     legacy.run('upgrade', '--archive', archive, fail=True,
                PATH=str(shim.parent) + os.pathsep + os.environ['PATH'], REAL_DOCKER=shutil.which('docker'))
-    assert (shim.parent / 'docker.interrupted').is_file()
-    assert (legacy.state / 'pending.json').is_file()
+    pending = json.loads((legacy.state / 'pending.json').read_text())
+    old, new = (pending[side]['release']['image'] for side in ('from', 'to'))
+    assert old != new
     legacy.run('up', fail=True)
+    assert docker('inspect', '--format', '{{.Image}}', legacy.service('gateway')) == new
+    assert docker('inspect', '--format', '{{.Image}}', legacy.service('console')) == old
     legacy.run('upgrade', '--archive', archive)
     assert not (legacy.state / 'pending.json').exists()
     legacy.verify('0.13.0')
     legacy.run('rollback')
     legacy.verify('0.12.0')
-    print('PASS interrupted v0.12.0 upgrade, retry and rollback with original users, roles, grants, pipeline and report', flush=True)
+    print('PASS mixed-version upgrade interruption, retry and rollback with original users, roles, grants, pipeline and report', flush=True)
 
 
 def main():
