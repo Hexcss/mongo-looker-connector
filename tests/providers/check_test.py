@@ -2,6 +2,8 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+import subprocess
+import sys
 import unittest
 
 import check
@@ -51,6 +53,13 @@ class EvidenceTest(unittest.TestCase):
     def test_numeric_zero_is_not_a_boolean(self):
         with self.assertRaises(RuntimeError):
             check.expect({"rows": [[False]]}, {"rows": [[0]]}, "Result type")
+
+    def test_interactive_orders_requires_a_terminal_before_starting_any_stack(self):
+        run = subprocess.run([sys.executable, "-B", check.__file__, "first-chart", "missing.tar.gz", "--interactive"],
+                             input="", text=True, capture_output=True, timeout=10)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("terminal", run.stderr)
+        self.assertNotIn("Traceback", run.stderr)
 
 
 if __name__ == "__main__":

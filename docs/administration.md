@@ -6,7 +6,7 @@ Choose the sign-in path for your installation. The gateway checks your current w
 | --- | --- |
 | [Sandbox on Google Cloud](../deploy/sandbox/README.md) | Run the private IAM launcher on the same machine as your browser. |
 | [Production on Google Cloud](../deploy/terraform/production/README.md) | Open `admin_origin`, pass the Google Identity-Aware Proxy check, then use your workspace account. |
-| [Standalone](../deploy/selfhost/README.md) | Use the console URL configured by your operator. |
+| [Standalone](../deploy/selfhost/README.md) | Use the private console on localhost (default port 8093) or an SSH tunnel. The reporting address cannot sign you in. |
 
 ## Sign in to the hosted console
 
@@ -41,7 +41,7 @@ PROJECT_ID=your-project-id OPERATOR_ACCOUNT=your-account python3 deploy/sandbox/
 
 The command saves the temporary password in a new, owner-readable file at `~/.local/state/mongo-looker-connector/PROJECT_ID/owner-password`. Choose another destination with `--password-file`. A second run preserves the existing account and password. After choosing a personal password, remove the temporary password file.
 
-On a standalone installation, use the [host-only owner recovery command](../deploy/selfhost/README.md#recover-the-primary-owner). For sandbox recovery or setup from a browser, launch an operator session from the checkout.
+On a standalone installation, use the [host-only owner recovery command](../deploy/selfhost/README.md#recover-the-primary-owner). For a [production Cloud owner reset](../deploy/terraform/production/README.md), use the temporary operator and close both grants immediately afterward. For sandbox recovery or setup from a browser, launch an operator session from the checkout.
 
 ```sh
 PROJECT_ID=your-project-id OPERATOR_ACCOUNT=your-account python3 deploy/sandbox/hosted_console.py

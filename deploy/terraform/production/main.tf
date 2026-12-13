@@ -191,7 +191,7 @@ resource "google_iap_web_cloud_run_service_iam_binding" "workspace" {
   members                = var.workspace_members
 }
 
-# Allow one temporary operator to bootstrap the named owner. Neither proxy
+# Allow one temporary operator to create or recover the named owner. Neither proxy
 # can mint the separate identity proof accepted on the private gateway.
 resource "google_service_account_iam_member" "bootstrap" {
   count              = var.bootstrap_operator == null ? 0 : 1
@@ -222,7 +222,7 @@ output "reporting_origin" {
 }
 
 output "owner_bootstrap" {
-  description = "Public endpoint and identity metadata used only while owner bootstrap is enabled."
+  description = "Private gateway and identity metadata used only during owner creation or recovery."
   value = var.bootstrap_operator == null ? null : {
     project  = var.project_id
     operator = trimprefix(var.bootstrap_operator, "user:")
