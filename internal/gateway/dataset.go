@@ -403,13 +403,13 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 		invalidRequest(w)
 		return
 	}
+	preview := r.Pattern == "POST /api/v1/admin/preview"
 	order := engine.PipelineOrder
 	if sortByID {
 		order = engine.IDOrder
-	} else if chartOrder {
+	} else if preview || chartOrder {
 		order = engine.ChartOrder
 	}
-	preview := r.Pattern == "POST /api/v1/admin/preview"
 	schema := r.Pattern == "POST /api/v1/schema"
 	if (schema || preview) && len(req.fields) == 0 {
 		for _, f := range view.fields {
