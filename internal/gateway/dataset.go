@@ -428,6 +428,14 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 		reply(w, 200, map[string]any{"fields": view.fields, "stableChartOrder": true})
 		return
 	}
+	// Check the pinned credential exactly once, including on result hits.
+	// A warm driver does not issue a MongoDB command until a miss below.
+	source, closeClient, err := s.openRecord(r.Context(), view.source, view.source.Databases)
+	if err != nil {
+		controlError(w, err)
+		return
+	}
+	defer closeClient()
 	var key [32]byte
 	if !preview {
 		// All authorization, field validation and current source checks above run
@@ -439,7 +447,7 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 				principal = "mcp:" + token.ID
 			}
 		}
-		keyData, err := json.Marshal([]any{principal, view.dataset.ID, view.dataset.Revision, view.source.Generation, view.source.Revision,
+		keyData, err := json.Marshal([]any{principal, view.dataset.ID, view.dataset.Revision, view.source.Generation, view.source.Revision, source.credential,
 			view.fields, req.fields, req.dateRange, req.filters, req.dimensions, order})
 		if err != nil {
 			invalidRequest(w)
@@ -451,12 +459,6 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 			return
 		}
 	}
-	source, closeClient, err := s.openRecord(r.Context(), view.source, view.source.Databases)
-	if err != nil {
-		controlError(w, err)
-		return
-	}
-	defer closeClient()
 	d := view.dataset
 	ctx, cancel := source.operationContext(r.Context(), d.Database)
 	defer cancel()

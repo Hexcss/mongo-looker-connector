@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import http.client
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 import subprocess
@@ -54,6 +55,8 @@ class Target:
         container, = spec["containers"]
         require(container["image"] == self.image, f"{name} has a different image.")
         env = {v["name"]: v.get("value") for v in container["env"]}
+        require(env.get("MLC_REHEARSAL_CATALOG_OUTAGE") == ("true" if outage and name == GATEWAY else None),
+                "Unexpected catalog outage setting.")
         expected = {
             "MLC_ADMIN_PROJECT": self.project, "MLC_ADMIN_DATABASE": CATALOG + ("-unavailable" if outage else ""),
             "MLC_ADMIN_SECRET": STORE, "MLC_ADMIN_EMAIL": self.email, "MLC_ADMIN_AUDIENCE": self.audience,
@@ -185,7 +188,9 @@ def recover(target, gateway, transport, admin, cloud, fixture_uid):
 def run(command):
     target = Target(os.environ["PROJECT_ID"], os.getenv("TF_VAR_region", "europe-west1"), os.environ["TF_VAR_image_uri"])
     version, revision = os.environ["EXPECTED_VERSION"], os.getenv("EXPECTED_REVISION")
-    require(version == "0.17.0" or (command == "check" and version == "0.16.1"), "Unexpected rehearsal version.")
+    candidate = (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip()
+    require(version == candidate or (command == "check" and version in ("0.17.0", "0.16.1")),
+            "Unexpected rehearsal version.")
 
     def gcloud(*args):
         return _gcloud(target.project, os.environ["OPERATOR_ACCOUNT"], *args)

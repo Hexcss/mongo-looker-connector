@@ -8,7 +8,7 @@ import (
 )
 
 // SourcePools covers only reporting clients in this gateway process. Keep
-// managed (request-owned) clients separate from long-lived static pools.
+// revision-scoped managed clients separate from long-lived static pools.
 type SourcePools struct {
 	Static, Managed SourcePool
 }

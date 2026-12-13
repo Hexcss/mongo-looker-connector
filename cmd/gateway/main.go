@@ -94,6 +94,9 @@ func run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if err := waitForAccess(ctx, "gateway", proxy.CheckGateway); err != nil {
+			return err
+		}
 		handler = proxy
 	} else {
 		api, closeStore, err := openGateway(ctx)
@@ -136,6 +139,10 @@ func run(ctx context.Context) error {
 
 func openGateway(ctx context.Context) (*gateway.Server, func(), error) {
 	project, db, secret := os.Getenv("MLC_ADMIN_PROJECT"), os.Getenv("MLC_ADMIN_DATABASE"), os.Getenv("MLC_ADMIN_SECRET")
+	outage, err := rehearsalCatalogOutage(project, db, secret)
+	if err != nil {
+		return nil, nil, err
+	}
 	email, aud := os.Getenv("MLC_ADMIN_EMAIL"), os.Getenv("MLC_ADMIN_AUDIENCE")
 	raw := os.Getenv("GATEWAY_CONNECTIONS")
 	if os.Getenv("MLC_CONTROL_MONGO_URI_FILE") != "" || os.Getenv("MLC_CONTROL_MONGO_KEY_FILE") != "" || os.Getenv("MLC_CONTROL_MONGO_DATABASE") != "" {
@@ -170,6 +177,14 @@ func openGateway(ctx context.Context) (*gateway.Server, func(), error) {
 		return nil, nil, errors.New("cannot initialize administration storage")
 	}
 	closeStore := func() { _ = store.Close() }
+	// Cloud Run can route traffic as soon as the TCP listener opens. The
+	// Firestore client is lazy, so verify access before opening that listener.
+	if !outage {
+		if err := waitForAccess(ctx, "catalog", store.CheckStartup); err != nil {
+			closeStore()
+			return nil, nil, err
+		}
+	}
 	api, err := gateway.OpenAdmin(raw, version, revision, store, gateway.GoogleAdministrator(aud, email), console.Handler())
 	if err != nil {
 		closeStore()

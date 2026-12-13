@@ -5,6 +5,10 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 8.0"
     }
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.13"
+    }
   }
   backend "gcs" {
     prefix = "sandbox/operations-rehearsal"
@@ -55,7 +59,7 @@ data "terraform_remote_state" "sandbox" {
 locals {
   fixture      = data.terraform_remote_state.sandbox.outputs
   gateway_name = "mlc-rehearsal-gateway"
-  gateway_env = {
+  gateway_env = merge({
     MLC_ADMIN_PROJECT        = var.project_id
     MLC_ADMIN_DATABASE       = var.catalog_unavailable ? "mlc-rehearsal-unavailable" : google_firestore_database.catalog.name
     MLC_ADMIN_SECRET         = google_secret_manager_secret.managed.secret_id
@@ -68,7 +72,7 @@ locals {
       uriEnv    = "MONGODB_URI"
       databases = { (local.fixture.database) = ["orders", "shipping_zones"] }
     }])
-  }
+  }, var.catalog_unavailable ? { MLC_REHEARSAL_CATALOG_OUTAGE = "true" } : {})
 }
 
 resource "google_service_account" "identity" {
@@ -101,6 +105,17 @@ resource "google_project_iam_member" "writer" {
   condition {
     title      = "write-mlc-rehearsal-only"
     expression = "resource.name == 'projects/${var.project_id}/databases/${google_firestore_database.catalog.name}'"
+  }
+}
+
+# Firestore can intermittently deny a newly granted writer. Wait once per
+# grant before starting Cloud Run, leaving ordinary image rollouts unaffected.
+resource "time_sleep" "catalog_grant" {
+  create_duration = "210s"
+  depends_on      = [google_project_iam_member.writer]
+
+  lifecycle {
+    replace_triggered_by = [google_project_iam_member.writer]
   }
 }
 
@@ -138,7 +153,7 @@ resource "google_cloud_run_v2_service" "gateway" {
   invoker_iam_disabled = false
   deletion_protection  = false
   depends_on = [
-    google_project_iam_member.writer, google_project_iam_member.fixture,
+    time_sleep.catalog_grant, google_project_iam_member.fixture,
     google_secret_manager_secret_iam_member.managed,
   ]
   template {

@@ -208,6 +208,8 @@ func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	if create {
 		status = http.StatusCreated
+	} else {
+		s.managed.invalidate(in.ID, in.Revision)
 	}
 	auditSuccess(r, c.ID, c.Revision)
 	reply(w, status, s.info(c))
@@ -232,6 +234,7 @@ func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	s.managed.invalidate(id, in.Revision)
 	auditSuccess(r, id, in.Revision)
 	w.WriteHeader(204)
 }

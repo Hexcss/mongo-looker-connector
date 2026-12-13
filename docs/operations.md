@@ -4,9 +4,9 @@
 
 ## Release compatibility
 
-| Component | v0.17 support and upgrade boundary |
+| Component | v1.0.0-rc.1 verification boundary |
 | --- | --- |
-| Standalone | Linux/amd64, Docker BuildKit and Compose. [Migrate from v0.16.1](../deploy/selfhost/README.md#upgrade-and-roll-back) with a paired cold backup. MongoDB 7.0.25 moves forward to the pinned 7.0.50 catalog. Keep the patched catalog on application rollback. Older installers and backups require a separate rehearsal. |
+| Standalone | Linux/amd64, Docker BuildKit and Compose. [Migrate from v0.16.1 or v0.17.0](../deploy/selfhost/README.md#upgrade-and-roll-back) with a paired cold backup. MongoDB 7.0.25 moves forward to the pinned 7.0.50 catalog. Keep the patched catalog on application rollback. Only the split v0.17.0 rollback keeps the reporting listener. Older installers and backups require a separate rehearsal. |
 | Google Cloud | Separate admin, reporting and gateway services with a Firestore catalog. Use the same image digest for all three services. Rehearse a compatible rollback without restoring old grants. The [production root](../deploy/terraform/production/README.md) needs its own live acceptance run. |
 | HTTP clients and agents | Keep the v0.16.1 [v1 API](api.md) revision checks, scoped grants and expiration rules. Preserve unknown response fields when forwarding. Draft links are relative when no admin origin is configured. Clients should resolve them only on the private console. |
 | Looker Studio | Retain the existing deployment IDs and credentials. The sandbox used generic version 5 and pinned version 8 with v0.16.1. No connector source changes in v0.17. Compare a fresh report request after each gateway upgrade. |
@@ -34,6 +34,16 @@ Keep the underlying gateway IAM-private. The public transport returns 404 for th
 2. Remove the user's IAP or portal membership, any operator privileges, inherited group access and service account impersonation rights. Reconcile Terraform and verify the denied login again. Limit operator use to maintenance. All operator sessions share the audit identity `operator`.
 3. Review reporting and MCP credentials the person held. These have independent lifetimes. Revoke personal keys now. For a shared report, [rotate the key](administration.md#rotate-a-reporting-token), verify each consumer, then revoke the old key. Test a new request with the old credential and expect 401. Review the event history for previous publications and remaining grants.
 4. Keep named users for routine work. If the person had privileged cloud or database access, review credential versions, sessions and deployment access with the project administrator.
+
+## Firestore startup
+
+Run `terraform init` with the updated provider lockfile before applying an admin-enabled Cloud Run stack. Terraform waits 210 seconds after first installing the catalog writer grant or replacing it. Existing installations also wait once on adoption. Later image-only deployments skip the wait. In a fresh sandbox, access still alternated between success and denial more than three minutes after provisioning began.
+
+Before listening, the gateway reads catalog settings and the audit retention policy, then creates and removes a unique probe document in one Firestore transaction. This needs write access and leaves no probe or audit entry. The hosted admin and reporting proxies use their own service identity to check the private gateway's `/health` before listening. Neither probe redeems a ticket or runs a report.
+
+A healthy cold start needs one successful probe. After any failed attempt the service requires seven consecutive successes spaced five seconds apart. Each attempt has a five-second timeout, with exponential backoff up to eight seconds for failures. The process exits if startup verification exceeds 210 seconds. This budget is separate from Terraform's one-time wait.
+
+For repeated `startup pending` messages, inspect the logged status code and dependency. For `catalog`, check the selected database and the runtime identity's conditional writer grant. For `gateway`, check the proxy service account's invoker role and target URL. Verify the serving revision, `/ready`, a fresh login, an authenticated write, a scoped read and revocation before opening access. The service retries only the synthetic checks. Runtime readiness remains a read check and failed audit writes still block the operation.
 
 ## Monitor an installation
 

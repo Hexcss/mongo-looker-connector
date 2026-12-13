@@ -69,6 +69,22 @@ class ReleaseImageTest(unittest.TestCase):
         self.assertEqual(calls[-1][-1], "mlc-selfhost:release-" + digest)
 
     @patch("release_image.subprocess.run")
+    def test_candidate_tag_preserves_the_full_prerelease(self, run):
+        run.return_value.stdout = json.dumps([self.local])
+        self.manifest[0]["RepoTags"] = ["mongo-looker-connector:1.0.0-rc.1"]
+        self.archive()
+        self.assertEqual(release_image.load_release(self.path, self.checksums), (self.local["Id"], "1.0.0-rc.1"))
+
+    @patch("release_image.subprocess.run")
+    def test_invalid_candidate_tags_never_reach_docker(self, run):
+        for version in ("01.0.0-rc.1", "1.0.0-rc", "1.0.0-rc.01", "1.0.0-rc.A", "1.0.0-rc.1-dev"):
+            self.manifest[0]["RepoTags"] = ["mongo-looker-connector:" + version]
+            self.archive()
+            with self.subTest(version=version), self.assertRaises(release_image.ReleaseError):
+                release_image.load_release(self.path, self.checksums)
+        run.assert_not_called()
+
+    @patch("release_image.subprocess.run")
     def test_require_exactly_one_trusted_checksum_before_docker(self, run):
         digest = self.archive()
         line = self.checksums.read_text()
