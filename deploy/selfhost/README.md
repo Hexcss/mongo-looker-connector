@@ -11,6 +11,8 @@ python3 deploy/selfhost/init.py --owner admin@example.org --archive "$archive"
 
 Open [the console](http://localhost:8091/). Read the initial owner password from the path printed by the installer, sign in, and choose a new password. You can then remove the initial password file. The **Team members** page lets owners create individual accounts, assign roles, and reset member passwords. The installation works without a Google operator account.
 
+All temporary passwords, including the initial owner and recovery passwords, expire after **24 hours**. Share each privately. Change it within that window, even if a sign-in session has already started. A temporary password can start more than one restricted session until it changes or expires. Permanent passwords keep working across upgrades. Temporary passwords issued before v0.16.1 have no expiry timestamp and must be reset. Review unused accounts and disable any that no longer need access. For an expired member credential use **Team members → Reset password**. For the primary owner run `python3 deploy/selfhost/init.py recover-owner` as described below.
+
 The installer checks the archive against the checksum file before importing it. Use `--checksums PATH` for a separate trusted copy. Both services run the same immutable local image ID. Docker pulls the pinned MongoDB 7 image if needed. No sample connection, reporter or data is provisioned. Use **Connections** to add your own read-only source. To trust a private CA for source connections, add `--ca-file PATH` with public PEM certificates during first installation.
 
 Run `python3 deploy/selfhost/init.py up` to restart. The default private state directory is `~/.local/share/mongo-looker-connector`. If you choose `--state-dir PATH`, use the same absolute path on every command. This path determines the Compose project and volume. To change loopback ports use `up --console-port 8091 --gateway-port 8092`. To reload a missing local image, repeat `up --archive "$archive"` with the identical release. Keep the prior image available until you have tested rollback.
@@ -70,7 +72,7 @@ The installer checks the MongoDB version, stops the writers, confirms MongoDB ex
 
 ### Upgrade and roll back
 
-Upgrade directly from **v0.15.0, v0.14.0, v0.13.0 or v0.12.0** using the v0.16.0 checkout and your **original state path**. Take a backup with the old services running. On v0.12.0 the installer reads their image ID, ports and handoff settings during that first backup. Check that the backup completed before upgrading. The catalog format, demo data if present, existing grants and undated reporting keys carry over.
+Upgrade directly from **v0.16.0, v0.15.0, v0.14.0, v0.13.0 or v0.12.0** using the v0.16.1 checkout and your **original state path**. Take a backup with the old services running. On v0.12.0 the installer reads their image ID, ports and handoff settings during that first backup. Check that the backup completed before upgrading. The catalog format, demo data if present, existing grants and undated reporting keys carry over.
 
 ```sh
 python3 deploy/selfhost/init.py upgrade --archive "$archive"
@@ -89,7 +91,7 @@ Back up first. Run `python3 deploy/selfhost/init.py rotate-key` during a mainten
 
 ### Restore on another host
 
-Keep the destination isolated from public traffic. Copy the trusted v0.16.0 release, database archive and private backup to the new host. This installer accepts matching backup pairs from v0.12.0, v0.13.0, v0.14.0, v0.15.0 or v0.16.0 with the same pinned MongoDB image. Use a new state path and unused ports. The installer verifies the two halves, creates a new volume and checks the owner and encryption key before enabling the console.
+Keep the destination isolated from public traffic. Copy the trusted v0.16.1 release, database archive and private backup to the new host. This installer accepts matching backup pairs from v0.12.0, v0.13.0, v0.14.0, v0.15.0 or v0.16.0 with the same pinned MongoDB image. Use a new state path and unused ports. The installer verifies the two halves, creates a new volume and checks the owner and encryption key before enabling the console.
 
 ```sh
 python3 deploy/selfhost/init.py restore --archive "$archive" \
@@ -112,6 +114,10 @@ The Compose lifecycle commands above manage the bundled catalog. For an external
 
 For a dedicated existing MongoDB server, configure `MLC_CONTROL_MONGO_DATABASE`, `MLC_CONTROL_MONGO_URI_FILE`, and `MLC_CONTROL_MONGO_KEY_FILE` on the gateway. Give its identity read/write access only to the named control database, including index creation. The key file contains a standard base64-encoded 32-byte random key. To bootstrap, run the gateway binary once with `init-owner` and two additional files, `MLC_OWNER_EMAIL_FILE` and `MLC_OWNER_PASSWORD_FILE`. Configure the console service with `MLC_STANDALONE_UPSTREAM` pointing to the gateway's internal origin. Use TLS for remote database and upstream connections.
 
+For an expired primary password on an external catalog, stop all gateway and console processes. Supply the original owner email, matching catalog settings and a fresh private password file. Run the gateway binary with `recover-owner` and restart the services. Repeating `init-owner` preserves an existing account and its original deadline.
+
+The gateway and maintenance commands override catalog URI options to enable primary discovery, read from the primary and require journaled majority writes. Replica set members must advertise addresses reachable by the gateway. Use a catalog that supports those acknowledgements. Reporting source settings are independent. Before using an external replica set in production, verify revocation from a second gateway and after a primary election on your deployment.
+
 ## Reverse proxy and authentication limits
 
 Publish the console behind HTTPS and keep the gateway private. The console groups login attempts and unsuccessful MCP authentications by transport peer. If your installation uses a reverse proxy, set `MLC_TRUSTED_PROXY_IP` to that proxy's IP as seen by the console. Ensure only that proxy can connect with the trusted source address. Configure the proxy to overwrite `X-Forwarded-For` with its client's IP or append its client's IP at the right edge on every request. Other peers use their socket address. Clients behind the same IPv4 NAT or in the same IPv6 /64 share an allowance.
@@ -131,9 +137,9 @@ docker save "$image" | gzip -n > "$archive"
 (cd "$dir" && sha256sum mongo-looker-connector-linux-amd64.tar.gz > SHA256SUMS)
 ```
 
-For the full rehearsal, download the [v0.15.0 archive and SHA256SUMS](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.15.0) into a different directory. The test uses OpenSSL and creates isolated local stacks, a TLS-protected MongoDB source and temporary credentials. It removes the test stacks on exit.
+For the full rehearsal, download the [v0.16.0 archive and SHA256SUMS](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.0) into a different directory. The test uses OpenSSL and creates isolated local stacks, a TLS-protected MongoDB source and temporary credentials. It removes the test stacks on exit.
 
 ```sh
 python3 -B -m unittest discover -s deploy/selfhost -p '*_test.py'
-python3 -B tests/selfhost_smoke.py "$archive" "$HOME/releases/0.15.0/mongo-looker-connector-linux-amd64.tar.gz"
+python3 -B tests/selfhost_smoke.py "$archive" "$HOME/releases/0.16.0/mongo-looker-connector-linux-amd64.tar.gz"
 ```

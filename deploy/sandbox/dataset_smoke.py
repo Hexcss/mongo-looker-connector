@@ -7,6 +7,7 @@ import time
 from contextlib import ExitStack
 
 from console import _gcloud
+from reviewed_grants import reviewed_grants
 from report_smoke import request, sandbox_clients
 
 API = "/api/v1/"
@@ -52,7 +53,8 @@ def verify():
         cleanup.callback(lambda: admin_call("DELETE", datasets + "/" + name, {"revision": dataset["revision"]}, 204))
 
         def issue(visible):
-            item = admin_call("POST", tokens, {"label": name, "grants": [{"datasetId": name, "fields": visible}]}, 201)
+            reviewed = reviewed_grants([{"datasetId": name, "fields": visible}], lambda path: admin_call("GET", ADMIN + path))
+            item = admin_call("POST", tokens, {"label": name, "grants": reviewed}, 201)
             token_path = tokens + "/" + item["token"]["id"]
             cleanup.callback(admin_call, "DELETE", token_path, None, 204)
             return {**transport, "Authorization": "Bearer " + item["secret"]}, token_path

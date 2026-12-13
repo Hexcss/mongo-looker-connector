@@ -62,10 +62,17 @@ func TestAgentDraftReview(t *testing.T) {
 		ID        string
 		ReviewURL string `json:"reviewUrl"`
 	}
-	if err := json.Unmarshal([]byte(save(token, pipeline, 201)), &draft); err != nil {
+	first := save(token, pipeline, 201)
+	var response map[string]string
+	if err := json.Unmarshal([]byte(first), &response); err != nil || len(response) != 2 || response["id"] == "" || response["reviewUrl"] == "" {
+		t.Fatal("expected only the draft ID and review URL", err)
+	}
+	if err := json.Unmarshal([]byte(first), &draft); err != nil {
 		t.Fatal(err)
 	}
-	save(token, pipeline, 201)
+	if retry := save(token, pipeline, 201); retry != first {
+		t.Fatal("draft retry changed response")
+	}
 	if len(c.drafts) != 1 || draft.ReviewURL != "https://gateway.example/admin/#workspace?draft="+draft.ID || c.drafts[draft.ID].PipelineText != pipeline || c.drafts[draft.ID].CreatorID != token.ID {
 		t.Fatal("draft retry, pipeline order or review URL changed")
 	}

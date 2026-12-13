@@ -71,7 +71,7 @@ function connector(origins) {
           'connections/demo/databases': {databases: ['sales']},
           'collections?connectionId=demo&database=sales': {collections: ['daily orders']},
           schema: {stableChartOrder: settings.stableChartOrder, fields: data?.pipeline ? (settings.outputFields ?? settings.fields) : settings.fields},
-          query: {rows: settings.rows || [[42, 'order-001']]}
+          query: settings.queryReply ?? {fields: data?.fields, rows: settings.rows || [[42, 'order-001']]}
         };
         body = routes[url.slice((host + '/api/v1/').length)];
         if (url.endsWith('/schema') && !data?.pipeline && settings.sourceSchemaStatus) status = settings.sourceSchemaStatus;
@@ -143,6 +143,27 @@ test('typed schema, field subsets and date intervals compose with Looker filteri
   assert.deepEqual(calls.at(-1).data, {connectionId: 'demo', database: 'sales', collection: 'daily orders',
     pipeline: [{$sort: {_id: 1}}], fields: ['amount', '_id'], dateRange: {field: 'order.date', ...range}});
   assert.throws(() => api.getData({configParams: params, fields: [{name: 'amount'}]}), /date range/);
+});
+
+test('gateway field order and every row width must match the requested report columns', () => {
+  const {api, settings} = connector();
+  api.setCredentials({key});
+  const columns = ['amount', 'count'];
+  settings.fields = columns.map(name => ({name, type: 'NUMBER'}));
+  const read = () => api.getData({configParams: {...params, dateField: undefined}, fields: columns.map(name => ({name}))});
+  const valid = {fields: columns, rows: [[12, 3]]};
+  for (const reply of [
+    {fields: undefined}, {fields: 'amount,count'}, {fields: ['count', 'amount']}, {fields: ['amount']},
+    {fields: [...columns, 'extra']}, {rows: null}, {rows: [null]}, {rows: ['12']},
+    {rows: [[12, 3], [4]]}, {rows: [[12, 3, 5]]}
+  ]) {
+    settings.queryReply = {...valid, ...reply};
+    assert.throws(read, /columns/i);
+  }
+  settings.queryReply = {fields: columns, rows: []};
+  assert.equal(read().rows.length, 0);
+  settings.queryReply = valid;
+  assert.deepEqual(Array.from(read().rows[0].values), [12, 3]);
 });
 
 test('date-free collections connect directly and one eligible date defaults without selection', () => {

@@ -20,11 +20,12 @@ func reportConnectionID(id string) bool {
 // Only administrators receive the publisher's pipeline and physical namespace.
 type datasetInfo struct {
 	control.Dataset
-	PipelineText string `json:"pipelineText"`
+	GrantRevision string `json:"grantRevision,omitempty"`
+	PipelineText  string `json:"pipelineText"`
 }
 
 func describeDataset(d control.Dataset) datasetInfo {
-	return datasetInfo{d, string(d.Pipeline)}
+	return datasetInfo{Dataset: d, PipelineText: string(d.Pipeline)}
 }
 
 func (s *Server) adminDatasets(w http.ResponseWriter, r *http.Request) {
@@ -41,9 +42,21 @@ func (s *Server) adminDatasets(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"datasets": items})
 		return
 	}
+	var sources map[string]control.Connection
+	if currentAccount(r).Role == control.RoleOwner && len(records) != 0 {
+		sources, err = s.grantSources(r.Context())
+		if err != nil {
+			controlError(w, err)
+			return
+		}
+	}
 	items := make([]datasetInfo, 0, len(records))
 	for _, d := range records {
-		items = append(items, describeDataset(d))
+		item := describeDataset(d)
+		if c, ok := sources[d.ConnectionID]; ok && authorizePipeline(c.Databases, d.Database, d.Collection, d.Pipeline) == nil {
+			item.GrantRevision = datasetGrantRevision(c, d)
+		}
+		items = append(items, item)
 	}
 	reply(w, 200, map[string]any{"datasets": items})
 }
@@ -237,8 +250,12 @@ func (s *Server) datasetGrant(ctx context.Context, scope scope) (control.Grant, 
 	if err != nil {
 		return control.Grant{}, err
 	}
-	if _, err = s.datasetSource(ctx, d); err != nil {
+	c, err := s.datasetSource(ctx, d)
+	if err != nil {
 		return control.Grant{}, err
+	}
+	if scope.GrantRevision == "" || scope.GrantRevision != datasetGrantRevision(c, d) {
+		return control.Grant{}, control.ErrConflict
 	}
 	if err = engine.ValidateDatasetQuery(d.Fields, scope.Fields, nil, nil); err != nil {
 		return control.Grant{}, control.ErrInvalid
@@ -386,13 +403,13 @@ func (s *Server) datasetReport(w http.ResponseWriter, r *http.Request, req repor
 		invalidRequest(w)
 		return
 	}
+	preview := r.Pattern == "POST /api/v1/admin/preview"
 	order := engine.PipelineOrder
 	if sortByID {
 		order = engine.IDOrder
-	} else if chartOrder {
+	} else if preview || chartOrder {
 		order = engine.ChartOrder
 	}
-	preview := r.Pattern == "POST /api/v1/admin/preview"
 	schema := r.Pattern == "POST /api/v1/schema"
 	if (schema || preview) && len(req.fields) == 0 {
 		for _, f := range view.fields {

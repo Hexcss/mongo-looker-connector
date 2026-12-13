@@ -14,6 +14,25 @@ import (
 	"github.com/Hexcss/mongo-looker-connector/internal/engine"
 )
 
+// Only disclose the digest. Static generations derive from credentials and
+// their namespace lists can change independently. JSON sorts the map keys.
+func sourceGrantRevision(c control.Connection) string {
+	hash := sha256.New()
+	enc := json.NewEncoder(hash)
+	_ = enc.Encode([3]string{c.ID, c.Generation, c.Revision})
+	_ = enc.Encode(c.Databases)
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+func datasetGrantRevision(c control.Connection, d control.Dataset) string {
+	if c.ID == "" || d.SourceGeneration != c.Generation {
+		return ""
+	}
+	hash := sha256.New()
+	_ = json.NewEncoder(hash).Encode([3]string{d.ID, d.Revision, sourceGrantRevision(c)})
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
 // grantCurrent mirrors live namespace and generation checks without loading
 // credentials or issuing one catalog query per token in the inventory.
 func grantCurrent(g control.Grant, sources map[string]control.Connection, datasets map[string]control.Dataset) bool {
@@ -30,18 +49,26 @@ func grantCurrent(g control.Grant, sources map[string]control.Connection, datase
 		engine.ValidateDatasetQuery(d.Fields, g.Fields, nil, nil) == nil
 }
 
-func (s *Server) grantInventory(ctx context.Context) (map[string]control.Connection, map[string]control.Dataset, error) {
+func (s *Server) grantSources(ctx context.Context) (map[string]control.Connection, error) {
 	records, err := s.records(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sources := make(map[string]control.Connection, len(records))
+	for _, c := range records {
+		sources[c.ID] = c
+	}
+	return sources, nil
+}
+
+func (s *Server) grantInventory(ctx context.Context) (map[string]control.Connection, map[string]control.Dataset, error) {
+	sources, err := s.grantSources(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	definitions, err := s.admin.store.Datasets(ctx)
 	if err != nil {
 		return nil, nil, err
-	}
-	sources := make(map[string]control.Connection, len(records))
-	for _, c := range records {
-		sources[c.ID] = c
 	}
 	datasets := make(map[string]control.Dataset, len(definitions))
 	for _, d := range definitions {
@@ -50,13 +77,18 @@ func (s *Server) grantInventory(ctx context.Context) (map[string]control.Connect
 	return sources, datasets, nil
 }
 
-func reportingInfo(t control.Token, sources map[string]control.Connection, datasets map[string]control.Dataset) tokenInfo {
+func scopedInfo(t control.Token, sources map[string]control.Connection, datasets map[string]control.Dataset) tokenInfo {
 	info := publicToken(t)
 	for i, g := range t.Grants {
 		if !grantCurrent(g, sources, datasets) {
 			info.StaleGrants = append(info.StaleGrants, info.Grants[i])
 		}
 	}
+	return info
+}
+
+func reportingInfo(t control.Token, sources map[string]control.Connection, datasets map[string]control.Dataset) tokenInfo {
+	info := scopedInfo(t, sources, datasets)
 	if len(info.StaleGrants) > 0 {
 		// Approval binds the review to this key and the exact definitions it
 		// referenced. A second publication requires a new review, even when
@@ -73,7 +105,7 @@ func reportingInfo(t control.Token, sources map[string]control.Connection, datas
 				_ = enc.Encode(d.Revision)
 				c = sources[d.ConnectionID]
 			}
-			_ = enc.Encode([2]string{c.Generation, c.Revision})
+			_ = enc.Encode(sourceGrantRevision(c))
 		}
 		info.Approval = hex.EncodeToString(hash.Sum(nil))
 	}
@@ -138,9 +170,19 @@ func (s *Server) rotateReportingToken(w http.ResponseWriter, r *http.Request) {
 	}
 	grants := old.Grants
 	if in.Grants != nil {
+		// Rotation approves the inventory as a whole. Pin each selected grant
+		// to that snapshot before re-reading the live catalog for issuance.
+		for i, g := range in.Grants {
+			if g.DatasetID != "" {
+				d := datasets[g.DatasetID]
+				in.Grants[i].GrantRevision = datasetGrantRevision(sources[d.ConnectionID], d)
+			} else {
+				in.Grants[i].GrantRevision = sourceGrantRevision(sources[g.ConnectionID])
+			}
+		}
 		grants, err = s.tokenGrants(ctx, in.Label, in.Grants)
 		if err != nil {
-			controlError(w, err)
+			grantError(w, err)
 			return
 		}
 		if !old.Covers(grants) {

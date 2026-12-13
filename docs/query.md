@@ -25,6 +25,14 @@ For two regions with totals of 125 and 90, the response is:
 
 Omit `fields` when calling schema. An omitted pipeline or `[]` reads collection documents directly. An empty collection returns `{"fields":[]}` for schema and an empty `rows` array for query. Include a deterministic `$sort` with a unique tie-breaker when order or stable sampling matters. MongoDB chooses the document order otherwise.
 
+## From preview to a published chart
+
+The pipeline workspace reads up to 100 results once and displays the first 50. Field discovery and row formatting use that same sample. If row 51 introduces a string into a numeric column, the preview shows the column as `TEXT` and formats the first 50 values as strings. [Managed datasets](datasets.md) require a consistent scalar type, so normalize mixed values before publishing.
+
+Workspace previews, saved dataset previews, publication and managed Looker Studio charts use the same ordering rules by default. Your sort keys take priority. The gateway breaks ties with the source or group ID and tracks array positions across `$unwind`. It orders joined matches before unwinding and applies a stable order before `$skip`, `$limit`, `$first` and `$last`. For example, `[{"$limit":1}]` selects the lowest source ID. To choose the newest order, use `[{"$sort":{"orderedAt":-1,"_id":1}},{"$limit":1}]`. Changes to source data between reads can still change results.
+
+**Filter documents** offers comparisons on sampled strings, booleans and numbers that can be represented as JSON. Run preview again after editing the pipeline. The workspace response lists eligible field names in `filterableFields`. A hexadecimal string stays a string even when it looks like an ObjectId. BSON ObjectIds, dates, Decimal128 values, mixed types and all-null fields have no comparison suggestions. Displayed timestamps omit milliseconds. Use a [date range](looker-studio.md) to filter BSON dates by UTC day.
+
 ## Pipeline syntax
 
 Use a JSON array, with one stage per object. The gateway preserves field order within documents, including multi-key sorts. Integer literals must fit a signed 64-bit integer. Literals with a decimal point or exponent become finite BSON doubles. Use strings for exact textual identifiers. Duplicate keys, Extended JSON input wrappers, system variables and other `$$` references are rejected.
@@ -65,7 +73,7 @@ To try the indexed fixture, paste this complete pipeline or build it stage by st
 ]
 ```
 
-**Run preview** should show `order-001`, `EU-South`, and `42`. **Explain** executes the same pipeline with a 50-row output limit and shows the database's execution statistics. The number of documents examined can exceed 50, particularly when MongoDB must group or sort many inputs. Index entries examined are a separate measure. The database may omit a metric or use a collection scan. Try removing the first match stage and comparing both plans. A published dataset or a Looker report can have a different plan because its filters, projection and result limit differ.
+**Run preview** should show `order-001`, `EU-South`, and `42`. **Explain** measures the pipeline as written with a 50-row output limit. The number of documents examined can exceed 50, particularly when MongoDB must group or sort many inputs. Index entries examined are a separate measure. The database may omit a metric or use a collection scan. Try removing the first match stage and comparing both plans. Preview and published reports can have different plans because of chart ordering, filters, projections and result limits.
 
 Raw reporting tokens need collection grants for the base and every lookup target. A dataset-scoped token can read only its declared fields; the saved pipeline and its currently authorized sources determine the rest. If an owner removes a join target from the connection, the gateway rechecks that dependency even for cached results.
 

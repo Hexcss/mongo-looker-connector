@@ -38,7 +38,7 @@ func TestPublishWorkspaceSelection(t *testing.T) {
 	}
 	raw, projected := batch(bson.M{"amount": 42}), batch(bson.M{"c0": 42})
 	opts := options.Client()
-	opts.Deployment = drivertest.NewMockDeployment(raw, raw, raw, projected, raw, projected, raw, projected)
+	opts.Deployment = drivertest.NewMockDeployment(raw, raw, projected, raw, projected, raw, projected)
 	client, err := mongo.Connect(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestPublishWorkspaceSelection(t *testing.T) {
 	}
 	const data = `"connectionId":"demo","database":"sales","collection":"orders","pipeline":[{"$limit":1}]`
 	preview := call("POST", "preview", "{"+data+"}", 200)
-	if preview != `{"fields":[{"name":"amount","type":"NUMBER"}],"rows":[[42]]}` {
+	if preview != `{"fields":[{"name":"amount","type":"NUMBER"}],"rows":[[42]],"filterableFields":["amount"]}` {
 		t.Fatal(preview)
 	}
 	body := `{"id":"orders-daily",` + data + "}"

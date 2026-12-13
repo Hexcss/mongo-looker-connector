@@ -32,13 +32,13 @@ Use Python 3.10+ and a signed-in sandbox operator. Verify the [published sales d
 set -o pipefail
 export PROJECT_ID=mongo-looker-connector TF_VAR_region=europe-west1
 export OPERATOR_ACCOUNT="$(gcloud config get-value account)"
-export EXPECTED_VERSION=0.16.0
+export EXPECTED_VERSION=0.16.1
 export EXPECTED_REVISION="$(git rev-parse HEAD)"  # when HEAD built the deployed image
 WORK="$(mktemp -d)"
 python3 -B deploy/sandbox/capacity.py sandbox | tee "$WORK/capacity.jsonl"
 ```
 
-The client sends at most 100 requests to the reporting and admin services combined, including setup and cleanup. It creates two datasets and one managed connection with random `capacity-` names. Each key expires in ten minutes. The script revokes keys, checks for HTTP 401 and deletes the temporary datasets and connection using their original revisions, even after a failed check. If interrupted, inspect the audit trail for this run, revoke any remaining test keys and remove only the datasets and connection created by this run.
+The client sends at most 101 requests to the reporting and admin services combined, including setup and cleanup. It creates two datasets and one managed connection with random `capacity-` names. Each key expires in ten minutes. The script revokes keys, checks for HTTP 401 and deletes the temporary datasets and connection using their original revisions, even after a failed check. If interrupted, inspect the audit trail for this run, revoke any remaining test keys and remove only the datasets and connection created by this run.
 
 ## Optional isolated burst
 
@@ -48,7 +48,7 @@ Use the [private rehearsal stack](../deploy/terraform/rehearsal/README.md) with 
 python3 -B deploy/sandbox/capacity.py rehearsal | tee "$WORK/burst.jsonl"
 ```
 
-The script verifies the rehearsal service name, identity, configuration, digest, sole traffic revision, denial of anonymous requests, one-instance ceiling and four request slots. It refuses to run this profile against the public service. The resource budget is one burst of 12 simultaneous requests to the two-order fixture, with at most 19 gateway requests including setup, recovery and cleanup. Terraform configures 1 vCPU, 512 MiB and a 60-second gateway timeout. Timed requests have a 30-second socket timeout and no retries.
+The script verifies the rehearsal service name, identity, configuration, digest, sole traffic revision, denial of anonymous requests, one-instance ceiling and four request slots. It refuses to run this profile against the public service. The resource budget is one burst of 12 simultaneous requests to the two-order fixture, with at most 20 gateway requests including setup, recovery and cleanup. Terraform configures 1 vCPU, 512 MiB and a 60-second gateway timeout. Timed requests have a 30-second socket timeout and no retries.
 
 At least one request must return the exact two orders. Only HTTP 429 rejections are acceptable alongside successful responses. After the burst, readiness and a fresh exact read must together finish within five seconds. Record actual response counts and durations. If all requests succeed, the service handled the burst and the rejection threshold remains unknown.
 

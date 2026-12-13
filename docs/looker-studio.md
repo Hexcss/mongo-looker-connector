@@ -111,6 +111,8 @@ Copy the **Request ID** from the Looker Studio error and give it to the gateway 
 
 If Looker Studio reports an error processing credentials, open the failed `setCredentials` execution in the Apps Script project's **Executions** view. A `reporting_auth` warning identifies the service and HTTP status. For `iam` with `USER_PROJECT_DENIED`, check the reporting user's `serviceusage.services.use` grant on the project that owns the reporting identity. For `SERVICE_DISABLED`, check the IAM Credentials API there. For `IAM_PERMISSION_DENIED`, check the reporting identity's token-creator binding. For `FETCH_FAILED`, check the generated deployment manifest and OAuth fetch scope. A `gateway` 401 or 403 means the request reached the gateway endpoint. Verify the scoped reporting token and Cloud Run invoker access. [Google quota project setup](https://cloud.google.com/docs/quotas/set-quota-project) · [Apps Script URL allowlists](https://developers.google.com/apps-script/manifest/allowlist-url)
 
+If the connector reports that the gateway returned different columns, refresh the data source schema and confirm that the gateway and deployed connector use the same [query contract](api.md). Both connector variants check the exact field order and the width of every returned row before passing values to a chart. Update the existing versioned deployment to preserve its ID and saved data sources.
+
 ## Data handling and terms
 
 The script stores the reporting token in per-user Apps Script properties. The generic connector sends the reporting token to the selected registered HTTPS gateway. The private Cloud Run connector also uses the user's Google OAuth token with Google IAM to obtain an invocation credential for the pinned gateway.

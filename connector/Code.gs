@@ -497,6 +497,12 @@ function getData(request) {
     body.dateRange = {field: dateField, startDate: request.dateRange.startDate, endDate: request.dateRange.endDate};
   }
   const result = read_('query', body, pipeline, {text});
+  if (!Array.isArray(result?.fields) || result.fields.length !== body.fields.length ||
+      result.fields.some((name, i) => name !== body.fields[i]) ||
+      !Array.isArray(result.rows) || result.rows.some(row => !Array.isArray(row) || row.length !== body.fields.length)) {
+    fail_(text('The gateway returned different columns than requested. Refresh the schema and check gateway compatibility.',
+      'Las columnas recibidas no coinciden con las solicitadas. Actualiza el esquema y comprueba la compatibilidad de la pasarela.'));
+  }
   const rows = result.rows.map(row => ({values: row.map((value, i) => {
     if (value === null) return null;
     const type = schema[i].dataType;

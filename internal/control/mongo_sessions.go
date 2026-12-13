@@ -116,13 +116,13 @@ func (s *MongoStore) ExchangeTicket(ctx context.Context, ticket string) (string,
 }
 
 func (s *MongoStore) MintAccountSession(ctx context.Context, account Account) (string, time.Time, error) {
-	if account.Disabled || account.ID == "" || account.Revision == "" || account.Operator || !ValidRole(account.Role) {
-		return "", time.Time{}, ErrUnauthorized
+	end, err := account.sessionEnd()
+	if err != nil {
+		return "", time.Time{}, err
 	}
 	raw := hostedKey()
 	key, _ := mongoSessionKey("session", raw)
-	end := time.Now().Add(time.Hour).UTC().Truncate(time.Millisecond)
-	_, err := s.db.Collection("sessions").InsertOne(ctx, mongoSession{Key: key, ExpiresAt: end, AccountID: account.ID, Revision: account.Revision})
+	_, err = s.db.Collection("sessions").InsertOne(ctx, mongoSession{Key: key, ExpiresAt: end, AccountID: account.ID, Revision: account.Revision})
 	return raw, end, err
 }
 
@@ -147,7 +147,7 @@ func (s *MongoStore) SessionAccount(ctx context.Context, raw string) (Account, e
 	}
 	var a Account
 	err = s.db.Collection("accounts").FindOne(ctx, bson.M{"_id": row.AccountID, "revision": row.Revision, "disabled": false}).Decode(&a)
-	if errors.Is(err, mongo.ErrNoDocuments) {
+	if errors.Is(err, mongo.ErrNoDocuments) || (err == nil && !a.passwordActive(time.Now())) {
 		return Account{}, ErrUnauthorized
 	}
 	return a, err

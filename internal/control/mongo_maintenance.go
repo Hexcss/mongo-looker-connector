@@ -10,8 +10,6 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
-	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 )
 
 // MongoMaintenance is for an offline standalone installation. Stop all serving
@@ -34,10 +32,7 @@ func (m MongoMaintenance) open(ctx context.Context) (*offlineCatalog, error) {
 	if err != nil {
 		return nil, ErrInvalid
 	}
-	// The host can replace its key file once the database acknowledges the
-	// final pin. Require durable writes before that handoff.
-	opts := options.Database().SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Journaled())
-	s, err := connectMongo(m.URI, m.Database, m.Key, opts)
+	s, err := connectMongo(m.URI, m.Database, m.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +114,7 @@ func (m MongoMaintenance) reset(ctx context.Context, password string, restore bo
 	// Re-enabling a reviewed account must not revive its pre-snapshot password.
 	if _, err := c.db.Collection("accounts").UpdateMany(ctx, bson.M{"_id": bson.M{"$ne": c.owner.ID}}, bson.M{
 		"$set":   bson.M{"disabled": true, "mustChangePassword": true, "revision": rand.Text()},
-		"$unset": bson.M{"passwordHash": ""},
+		"$unset": bson.M{"passwordHash": "", "temporaryPasswordExpiresAt": ""},
 	}); err != nil {
 		return err
 	}

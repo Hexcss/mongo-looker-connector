@@ -35,7 +35,10 @@ function KeyInventory({ keys, enabled, edit, revoke }: {
   const expired = (key: McpKey) => Date.parse(key.expiresAt) <= current;
   return <InventoryTable label={t('MCP keys')} items={keys} columns={[
     { label: 'Key label', render: key => <>{key.label}<small><code>{key.id}</code></small></> },
-    { label: 'Grants', render: key => <><GrantList grants={key.grants} />{key.allowDrafts && <small>{t('Can save drafts')}</small>}
+    { label: 'Grants', render: key => <>
+      {!key.revoked && !expired(key) && !!key.staleGrants?.length &&
+        <small className="warning">{key.staleGrants.length === key.grants.length ? t('Stale') : t('Partial access')}</small>}
+      <GrantList grants={key.grants} />{key.allowDrafts && <small>{t('Can save drafts')}</small>}
       {key.allowPublish && <small>{t('Can publish datasets')}</small>}</> },
     { label: 'Expiration', render: key => <ExpiryTime token={key} /> },
     { label: 'Status', render: key => {

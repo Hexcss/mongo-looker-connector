@@ -125,12 +125,16 @@ func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, stats)
 		return
 	}
-	var fields []engine.Field
-	if publish {
-		fields, err = engine.PublishedSchema(ctx, coll, in.Pipeline, in.Fields)
-	} else {
-		fields, err = engine.Schema(ctx, coll, in.Pipeline)
+	if !publish {
+		sample, err := engine.WorkspacePreview(ctx, coll, in.Pipeline)
+		if err != nil {
+			operationError(w, ctx, err)
+			return
+		}
+		reply(w, http.StatusOK, sample)
+		return
 	}
+	fields, err := engine.PublishedSchema(ctx, coll, in.Pipeline, in.Fields)
 	if err != nil {
 		operationError(w, ctx, err)
 		return
@@ -139,62 +143,49 @@ func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
 	for i, f := range fields {
 		names[i] = f.Name
 	}
-	if publish {
-		if len(fields) == 0 {
-			fail(w, 400, "empty_schema", "The pipeline returned no fields. Preview a pipeline with at least one result before saving.")
-			return
-		}
-		if err := engine.ValidateDataset(in.Pipeline, fields); err != nil {
-			operationError(w, ctx, err)
-			return
-		}
-		// Check the inferred schema against the same full chart as an
-		// explicit dataset publication, including when publishing via MCP.
-		if _, err := engine.DatasetQuery(ctx, coll, in.Pipeline, fields, names, nil, nil, engine.ChartOrder, false); err != nil {
-			publicationError(w, ctx, err)
-			return
-		}
-		definition := control.Dataset{ID: in.ID, ConnectionID: source.ID, Database: in.Database, Collection: in.Collection, SourceGeneration: source.Generation, Pipeline: in.Pipeline, Fields: fields}
-		status := http.StatusCreated
-		// Source URI timeouts only govern reads from the source database.
-		catalogCtx, stop := context.WithTimeout(r.Context(), 5*time.Second)
-		defer stop()
-		saved, err := s.admin.store.SaveDataset(catalogCtx, definition)
-		if errors.Is(err, control.ErrConflict) {
-			existing, lookupErr := s.admin.store.GetDataset(catalogCtx, in.ID)
-			if lookupErr != nil {
-				controlError(w, lookupErr)
-				return
-			}
-			if sameWorkspaceDataset(existing, definition) {
-				saved, status, err = existing, http.StatusOK, nil
-			} else {
-				fail(w, 409, "dataset_exists", "This ID belongs to a different dataset. Choose another ID or reopen it from Datasets.")
-				return
-			}
-		}
-		if err != nil {
-			controlError(w, err)
-			return
-		}
-		auditSuccess(r, saved.ID, saved.Revision)
-		result := map[string]string{"datasetId": in.ID}
-		if target != "" {
-			result["url"] = target
-		}
-		reply(w, status, result)
+	if len(fields) == 0 {
+		fail(w, 400, "empty_schema", "The pipeline returned no fields. Preview a pipeline with at least one result before saving.")
 		return
 	}
-	rows := [][]any{}
-	if len(fields) > 0 {
-		result, err := engine.Preview(ctx, coll, in.Pipeline, names)
-		if err != nil {
-			operationError(w, ctx, err)
+	if err := engine.ValidateDataset(in.Pipeline, fields); err != nil {
+		operationError(w, ctx, err)
+		return
+	}
+	// Check the inferred schema against the same full chart as an
+	// explicit dataset publication, including when publishing via MCP.
+	if _, err := engine.DatasetQuery(ctx, coll, in.Pipeline, fields, names, nil, nil, engine.ChartOrder, false); err != nil {
+		publicationError(w, ctx, err)
+		return
+	}
+	definition := control.Dataset{ID: in.ID, ConnectionID: source.ID, Database: in.Database, Collection: in.Collection, SourceGeneration: source.Generation, Pipeline: in.Pipeline, Fields: fields}
+	status := http.StatusCreated
+	// Source URI timeouts only govern reads from the source database.
+	catalogCtx, stop := context.WithTimeout(r.Context(), 5*time.Second)
+	defer stop()
+	saved, err := s.admin.store.SaveDataset(catalogCtx, definition)
+	if errors.Is(err, control.ErrConflict) {
+		existing, lookupErr := s.admin.store.GetDataset(catalogCtx, in.ID)
+		if lookupErr != nil {
+			controlError(w, lookupErr)
 			return
 		}
-		rows = result.Rows
+		if sameWorkspaceDataset(existing, definition) {
+			saved, status, err = existing, http.StatusOK, nil
+		} else {
+			fail(w, 409, "dataset_exists", "This ID belongs to a different dataset. Choose another ID or reopen it from Datasets.")
+			return
+		}
 	}
-	reply(w, 200, map[string]any{"fields": fields, "rows": rows})
+	if err != nil {
+		controlError(w, err)
+		return
+	}
+	auditSuccess(r, saved.ID, saved.Revision)
+	result := map[string]string{"datasetId": in.ID}
+	if target != "" {
+		result["url"] = target
+	}
+	reply(w, status, result)
 }
 
 // JSON object key order matters in MongoDB expressions such as compound sorts.

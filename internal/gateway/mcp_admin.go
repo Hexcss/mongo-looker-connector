@@ -63,11 +63,7 @@ func (s *Server) mcpTokens(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
-	items := make([]tokenInfo, 0, len(tokens))
-	for _, t := range tokens {
-		items = append(items, publicToken(t))
-	}
-	reply(w, http.StatusOK, map[string]any{"tokens": items})
+	s.listTokenGrants(w, r, tokens, scopedInfo)
 }
 
 func (s *Server) issueMCPToken(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +79,7 @@ func (s *Server) issueMCPToken(w http.ResponseWriter, r *http.Request) {
 	}
 	grants, err := s.tokenGrants(r.Context(), body.Label, body.Grants)
 	if err != nil {
-		controlError(w, err)
+		grantError(w, err)
 		return
 	}
 	token, secret, err := s.admin.store.IssueMCPToken(r.Context(), body.Label, grants, body.ExpiresAt, body.AllowDrafts, body.AllowPublish)

@@ -140,8 +140,8 @@ func exerciseDraftLimits(t *testing.T, s draftCatalog, legacy, expire func(strin
 		t.Fatal("retry at quota", err)
 	}
 	retry, err := s.GetQueryDraft(ctx, "0")
-	if err != nil || !retry.CreatedAt.Equal(first.CreatedAt) {
-		t.Fatal("retry changed creation time", err)
+	if err != nil || !retry.CreatedAt.Equal(first.CreatedAt) || retry.ExpiresAt == nil || !retry.ExpiresAt.Equal(*first.ExpiresAt) {
+		t.Fatal("retry changed creation time or expiry", err)
 	}
 	if err := expire("0"); err != nil {
 		t.Fatal(err)

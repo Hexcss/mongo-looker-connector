@@ -30,7 +30,7 @@ func (e *FieldTypeError) Unwrap() error { return ErrInvalid }
 func PublishedSchema(ctx context.Context, coll *mongo.Collection, pipeline json.RawMessage, selected []string) ([]Field, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	cur, err := aggregate(ctx, coll, pipeline, sampleRows, nil)
+	cur, err := chartSample(ctx, coll, pipeline)
 	if err != nil {
 		return nil, err
 	}

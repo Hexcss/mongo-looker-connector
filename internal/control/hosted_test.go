@@ -148,4 +148,5 @@ func TestNamedFirestoreSessions(t *testing.T) {
 	if got, err := store.Accounts(ctx); err != nil || len(got) != 2 {
 		t.Fatal("account inventory", err)
 	}
+	checkConcurrentOwnerEdits(t, ctx, &store)
 }
