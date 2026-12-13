@@ -72,9 +72,9 @@ jobs:
           asset=mongo-looker-connector-linux-amd64.tar.gz
           mkdir "$work/previous" "$work/current"
           curl --fail --silent --show-error --location --retry 3 \
-            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v0.15.0/$asset" \
+            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v0.16.0/$asset" \
             --output "$work/previous/$asset"
-          echo "d94b8cbe5c11021f8c58efa16f9de449c91d24f69db00a1f34ad1cddf8049f9a  $asset" > "$work/previous/SHA256SUMS"
+          echo "7ffaf166560f5bde300a91257bd65dd2b499e362bc9894842f4d14608b4bfc1a  $asset" > "$work/previous/SHA256SUMS"
           (cd "$work/previous" && sha256sum --check --strict SHA256SUMS)
           image="mongo-looker-connector:$(cat VERSION)"
           docker build --build-arg "REVISION=$GITHUB_SHA" -t "$image" .

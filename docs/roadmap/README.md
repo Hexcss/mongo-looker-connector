@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current release · [v0.16.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.0)** · [Delivery history](#delivery-history)
+**Current release · [v0.16.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1)** · [Delivery history](#delivery-history)
 
 The [standalone installer](../../deploy/selfhost/README.md) supports verified release images, upgrades, rollback, owner recovery, key rotation and backups. The [recovery record](production.md#v013-install-upgrade-and-recovery) includes a restore to an independent host.
 
@@ -48,6 +48,7 @@ The [production checklist](production.md) records the gaps and the evidence need
 | **v0.14 · Report continuity** | [Release and sandbox verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.14.0) | [Preview dependencies, validate chart results and rotate scoped keys](production.md#v014-report-continuity). Keep existing credentials during an upgrade and verify replacements on every shared data source before revocation. |
 | **v0.15 · Production operations** | [Release and sandbox verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.15.0) | [Separate public clients from administration](production.md#v015-production-operations), plan independently, trace changes and rehearse outage recovery and private rollback. |
 | **v0.16 · Provider and viewer tests** | [Release and measurements](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.0) | [Provider matrix](production.md#v016-provider-and-viewer-tests), [setup checks](../setup-check.md), four tabs on one Google account and four independent reporting keys. Separate viewer accounts remain pending. |
+| **v0.16.1 · Access and reporting fixes** | [Release evidence](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1) | [Production checks](production.md#v0161-access-and-reporting-fixes) |
 
 ## v0.1 delivery record
 
