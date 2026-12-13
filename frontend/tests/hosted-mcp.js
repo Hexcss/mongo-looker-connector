@@ -19,7 +19,8 @@ export async function verifyMCP(page, origin) {
   await page.getByRole('link', { name: 'MCP access' }).click();
   await page.getByText('Connect a client', { exact: true }).click();
   const snippets = page.locator('.mcp-examples pre');
-  assert.ok((await snippets.first().innerText()).includes(initial.endpoint || origin + '/mcp'));
+  assert.ok(initial.endpoint, 'Configure a reporting origin on the hosted gateway');
+  assert.ok((await snippets.first().innerText()).includes(initial.endpoint));
   assert.match(await snippets.nth(1).innerText(), /MLC_MCP_TOKEN/);
   // A disabled workspace may contain paused clients. Never activate them in a smoke run.
   if (!initial.enabled) {
