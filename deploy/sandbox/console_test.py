@@ -66,6 +66,28 @@ class ConsoleSessionTest(unittest.TestCase):
             upstream["Location"] = "/"
             self.assertEqual(self.local("/session/logout", "POST", headers).status, 303)
 
+    def test_canceled_browser_response_does_not_send_a_second_status(self):
+        handler = object.__new__(console.ConsoleHandler)
+        handler.server = self.server
+        handler.command, handler.path = "GET", "/admin/"
+        handler.headers = console.http.client.HTTPMessage()
+        handler.headers["Host"] = self.server.host
+        handler.headers["Cookie"] = self.server.cookie_name + "=" + self.server.cookie_value
+        handler.send_response = MagicMock()
+        handler.send_header = MagicMock()
+        handler.end_headers = MagicMock()
+        handler.send_error = MagicMock()
+        handler.wfile = MagicMock()
+        handler.wfile.write.side_effect = BrokenPipeError()
+        with patch.object(console.http.client, "HTTPSConnection") as remote:
+            result = remote.return_value.getresponse.return_value
+            result.status, result.read.return_value = 200, b"{}"
+            result.getheader.return_value = None
+            handler.serve()
+            handler.send_response.assert_called_once_with(200)
+            handler.send_error.assert_not_called()
+            remote.return_value.close.assert_called_once()
+
     def test_single_use_login_and_proxy_boundaries(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
         host, port = self.server.host.split(":")
