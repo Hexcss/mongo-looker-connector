@@ -108,7 +108,10 @@ def check_reporting(api, admin, database):
         post(selected, secret=restricted, status=404)
         post(dict(zone, fields=["region"]), secret=restricted, status=404)
         indexed = dict(order, pipeline=[{"$match": {"amount": 42}}, *join[:3]])
-        post(indexed, "admin/workspace/explain", status=403)
+        expect(post(dict(indexed, fields=query["fields"])), {"fields": query["fields"], "rows": [["EU-South", 42]]},
+               "Indexed match and joined region")
+        for secret in (both, restricted):
+            post(indexed, "admin/workspace/explain", secret, 403)
         record_plan("indexed_join", admin("POST", "workspace/explain", indexed, 200))
         record_plan("scan", admin("POST", "workspace/explain", dict(order, pipeline=[]), 200))
 
