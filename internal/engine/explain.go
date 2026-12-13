@@ -21,8 +21,8 @@ type ExplainStats struct {
 	RowLimit          int      `json:"rowLimit"`
 }
 
-// Explain uses the same validated aggregation and result cap as Preview. The
-// gateway authorizes all collection dependencies before opening the source.
+// Explain measures the validated user pipeline with a 50-row cap, before the
+// gateway adds managed chart ordering or report-specific filters.
 func Explain(ctx context.Context, coll *mongo.Collection, raw json.RawMessage, pref *readpref.ReadPref) (ExplainStats, error) {
 	pipeline, err := buildPipeline(raw, previewRows)
 	if err != nil {

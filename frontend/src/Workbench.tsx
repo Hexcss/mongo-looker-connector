@@ -6,7 +6,7 @@ import { api, message, useList } from './api';
 import type { Connection, DatasetField, Result } from './api';
 import { Button, ActionForm, Alert, Empty, Icon } from './ui';
 
-type Sample = { fields: DatasetField[]; rows: Result['rows'] };
+type Sample = { fields: DatasetField[]; rows: Result['rows']; filterableFields?: string[] };
 type Source = { connectionId: string; database: string; collection: string };
 type Launch = { datasetId: string; url: string };
 type Plan = { documentsExamined: number | null; keysExamined: number | null; indexesUsed: string[] | null; rowLimit: number };
@@ -110,17 +110,24 @@ function StageBuilder({ source, databases, sample, append }: {
   const [comparison, setComparison] = useState('$eq');
   const [error, setError] = useState('');
   const names = sample?.fields.map(item => item.name) ?? [];
-  const name = field ?? names.find(item => item !== '_id') ?? names[0] ?? '';
+  const candidates = operation === '$match' ? sample?.filterableFields ?? [] : names;
+  const name = field ?? candidates.find(item => item !== '_id') ?? candidates[0] ?? names[0] ?? '';
   const index = names.indexOf(name);
   const example = sample?.rows.find(row => row[index] != null)?.[index];
   const exampleText = example == null ? '' : String(example);
   const kind = sample?.fields[index]?.type;
+  // A displayed TEXT value can represent an ObjectId, Decimal128 or mixed data.
+  // Only the server can determine whether a JSON comparison preserves its type.
+  const blocked = operation === '$match' && !(kind && ['TEXT', 'BOOLEAN', 'NUMBER'].includes(kind) && candidates.includes(name));
+  const hint = !sample ? t('Run preview before adding a filter.') :
+    t('Choose a field with a consistent text, number or boolean type. BSON dates and ObjectIds cannot be compared as text.');
   const comparisons = kind === 'NUMBER' ? ['$eq', '$ne', '$gt', '$gte', '$lt', '$lte'] : ['$eq', '$ne'];
   const predicate = comparisons.includes(comparison) ? comparison : '$eq';
   const labels: Record<string, string> = { $eq: 'Equals', $ne: 'Does not equal', $gt: 'Greater than', $gte: 'At least', $lt: 'Less than', $lte: 'At most' };
   const active = operations.find(item => item.op === operation)!;
   function insert(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError('');
+    if (blocked) return;
     try {
       if (operation === '$lookup') {
         const form = new FormData(event.currentTarget);
@@ -160,11 +167,11 @@ function StageBuilder({ source, databases, sample, append }: {
   return <form className="stage-builder" onSubmit={insert} id="stage-builder" aria-label={t("Stage builder")}>
     <label>{t("Operation")}<select value={operation} onChange={e => { choose(e.target.value); setValue(''); setError(''); }}>{operations.map(item =>
       <option key={item.op} value={item.op}>{t(item.title)} · {item.op}</option>)}</select></label>
-    <p className="stage-hint">{t(active.hint)}</p>
+    <p className="stage-hint" role="status">{blocked ? hint : t(active.hint)}</p>
     {operation !== '$limit' && <label>{operation === '$lookup' ? t('Local field') : t('Field')}<input list="workspace-fields" required value={name} placeholder={t("Field name")} onChange={e => { setField(e.target.value); setValue(''); }} />
-      <datalist id="workspace-fields">{names.map(item => <option key={item} value={item} />)}</datalist></label>}
+      <datalist id="workspace-fields">{candidates.map(item => <option key={item} value={item} />)}</datalist></label>}
     {operation === '$lookup' && <JoinFields source={source} databases={databases} />}
-    {operation === '$match' && <>
+    {operation === '$match' && !blocked && <>
       <label className="comparison">{t('Comparison')}<select value={predicate} onChange={e => setComparison(e.target.value)}>
         {comparisons.map(op => <option key={op} value={op}>{t(labels[op])}</option>)}</select></label>
       <label>{t('Value')}<input value={value} placeholder={exampleText || t('Value')} required={example == null} onChange={e => setValue(e.target.value)} /></label>
@@ -172,7 +179,7 @@ function StageBuilder({ source, databases, sample, append }: {
     {operation === '$sort' && <label>{t("Order")}<select value={direction} onChange={e => setDirection(e.target.value)}>
       <option value="-1">{t("Descending")}</option><option value="1">{t("Ascending")}</option></select></label>}
     {operation === '$limit' && <label>{t("Rows")}<input type="number" min="1" step="1" value={value} placeholder="10" onChange={e => setValue(e.target.value)} /></label>}
-    <Button variant="surface" color="gray" className="add-stage"><Icon name="plus" />{t("Add stage")}</Button>
+    <Button variant="surface" color="gray" className="add-stage" disabled={blocked}><Icon name="plus" />{t("Add stage")}</Button>
     {error && <Alert>{error}</Alert>}
   </form>;
 }
@@ -382,7 +389,7 @@ function Pipeline({ source, databases, pipeline, edit, owner }: { source: Source
         {plan && <ExecutionPlan value={plan} />}
         {error && <Alert>{error}</Alert>}
       </div>
-      <StageBuilder source={source} databases={databases} sample={result ?? sample} append={add} />
+      <StageBuilder source={source} databases={databases} sample={result} append={add} />
     </section>
     <section className="panel output" aria-busy={busy || sampling}>
       <div className="output-toolbar">
