@@ -23,3 +23,9 @@ The `console` and `gateway` entries share an ID when the gateway responds. A req
 Application logs contain route templates and omit credentials, account identifiers, pipeline text, filter values and records. The request ID is a diagnostic reference and grants no access. Each retry gets a new ID.
 
 To check the deployed sandbox, set `PROJECT_ID` and `OPERATOR_ACCOUNT` and run `python3 deploy/sandbox/diagnostics_smoke.py`. The check sends a never-issued reporting credential and verifies the error reference from both services in Cloud Logging.
+
+## Source connections under load
+
+Each gateway request log includes `source_pools.static` and `source_pools.managed`. Read these counters separately per Cloud Run instance. A process restart resets them. `created` counts MongoDB driver connection creation events, `ready` counts completed handshakes, `open` is created minus closed (including pending handshakes), and `peak` is the maximum open count since process start. These counts describe the driver pools for report sources. Topology monitors, metadata clients, provider-side connection totals and network sockets outside these pools are excluded.
+
+Compare counter differences over a bounded test on a single instance. Never sum cumulative counts across log entries. Static clients reuse their pools. Managed clients release their request-owned pools to avoid reusing retired credentials. The measurements aggregate endpoints and omit URIs, addresses, user identifiers and commands.

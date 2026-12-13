@@ -53,17 +53,21 @@ The [v0.14.0 release record](https://github.com/Hexcss/mongo-looker-connector/re
 
 ## v0.16 Provider and viewer tests
 
-| Test surface | Existing evidence | Evidence still needed |
-| --- | --- | --- |
-| Native MongoDB | [Local query fixture](../../tests/smoke-local.sh) and [standalone TLS source](../../tests/selfhost_smoke.py) | Declare supported versions and repeat the provider checks on each one. |
-| Firestore Enterprise with MongoDB compatibility | [Sandbox reporting](../../deploy/sandbox/report_smoke.py) and [reference joins](../../deploy/sandbox/reference_smoke.py) | Repeat on an independent deployment. Document operator differences and missing Explain counters. |
-| MongoDB Atlas | [Driver support only](../../README.md#how-a-query-reaches-your-data) | Use a dedicated test cluster and restricted network path. Verify SRV/TLS, permissions and credential rotation before advertising support. |
-| Looker Studio | [Four tabs on one account](../sales-benchmark.md#concurrent-filter-changes) and [four API credentials](../sales-benchmark.md#reporting-api-latency) | Measure first load and concurrent filters under independent viewer identities. API times exclude browser rendering. |
+[Candidate evidence and results](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.0) · [Provider contract](../../tests/providers/README.md) · [Report setup](../setup-check.md)
 
-- [ ] **Publish a compatibility matrix.** For each supported provider and version, verify discovery, field order and types, date and dimension filters, permitted and denied joins, Explain, query limits and exact results. Record unsupported operations explicitly.
-- [ ] **Complete a first-time setup.** Guide a new operator through HTTPS configuration, connector packaging, Google authorization, scoped key entry and the [workspace handoff](../looker-studio.md#use-a-gateway-url-and-reporting-key). Add a setup check for mismatched origins, deployment IDs and missing grants. Open the saved pipeline without retyping it, build a chart, update the existing connector deployment and refresh the chart.
-- [ ] **Test distinct viewers.** Use a private report copy with viewer credentials, four authorized Google accounts and separate reporting keys. Exercise regional filters concurrently. Time first load separately from subsequent interactions. Verify 10,000 orders and €1,524,015.36 overall, then [408 orders and €62,215.17](../looker-studio.md#sandbox-sales-data-source) for North, web, November 1–15. Restrict one viewer and verify a fresh gateway request denies the field while other viewers retain access.
-- [ ] **Measure capacity.** Set a target workload and acceptable latency and error rates before the run. Record sample counts, median and p95 chart times, gateway cache hits and misses, timeouts, database connections and resource usage. Compare [managed and static connections](../../internal/gateway/access.go). In an isolated test deployment, exercise overload and recovery within a fixed cost budget. Publish the tested operating range and configuration.
+| Test surface | v0.16 release checks | Limits |
+| --- | --- | --- |
+| Native MongoDB 7.0.25 and 8.0.40 | Separate Docker sources over TLS with read-only identities. Check exact rows, UTC filters, ordered fields, join permissions, Explain, query limits and revocation. | Standalone servers on Linux/amd64. No sharded clusters or other versions. |
+| Firestore Enterprise with MongoDB compatibility | Same contract through a private gateway with a separate identity and catalog in the sandbox project. Compare plans using the [provider notes](../../tests/providers/README.md#what-must-pass). | Shared synthetic source. Missing counters stay unknown. Index names and execution plans can differ. |
+| MongoDB Atlas | Outside the tested matrix. | Requires a dedicated restricted cluster, SRV/TLS, permissions and credential rotation tests. |
+| Looker Studio | [Four tabs](../sales-benchmark.md#verify-a-candidate) on one Google account. Verify eleven numbers per observation during navigation and 32 regional selections. | Account-level caches and viewer credentials may be shared. Tests with four Google accounts remain pending. |
+| Reporting API | [Four independent keys](../capacity.md), static and managed connections, cache isolation, narrow grants, exact combined filters, private burst and recovery. | One Cloud Run instance per service. API measurements exclude Apps Script and browser time. |
+
+- [x] **Publish the provider matrix and repeatable checks.** See the release record for per-provider observations and the candidate image.
+- [x] **Check the saved pipeline handoff.** Verify the HTTPS origin, package, deployment ID, scoped fields and filters. Open the saved pipeline without retyping the query in Looker Studio.
+- [x] **Define the capacity test.** Set targets in advance. Separate initial navigation, first selections and repeat selections. Record sample counts, median, p95, timeouts, cache outcomes, connection counts and resource usage. Keep the bounded burst on the private rehearsal stack.
+- [ ] **Test distinct viewers.** Use a private report copy with viewer credentials, four authorized Google accounts and separate keys. Repeat the concurrent regional selections. Verify 10,000 orders and €1,524,015.36 overall, then [408 orders and €62,215.17](../looker-studio.md#sandbox-sales-data-source) for North, web, November 1–15. Restrict one viewer and verify a fresh gateway request denies the field while other viewers retain access.
+- [ ] **Repeat first-time authorization.** Have a new operator configure HTTPS, package the connector, authorize Google, enter a scoped key, build a chart, update the existing connector deployment and refresh the chart. The existing sandbox authorization covers a returning operator.
 
 ## v1.0 Release decision
 

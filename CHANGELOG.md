@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.0)
+
+- Check a Looker Studio [deployment, saved pipeline and scoped grants](docs/setup-check.md) before building a chart.
+- Run the same [provider checks](tests/providers/README.md) on native MongoDB 7.0.25 and 8.0.40 over TLS and a separate Firestore Enterprise gateway. Compare field order, filters, joins, Explain, query limits and revocation.
+- Verify [four-tab chart accuracy and render times](docs/sales-benchmark.md#verify-a-candidate) separately from [four-key API latency](docs/capacity.md). Separate Google viewer accounts remain unverified.
+- Inspect [source connection pool counts](docs/diagnostics.md#source-connections-under-load) for static and managed connections. The counters exclude endpoint names and catalog clients.
+
 ## [0.15.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.15.0)
 
 - Deploy a [production workspace](deploy/terraform/production/README.md) independently with private gateway IAM, IAP for administration, pinned sources, a separate Firestore catalog and explicit service limits.
