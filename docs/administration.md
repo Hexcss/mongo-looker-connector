@@ -1,10 +1,25 @@
 # Administration console
 
-The hosted console serves the pipeline workspace and team settings. In the sandbox the browser service invokes the private gateway with its own Cloud Run identity. The gateway authorizes every action using the current account and role.
+Choose the sign-in path for your installation. The gateway checks your current workspace role on each administrative request.
+
+| Installation | How to reach the sign-in page |
+| --- | --- |
+| [Sandbox on Google Cloud](../deploy/sandbox/README.md) | Run the private IAM launcher on the same machine as your browser. |
+| [Production on Google Cloud](../deploy/terraform/production/README.md) | Open `admin_origin`, pass the Google Identity-Aware Proxy check, then use your workspace account. |
+| [Standalone](../deploy/selfhost/README.md) | Use the console URL configured by your operator. |
 
 ## Sign in to the hosted console
 
-Open the Terraform `hosted_console_url` and sign in with the email and password supplied by your workspace owner. New accounts must replace their temporary password in **My account**, then sign in again. Console passwords are 12–72 bytes. Sessions expire after one hour. Changing a password or role, resetting a password, or disabling the account invalidates its active sessions on the next request.
+For a sandbox team login, ask the deployment operator to add your Google account to `portal_members` in Terraform and a workspace owner to create a named account. Sign in to gcloud locally. From the repository root, run the following command using your Google account, even if your workspace role is Viewer.
+
+```sh
+PROJECT_ID=your-project-id OPERATOR_ACCOUNT=your-google-account \
+  python3 deploy/sandbox/hosted_console.py --team
+```
+
+Keep the launcher running. To open the browser yourself, append `--print-url` and use the single-use address on the same computer. The public `hosted_console_url` now serves reporting and MCP. The launcher discovers `private_admin_url` and authenticates to Cloud Run on your behalf. [Launcher guide and troubleshooting](../deploy/sandbox/README.md)
+
+Enter the workspace email and password supplied by your owner. New accounts must replace their temporary password in **My account**, then sign in again. Console passwords are 12–72 bytes. Sessions last up to an hour. Changing a password or role, resetting a password or disabling the account invalidates its active sessions on the next request.
 
 The console limits rejected sign-in submissions per client address. The gateway also limits credential failures per normalized email and runs up to four password checks concurrently per instance. Successful sign-ins and temporary service errors release their reservations. A busy client receives HTTP 429 with a `Retry-After` delay.
 
@@ -18,7 +33,7 @@ Use **Run preview**, Ctrl+Enter or ⌘+Enter, then switch between **Rows** and *
 
 ### Initialize the sandbox owner
 
-An allowlisted Google Cloud operator can create the primary owner once. Use the operator's email as the initial sign-in, or add `--email` to assign another address.
+A sandbox operator listed in `admin_members` can create the primary owner once. Use the operator's email as the initial sign-in, or add `--email` to assign another address.
 
 ```sh
 PROJECT_ID=your-project-id OPERATOR_ACCOUNT=your-account python3 deploy/sandbox/bootstrap_owner.py
@@ -26,27 +41,33 @@ PROJECT_ID=your-project-id OPERATOR_ACCOUNT=your-account python3 deploy/sandbox/
 
 The command saves the temporary password in a new, owner-readable file at `~/.local/state/mongo-looker-connector/PROJECT_ID/owner-password`. Choose another destination with `--password-file`. A second run preserves the existing account and password. After choosing a personal password, remove the temporary password file.
 
-On a standalone installation, use the [host-only owner recovery command](../deploy/selfhost/README.md#recover-the-primary-owner). For Google Cloud operator recovery or setup from a browser, launch an operator session from the checkout.
+On a standalone installation, use the [host-only owner recovery command](../deploy/selfhost/README.md#recover-the-primary-owner). For sandbox recovery or setup from a browser, launch an operator session from the checkout.
 
 ```sh
 PROJECT_ID=your-project-id OPERATOR_ACCOUNT=your-account python3 deploy/sandbox/hosted_console.py
 ```
 
-In Cloud Shell, add `--print-url` and open the single-use link within five minutes. The gateway stores hashes of tickets and session identifiers. An expired link returns you to password sign-in. Open **Team members** to create the primary owner or reset a named account. Only an authenticated operator can reset the primary owner through this screen.
+The operator launcher requests a ticket valid for up to five minutes. Start a fresh launcher if it expires. The gateway stores hashes of tickets and session identifiers. A fresh launcher preserves named accounts, published datasets, access grants and audit history. Save your work before ending a session. Unsaved editor text lives in the page. Open **Team members** to create the primary owner or reset a named account. Only an authenticated operator can reset the primary owner through this screen. Use `--team` for subsequent named sign-ins, including when the same person is also the deployment operator.
 
 ### Manage team roles
 
 | Role | Console access |
 | --- | --- |
-| Owner | Manage connections, team membership, reporting tokens and datasets, including deletion. |
+| Owner | Manage connections, team membership, reporting and MCP keys, datasets, readiness checks and audit retention. |
 | Editor | Browse configured source namespaces, build and preview pipelines, publish and update datasets, and open them in Looker Studio. |
 | Viewer | Browse published dataset IDs and open their Looker Studio setup links. |
 
-In **Team members**, choose **Add member**, enter an email and select a role. Share the generated temporary password privately. To revoke console access, disable the member. The primary owner always retains the owner role. For reports in Looker Studio, each reporting token separately determines which sources and fields the connector can read.
+In **Team members**, choose **Add member**, enter an email and select a role. Share the generated temporary password privately. To revoke console access, disable the member and remove their portal IAM grants. Review operator permissions separately. An operator can still enter as owner while authorized to mint a new ticket. The primary owner always retains the owner role. For reports in Looker Studio, each reporting token separately determines which sources and fields the connector can read.
+
+## Check the catalog and audit history
+
+**Operations** is available to owners. **Check again** tests access to the configuration catalog. Source outages are isolated from this check. Under **Connections**, select a saved connection and choose **Test connection**. The gateway attempts a read from one allowed collection in each configured database with a five-second total budget. An empty result can pass. Verify the actual collection and pipeline with a preview before relying on the report. If a probe fails, keep the [request ID](diagnostics.md).
+
+**Audit history** shows up to 100 recent events, newest first. Search by action, outcome or ID. Use **Details** to inspect the actor, resource, revision and request ID. Operator sessions share the actor `operator`. Named logins and MCP keys have individual IDs. **Edit retention** sets 1–365 days for future events. The default is 90 days. Existing events keep their original expiration. [Audit storage and recovery](audit.md)
 
 ## Open the console through loopback
 
-Sign in to gcloud with an account listed in the deployment's `admin_members`. From a checkout of the release, run the launcher and open the single-use address it prints.
+For direct operator access to the sandbox gateway, including deployments without a hosted portal, sign in to gcloud with an account listed in `admin_members`. From a checkout of the release, run the launcher and open the single-use address it prints.
 
 ```sh
 export PROJECT_ID='your-project-id'
@@ -68,7 +89,7 @@ The [standalone installer](../deploy/selfhost/README.md#storage-and-recovery) en
 
 ## Preview a query
 
-Choose a connection, database, and collection in **Query preview**. Enter an aggregation pipeline as a JSON array. Leave the fields blank for schema inference, or choose fields in the order you want to see. Preview returns up to 50 rows using the gateway's read-only aggregation engine. Each operator is checked before execution. [Supported operators and BSON conversions](query.md)
+Choose a connection, database and collection in **Pipeline workspace**. Enter an aggregation pipeline as a JSON array and choose **Run preview**. The gateway checks each stage before execution and returns up to 50 rows with inferred field types. Choose **Explain** to inspect the execution statistics available from this source. [Supported operators and BSON conversions](query.md)
 
 ## Publish a managed dataset
 
@@ -97,7 +118,7 @@ curl --fail-with-body \
   "${GATEWAY_URL}/api/v1/connections"
 ```
 
-With administration enabled, IAM alone grants access to health and version information. Reporting endpoints require an administrator assertion or a valid reporting token. A token cannot access administration endpoints. Deployments that omit the administration configuration keep the v0.1 reporting interface.
+On the private gateway, an IAM invoker can check health, readiness and version without a workspace credential. Reporting endpoints require an administrator assertion or a valid reporting token. A token cannot access administration endpoints. Deployments that omit the administration configuration keep the v0.1 reporting interface.
 
 ## Rotate a reporting token
 
@@ -114,6 +135,10 @@ All admin API routes use `/api/v1/admin`. For writes and preview, send JSON and 
 
 | Method | Path | Request or result |
 | --- | --- | --- |
+| GET | `/readiness` | Owner only. Check the configuration catalog without testing sources. |
+| POST | `/connections/{id}/test` | Owner only. Supply `{}` to test the saved source. Returns the number of databases checked on success. |
+| GET | `/audit` | Owner only. Read up to 100 recent events and `retentionDays`. |
+| PUT | `/audit` | Owner only. Supply `{"retentionDays":90}` to set retention for future events. |
 | GET | `/me` | Current role, account email, operator flag and password-change requirement |
 | POST | `/bootstrap-owner` | Operator only. Supply `email` to initialize the primary owner and receive its temporary password. |
 | GET | `/users` | List team members and their roles and status |
@@ -140,11 +165,11 @@ All admin API routes use `/api/v1/admin`. For writes and preview, send JSON and 
 
 The synthetic [sandbox verification](../deploy/sandbox/smoke.py) covers creation, two kinds of edits, preview, issuance, use, rejection outside scope, revocation, and deletion. Run it with `VERIFY_ADMIN=1` on the default sandbox fixture.
 
-To exercise dataset publishing in the hosted console, set `PROJECT_ID`, `OPERATOR_ACCOUNT`, and `HOSTED_CONSOLE_URL`, then run `MLC_SMOKE_DATASETS=1 node frontend/tests/hosted-smoke.js`. It publishes a temporary dataset, checks filtered rows and a field-scoped grant, revokes its token, and deletes the dataset.
+To exercise dataset publishing in the hosted console, set `PROJECT_ID`, `OPERATOR_ACCOUNT`, and `HOSTED_CONSOLE_URL` (the public reporting origin), then run `MLC_SMOKE_DATASETS=1 node --dns-result-order=ipv4first frontend/tests/hosted-smoke.js`. It publishes a temporary dataset, checks filtered rows and a field-scoped grant, revokes its token, and deletes the dataset.
 
 ## Interface language
 
-Use the language selector on the sign-in page or in the console header to switch between English and Spanish. The initial setting follows the browser. The console remembers an explicit selection on that browser. Switching in the editor preserves the current pipeline and its MongoDB field names.
+Use the language selector on the sign-in page or in the console header to switch between English and Spanish. The initial setting follows the browser. The console saves the language selection for the current browser origin. A fresh sandbox launcher uses a new hostname, so the browser language applies again. Switching in the editor preserves the current pipeline and its MongoDB field names.
 
 The **Filter documents** stage accepts equality and inequality predicates. Numeric fields also offer greater-than and less-than comparisons, including inclusive bounds. Edit the JSON to combine predicates with `$and`, `$or`, `$in` and other supported MongoDB operators. [Query reference](query.md)
 

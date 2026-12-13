@@ -234,11 +234,15 @@ func (s *Server) mcpServer(version string, permissions mcpPermissions) *mcp.Serv
 	registerMCPTool(server, "explain_query", "Explain a bounded read-only pipeline against a granted physical collection and return index and scan statistics.", mcpRead, s.explainMCPQuery)
 	if permissions&mcpDraft != 0 {
 		registerMCPTool(server, "save_query_draft", "Save a read-only pipeline on a granted physical source as a new query draft for human review.", mcpDraft,
-			func(w http.ResponseWriter, r *http.Request, _ mcpDraftArgs) { s.createMCPDraft(w, r) })
+			func(w http.ResponseWriter, r *http.Request, _ mcpDraftArgs) {
+				s.audited("mcp.draft", s.createMCPDraft)(w, r)
+			})
 	}
 	if permissions&mcpPublish != 0 {
 		registerMCPTool(server, "publish_dataset", "Create a new published dataset from a granted physical source using a read-only pipeline and selected output fields.", mcpPublish,
-			func(w http.ResponseWriter, r *http.Request, _ mcpPublishArgs) { s.publishMCPDataset(w, r) })
+			func(w http.ResponseWriter, r *http.Request, _ mcpPublishArgs) {
+				s.audited("mcp.publish", s.publishMCPDataset)(w, r)
+			})
 	}
 	return server
 }

@@ -31,6 +31,41 @@ class ConsoleSessionTest(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_iam_private_portal(self):
+        self.server.hosted = True
+        self.mint.return_value = (self.proof,)
+        entry = self.server.entry_path
+        opened = self.local(entry)
+        self.assertEqual(opened.getheader("Location"), "/")
+        self.assertEqual(self.local(entry).status, 403)
+        local = opened.getheader("Set-Cookie").split(";")[0]
+        portal = "__Host-mlc-session=" + "a" * 43
+        headers = {"Cookie": local + "; " + portal + "; extra=ignored",
+                   "Authorization": "ignored", "X-MLC-Admin-Assertion": "ignored",
+                   "Origin": "http://" + self.server.host}
+        with patch.object(console.http.client, "HTTPSConnection") as remote:
+            conn = remote.return_value
+            response = conn.getresponse.return_value
+            response.status = 204
+            response.read.return_value = b""
+            upstream = {"Set-Cookie": portal + "; Path=/; Secure; HttpOnly; SameSite=Strict"}
+            response.getheader.side_effect = upstream.get
+            self.assertEqual(self.local("/session/redeem", "POST", {**headers, "Origin": "null"}, "a"*43).status, 403)
+            for path in ("/mcp", "/health", "/api/v1/connections", "/?bad=1"):
+                self.assertEqual(self.local(path, headers=headers).status, 404)
+            conn.request.assert_not_called()
+            res = self.local("/session/redeem", "POST", headers, "a"*43)
+            self.assertEqual(res.status, 204)
+            self.assertEqual(res.getheader("Set-Cookie"), upstream["Set-Cookie"])
+            forwarded = conn.request.call_args.kwargs["headers"]
+            self.assertEqual(forwarded, {"Origin": "https://fixture.run.app", "Cookie": portal,
+                                        "X-Serverless-Authorization": "Bearer " + self.proof})
+            response.status = 303
+            upstream["Location"] = "https://other.invalid/"
+            self.assertEqual(self.local("/session/logout", "POST", headers).status, 502)
+            upstream["Location"] = "/"
+            self.assertEqual(self.local("/session/logout", "POST", headers).status, 303)
+
     def test_single_use_login_and_proxy_boundaries(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
         host, port = self.server.host.split(":")
@@ -107,6 +142,15 @@ class ContinuityRoutesTest(unittest.TestCase):
             self.assertTrue(console.ROUTES["POST"].fullmatch(path))
         self.assertTrue(console.ROUTES["PUT"].fullmatch(token))
         self.assertFalse(console.ROUTES["POST"].fullmatch(token[:-1] + "/rotate"))
+
+
+class OperationsTest(unittest.TestCase):
+    def test_allowed_routes(self):
+        for method, paths in (("GET", ["audit", "readiness"]), ("PUT", ["audit"]),
+                              ("POST", ["connections/orders/test"])):
+            for path in paths:
+                self.assertTrue(console.ROUTES[method].fullmatch("/api/v1/admin/" + path))
+        self.assertFalse(console.ROUTES["POST"].fullmatch("/api/v1/admin/connections/orders/other"))
 
 
 if __name__ == "__main__":

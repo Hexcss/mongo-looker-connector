@@ -51,7 +51,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "unauthorized", "MCP credentials are only accepted at /mcp.")
 		return
 	}
-	if s.admin != nil && r.URL.Path != "/health" && r.URL.Path != "/version" && r.URL.Path != "/mcp" {
+	if s.admin != nil && r.URL.Path != "/health" && r.URL.Path != "/ready" && r.URL.Path != "/version" && r.URL.Path != "/mcp" {
 		var ok bool
 		r, ok = s.authorize(w, r)
 		if !ok {
@@ -65,6 +65,7 @@ func (s *Server) routes(version, revision string) {
 	mcp := s.mcpHandler(version)
 	s.mux.Handle("POST /mcp", mcp)
 	s.mux.Handle("GET /mcp", mcp)
+	s.mux.HandleFunc("GET /ready", s.readiness)
 	s.mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

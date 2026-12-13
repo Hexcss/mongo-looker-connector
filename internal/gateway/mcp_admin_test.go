@@ -33,6 +33,7 @@ func (f *mcpAdminFixture) MCPTokens(context.Context) ([]control.Token, error) {
 
 func TestMCPAdminSettingsAndGrants(t *testing.T) {
 	t.Setenv("MLC_LOOKER_GATEWAY_ORIGIN", "https://gateway.example")
+	t.Setenv("MLC_MCP_ORIGIN", "")
 	t.Setenv("GATEWAY_TEST_URI", "mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=20")
 	store := &mcpAdminFixture{}
 	s, err := OpenAdmin(config, "dev", "test", store, func(_ context.Context, v string) bool { return v == "operator" }, http.NotFoundHandler())
@@ -56,6 +57,10 @@ func TestMCPAdminSettingsAndGrants(t *testing.T) {
 	initial := request("GET", "", "", 200)
 	if !strings.Contains(initial.Body.String(), `"enabled":false`) || !strings.Contains(initial.Body.String(), `"endpoint":"https://gateway.example/mcp"`) {
 		t.Fatal("incorrect initial settings")
+	}
+	t.Setenv("MLC_MCP_ORIGIN", "https://public.example")
+	if !strings.Contains(request("GET", "", "", 200).Body.String(), `"endpoint":"https://public.example/mcp"`) {
+		t.Fatal("MCP origin must take priority in split deployments")
 	}
 	request("PUT", "", "{}", 400)
 	request("PUT", "", `{"enabled":true}`, 200)

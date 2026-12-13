@@ -20,7 +20,7 @@ class InstallerTest(unittest.TestCase):
         self.state = self.root / 'private'
         self.config = dict(format=1, project=installation.project_for(self.state), demo=False,
                            gateway=8092, console=8091, previous=None, settings={},
-                           release={'image': 'sha256:' + 'a' * 64, 'version': '0.14.0'})
+                           release={'image': 'sha256:' + 'a' * 64, 'version': '0.15.0'})
         self.args = SimpleNamespace(action='up', demo=False, owner=None, archive=None,
                                     console_port=None, gateway_port=None,
                                     backup=self.root / 'snapshot.tar.gz', state_backup=self.root / 'vault')
@@ -79,7 +79,7 @@ class InstallerTest(unittest.TestCase):
         self.provision()
         candidate = self.config['release']
         self.args.checksums = None
-        for version in ('0.12.0', '0.13.0'):
+        for version in ('0.12.0', '0.13.0', '0.14.0'):
             with self.subTest(version=version), patch.object(init, 'load_release', return_value=(
                     candidate['image'], candidate['version'])), patch.object(installation.Stack, 'verify_image'), \
                     patch.object(installation.Stack, 'compose'), patch.object(installation.Stack, 'mongo'), \

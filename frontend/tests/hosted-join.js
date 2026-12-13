@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 export async function verifyJoin(page) {
   const input = page.getByLabel('Aggregation pipeline');
   await input.fill('[]');
-  await page.getByLabel('Operation').selectOption('$lookup');
+  await page.getByRole('combobox', { name: 'Operation', exact: true }).selectOption('$lookup');
   await page.getByLabel('Local field').fill('_id');
   await page.getByRole('combobox', { name: 'Join collection', exact: true }).selectOption('shipping_zones');
   await page.getByLabel('Foreign field').fill('_id');

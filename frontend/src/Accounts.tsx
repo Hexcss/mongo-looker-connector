@@ -1,7 +1,7 @@
 import { t } from './locale';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, message, useList } from './api';
+import { api, hostedSession, message, useList } from './api';
 import { Button, ActionForm, Alert, Badge, Icon, Modal, PageHeading } from './ui';
 import { InventoryTable } from './InventoryTable';
 
@@ -45,7 +45,7 @@ export function Profile({ account }: { account: Account }) {
           {error && <Alert>{error}</Alert>}
         </fieldset><footer className="editor-actions"><Button disabled={busy}>{busy ? t('Saving…') : t('Change password')}</Button></footer>
       </form>}
-    {(!account.operator || location.protocol === 'https:') && <SignOut />}
+    {(!account.operator || hostedSession) && <SignOut />}
   </>;
 }
 

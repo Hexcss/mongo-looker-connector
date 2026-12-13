@@ -67,7 +67,8 @@ export async function verifyDatasets(page, origin) {
     const successor = (await list('tokens')).find(item => item.label === name + '-next');
     assert.equal(successor.replaces, token.id);
     assert.equal(successor.expiresAt, expiresAt);
-    const check = await page.request.post(origin + '/api/v1/query', {
+    const check = await page.request.post(new URL(process.env.HOSTED_CONSOLE_URL).origin + '/api/v1/query', {
+      maxRedirects: 0,
       headers: { 'X-MLC-Token': replacement },
       data: { connectionId: '@datasets', database: 'published', collection: name, fields: ['amount'], filters: {amount:42} }
     });

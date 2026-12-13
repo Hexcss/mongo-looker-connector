@@ -28,7 +28,7 @@ const cookieName = "__Host-mlc-session"
 const maxBody = 256 << 10
 
 var key = regexp.MustCompile("^[a-zA-Z0-9_-]{43}$")
-var privatePath = regexp.MustCompile(`^/api/v1/admin/(impact|tokens/[a-f0-9]{32}/rotate|mcp(/tokens(/[a-f0-9]{32})?)?|(connections|datasets|tokens)(/[A-Za-z0-9_-]{1,64})?|users(/[a-f0-9]{64}(/reset-password)?)?|preview|me|password|bootstrap-owner|workspace/(open|preview|explain|drafts(/[0-9a-f]{64})?|looker/[A-Za-z0-9_-]{1,64}))$`)
+var privatePath = regexp.MustCompile(`^/api/v1/admin/(readiness|audit|connections/[A-Za-z0-9_-]{1,64}/test|impact|tokens/[a-f0-9]{32}/rotate|mcp(/tokens(/[a-f0-9]{32})?)?|(connections|datasets|tokens)(/[A-Za-z0-9_-]{1,64})?|users(/[a-f0-9]{64}(/reset-password)?)?|preview|me|password|bootstrap-owner|workspace/(open|preview|explain|drafts(/[0-9a-f]{64})?|looker/[A-Za-z0-9_-]{1,64}))$`)
 
 //go:embed login.html
 var landing string
@@ -40,6 +40,7 @@ var script string
 var style string
 
 type proxy struct {
+	mode                   string
 	gateway                string
 	client                 *http.Client
 	assets                 http.Handler
@@ -49,7 +50,22 @@ type proxy struct {
 	loginBudget, mcpBudget admission.Budget
 }
 
+// Production uses two distinct ingress services. Only a deliberately combined
+// installation (the default for the loopback demo) serves both surfaces.
+func hostedMode() (string, error) {
+	switch mode := os.Getenv("MLC_HOSTED_MODE"); mode {
+	case "", "admin", "reporting":
+		return mode, nil
+	default:
+		return "", errors.New("MLC_HOSTED_MODE must be admin or reporting")
+	}
+}
+
 func Open(ctx context.Context, upstream string) (http.Handler, error) {
+	mode, err := hostedMode()
+	if err != nil {
+		return nil, err
+	}
 	u, err := url.Parse(upstream)
 	if err != nil || u.Scheme != "https" || u.Host != u.Hostname() || !strings.HasSuffix(u.Hostname(), ".run.app") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("MLC_HOSTED_GATEWAY must be a Cloud Run HTTPS origin")
@@ -62,18 +78,22 @@ func Open(ctx context.Context, upstream string) (http.Handler, error) {
 		Transport: &oauth2.Transport{Source: source}, Timeout: 25 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &proxy{gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), cloudRunIngress: os.Getenv("K_SERVICE") != ""}, nil
+	return &proxy{mode: mode, gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), cloudRunIngress: os.Getenv("K_SERVICE") != ""}, nil
 }
 
 // OpenStandalone uses only the upstream selected at service startup. The
 // gateway's administrative routes still require a session or operator proof.
 func OpenStandalone(upstream string) (http.Handler, error) {
+	mode, err := hostedMode()
+	if err != nil {
+		return nil, err
+	}
 	u, err := url.Parse(upstream)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.Path != "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("MLC_STANDALONE_UPSTREAM must be an HTTP(S) origin")
 	}
 	client := &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	p := &proxy{gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), standalone: true}
+	p := &proxy{mode: mode, gateway: upstream, client: client, assets: http.StripPrefix("/admin", console.Handler()), standalone: true}
 	if value := os.Getenv("MLC_TRUSTED_PROXY_IP"); value != "" {
 		addr, err := netip.ParseAddr(value)
 		if err != nil || addr.Zone() != "" {
@@ -122,14 +142,18 @@ func (p *proxy) serve(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
-	if r.URL.Path == "/mcp" {
-		p.serveMCP(w, r)
-		return
+	if p.mode != "admin" {
+		if r.URL.Path == "/mcp" {
+			p.serveMCP(w, r)
+			return
+		}
+		if p.reporting(w, r) {
+			return
+		}
 	}
-	if p.reporting(w, r) {
-		return
-	}
-	if r.URL.RawQuery != "" || r.URL.EscapedPath() != r.URL.Path {
+	adminOnly := p.mode == "admin" && (r.URL.Path == "/mcp" ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/") && !privatePath.MatchString(r.URL.Path))
+	if p.mode == "reporting" || adminOnly || r.URL.RawQuery != "" || r.URL.EscapedPath() != r.URL.Path {
 		http.NotFound(w, r)
 		return
 	}
@@ -143,7 +167,7 @@ func (p *proxy) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/":
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		page := landing
-		if p.standalone {
+		if p.standalone || p.mode == "admin" {
 			page = strings.Replace(page, `id="operator"`, `id="operator" hidden`, 1)
 		}
 		if signed {

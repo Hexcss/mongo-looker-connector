@@ -17,8 +17,10 @@ import (
 )
 
 type catalog interface {
+	Ready(context.Context) error
 	queryDraftCatalog
 	control.MCPStore
+	control.AuditStore
 	Datasets(context.Context) ([]control.Dataset, error)
 	GetDataset(context.Context, string) (control.Dataset, error)
 	SaveDataset(context.Context, control.Dataset) (control.Dataset, error)

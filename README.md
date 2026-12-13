@@ -16,7 +16,7 @@ The sandbox includes 10,000 synthetic orders, 20,000 line items, 500 customers a
 
 ### Start a new workspace
 
-On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for a local demo, a candidate build or an upgrade from v0.12.0 or v0.13.0.
+On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for a local demo, a candidate build or an upgrade from v0.12.0, v0.13.0 or v0.14.0.
 
 ```sh
 python3 deploy/selfhost/init.py --owner admin@example.org \
@@ -87,7 +87,9 @@ See the [production readiness checklist](docs/roadmap/production.md) for the pro
 
 ## Deploy on Google Cloud
 
-The [Terraform guide](deploy/terraform/README.md) covers the state bucket, Artifact Registry, dedicated database identity, and IAM-protected Cloud Run service. Build the image once, deploy its digest, and use the synthetic fixture to verify the revision in your own project. Local MongoDB testing works without a Google Cloud account.
+Choose the [independent production stack](deploy/terraform/production/README.md) for a dedicated project or the [sandbox](deploy/terraform/README.md) for a synthetic fixture. Both keep the gateway private and serve Looker Studio and MCP on a separate, key-protected reporting origin. Production uses IAP and requires your organization to enforce MFA. Open the sandbox portal with the [local IAM launcher](deploy/sandbox/README.md).
+
+Owners can check the catalog under **Operations**, search the [audit history](docs/audit.md) and test individual sources under **Connections**. The [operations guide](docs/operations.md) covers alerts, offboarding, recovery and rollback.
 
 ## Contribute
 

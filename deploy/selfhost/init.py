@@ -76,8 +76,8 @@ def transition(state, current, args):
     elif args.action == 'upgrade':
         older = current
         candidate = release(args)
-        require(candidate['version'] == CURRENT and current['release']['version'] in (LEGACY, PREVIOUS),
-                f'This installer upgrades v{LEGACY} or v{PREVIOUS} to v{CURRENT}.')
+        require(candidate['version'] == CURRENT and current['release']['version'] in PREVIOUS,
+                f'This installer upgrades supported releases from v{LEGACY} through v{PREVIOUS[-1]} to v{CURRENT}.')
         newer = target = dict(current, release=candidate, previous=current['release'])
     else:
         require(current.get('previous'), 'There is no previous release to roll back to.')

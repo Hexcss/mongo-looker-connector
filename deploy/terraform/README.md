@@ -1,5 +1,7 @@
 # Google Cloud sandbox
 
+This guide deploys the fixture databases and workspace. To sign in to an existing installation, use the [sandbox launcher](../sandbox/README.md). For an installation independent of the sandbox, use the [production Terraform root](production/README.md).
+
 The sandbox runs the gateway as an IAM-authenticated Cloud Run service in `europe-west1`. Its service account reads two dedicated Firestore Enterprise databases through their MongoDB-compatible endpoints. The `demo` connection exposes orders, shipping zones and benchmark collections in `mlc-sandbox`. The `sales-lab` connection joins sales records to `mlc-reference.regions`.
 
 Run the following commands from the repository root with Bash, gcloud, Terraform 1.6 or later, Docker, and Python 3. The seed script uses PyMongo 4 (`python3 -m pip install 'pymongo>=4.7,<5'` in a virtual environment). Use a billing-enabled project with the Service Usage and Cloud Storage APIs available. The operator needs permission to manage the listed resources, enable services, update project IAM, use the gateway service account, and publish to the sandbox registry.
@@ -58,6 +60,8 @@ The seed commands use the operator's short-lived credentials for fixture writes 
 
 ## Release the gateway
 
+On an existing deployment, restore the intended Terraform inputs **before planning**. Retain the invokers, `admin_members`, `portal_members`, `report_members`, `hosted_console`, registered Looker origin and deployment ID, source references and region. Environment variables last only for the current shell. Use a protected, ignored `gateway/*.auto.tfvars` file or private deployment settings for subsequent plans. Keep credential values in Secret Manager.
+
 Build the release image from the repository Dockerfile for `linux/amd64`. Authenticate Docker to the regional registry using the operator's short-lived token. Publish the image and resolve its digest.
 
 ```bash
@@ -85,11 +89,11 @@ EXPECTED_VERSION="$(cat VERSION)" EXPECTED_REVISION="$(git rev-parse HEAD)" pyth
 deploy/sandbox/drift
 ```
 
-For the default IAM-only gateway, the smoke script checks that anonymous access fails, then uses a gcloud user identity token to verify health, build metadata, discovery, schema types, and the two ordered values. Follow the console instructions below when you enable administration. The drift check plans all three stacks using the expected region, digest, and invokers. Exit code 0 means no changes, 2 means a plan contains changes, and 1 means the check failed. To roll back, choose a previously verified digest that supports the deployed authentication mode, plan and apply the gateway stack, then rerun smoke and drift. A v0.1 image grants reporting access to every Cloud Run invoker. Keep administration-enabled deployments on a digest that enforces scoped reporting tokens.
+For the default IAM-only gateway, the smoke script checks that anonymous access fails, then uses a gcloud user identity token to verify health, build metadata, discovery, schema types, and the two ordered values. Follow the console instructions below when you enable administration. The drift check plans all three stacks using the expected region, digest, and invokers. Exit code 0 means no changes, 2 means a plan contains changes, and 1 means the check failed. For rollback, plan and apply a previously verified **compatible** digest, preserving the catalog, revocations and route boundaries. Repeat the smoke and drift checks. The public service uses `serve-reporting` so combined-only images such as v0.14 cannot start on that service. Keep the startup argument in place. Use the [isolated rehearsal](rehearsal/README.md) to practice recovery and rollback.
 
-## Enable the v0.2 administration console
+## Enable the administration console
 
-For a v0.2 image, set `admin_members` on the **gateway** stack to the Google users who manage connections and reporting tokens. The operator applying this change also needs permission to create a project custom role, create a secret, and manage the secret and login service account IAM policies. Retain the intended image digest and reporting invokers. Terraform adds administrators to the service's invoker policy and provisions the following resources.
+Set `admin_members` on the **gateway** stack to the Google users who need direct operator access. Use `portal_members` for named sign-in through the private portal. The operator applying this change also needs permission to create a project custom role, create a secret, and manage the secret and login service account IAM policies. Retain the intended image digest and reporting invokers. Terraform adds administrators to the service's invoker policy and provisions the following resources.
 
 | Resource | Access |
 | --- | --- |
@@ -98,7 +102,7 @@ For a v0.2 image, set `admin_members` on the **gateway** stack to the Google use
 | `mlc-console-login`, a separate service account | Allowlisted users receive `roles/iam.serviceAccountOpenIdTokenCreator` on this identity. The identity receives no project roles. The launcher calls the IAM Credentials API to mint the console assertion. |
 | `mlc-sandbox`, the Cloud Run service | Allowlisted administrators receive `run.services.get` on this service so the launcher can discover its HTTPS URL. |
 
-A new deployment with `admin_members` omitted uses IAM-only gateway access. To suspend all console users after enabling administration, set `admin_members = []` and apply. Reporting continues to require scoped tokens, and the metadata and credentials remain protected. Removing a user from the list stops fresh assertion minting once IAM changes propagate. Previously minted assertions can last up to one hour. Review inherited IAM grants, especially project-wide service account token creator permissions, when choosing the project. [Google service account authentication roles](https://cloud.google.com/iam/docs/service-account-permissions)
+A new deployment with `admin_members` omitted uses legacy IAM-only gateway access. Once administration is enabled, `admin_members = []` keeps scoped reporting enabled and removes explicit operator grants. Users in `portal_members` retain their separate IAM path. To suspend all portal access, clear both lists, check inherited grants and disable affected workspace accounts. Removing a user from the list stops fresh assertion minting once IAM changes propagate. Previously minted assertions can last up to one hour. Review inherited IAM grants, especially project-wide service account token creator permissions, when choosing the project. [Google service account authentication roles](https://cloud.google.com/iam/docs/service-account-permissions)
 
 ```bash
 export TF_VAR_admin_members="[\"user:$OPERATOR_ACCOUNT\"]"
@@ -109,25 +113,47 @@ deploy/sandbox/drift
 python3 deploy/sandbox/console.py
 ```
 
-Open the single-use loopback sign-in URL printed in your terminal. It opens `/admin/` and sets an HttpOnly, SameSite=Strict cookie scoped to the session’s random `.localhost` hostname. The launcher listens on a free port on `127.0.0.1`, obtains both ID tokens from your selected account, and refreshes them in memory for the one-hour session. Keep the sign-in URL private. For browser automation, read the first stdout line (`Open <URL>`) from a subprocess pipe and navigate there directly, with URL and trace logging disabled. Stop the launcher with Ctrl+C when finished.
+The direct operator launcher above works without a hosted portal. Open the single-use loopback sign-in URL printed in your terminal. It opens `/admin/` and sets an HttpOnly, SameSite=Strict cookie scoped to the session’s random `.localhost` hostname. The launcher listens on a free port on `127.0.0.1`, obtains both ID tokens from your selected account, and refreshes them in memory for the one-hour session. Keep the sign-in URL private. For browser automation, read the first stdout line (`Open <URL>`) from a subprocess pipe and navigate there directly, with URL and trace logging disabled. Stop the launcher with Ctrl+C when finished.
 
 With administration enabled, Cloud Run invoker IAM is the first authorization check. Reporting clients also need the scoped token issued by a console administrator. Send the Cloud Run ID token in `X-Serverless-Authorization: Bearer <cloud-run-id-token>` and the reporting token in `Authorization: Bearer <reporting-token>` or `X-MLC-Token: <reporting-token>`. For administrator requests the launcher supplies `X-MLC-Admin-Assertion` with a Google-signed ID token for the login identity and this deployment's audience. [Cloud Run authentication headers](https://cloud.google.com/run/docs/authenticating/service-to-service) · [Generate an ID token](https://cloud.google.com/iam/docs/reference/credentials/rest/v1/projects.serviceAccounts/generateIdToken)
 
 ## Deploy the hosted console and Looker Studio transport
 
-Use a v0.3-compatible gateway image for both services. Keep the existing private gateway, image digest, invokers, and administrator settings in scope for every apply and drift check. On the gateway stack, enable `hosted_console` to provision `mlc-console`. Set `report_members` to the Google users who can authorize the Apps Script connector. The two features can be enabled independently.
+Use an image supporting the separate reporting and administration services (v0.15 or later). Setting `hosted_console = true` requires administration to be enabled. Existing connectors keep their reporting origin when you upgrade. Reopen browser sessions with the updated [launcher](../sandbox/README.md).
+
+| Output | Service | Access |
+| --- | --- | --- |
+| `service_url` | `mlc-sandbox` | Private gateway. The pinned Looker connector and operator use authenticated Cloud Run requests. |
+| `hosted_console_url` | `mlc-console` | Public reporting origin. The historical output name is kept for compatibility. Scoped reporting and MCP requests only. |
+| `private_admin_url` | `mlc-admin` | IAM-protected login and workspace. The launcher discovers this URL for the selected project and region. |
+
+The two proxies use separate runtime identities, `mlc-console-web` and `mlc-admin-web`. Each can invoke the private gateway. The gateway still checks the workspace session, reporting grant or MCP key.
+
+- **Operators** in `admin_members` can invoke the gateway, request an owner ticket and reach the portal.
+- **Team users** in `portal_members` can discover and invoke `mlc-admin`. An owner separately creates their workspace account. A named login records a distinct actor ID. Assign each person the minimum [workspace role](../../docs/administration.md#manage-team-roles) needed.
+- **Pinned connector authors** in `report_members` may obtain the reporting service identity. This option is independent of the hosted portal.
+
+For an initial installation, set the operator and portal grants before applying. Replace the example team principal with your own teammate's Google identity, or use `[]` for an operator-only portal. Keep existing grants on upgrades.
 
 ```bash
+export TF_VAR_admin_members="[\"user:$OPERATOR_ACCOUNT\"]"
 export TF_VAR_hosted_console=true
-export TF_VAR_report_members='["user:analyst@example.org"]'
+export TF_VAR_portal_members='["user:analyst@example.org"]'
+export TF_VAR_report_members="[\"user:$OPERATOR_ACCOUNT\"]"
 "$tf" -chdir="$stacks/gateway" plan -out=gateway.tfplan
 "$tf" -chdir="$stacks/gateway" apply gateway.tfplan
+"$tf" -chdir="$stacks/gateway" output -raw private_admin_url
 "$tf" -chdir="$stacks/gateway" output -raw hosted_console_url
 "$tf" -chdir="$stacks/gateway" output -raw reporting_service_account
+"$tf" -chdir="$stacks/gateway" output -raw alert_subscription
 deploy/sandbox/drift
 ```
 
-The public HTTPS address serves the browser login flow. Its runtime identity, `mlc-console-web`, can invoke the private gateway. The gateway authorizes administrative actions and checks login expiration on redemption. Firestore TTL subsequently removes expired records from the `hostedLogins` collection in the existing metadata database. Allowlisted administrators can discover the hosted service URL with the same service-level read permission used by the launcher. [Firestore TTL](https://cloud.google.com/firestore/docs/ttl)
+Run `python3 deploy/sandbox/hosted_console.py` on the operator's computer and choose **Team members**. Issue a temporary password to each named member. Each teammate signs in to gcloud on their own computer and runs `python3 deploy/sandbox/hosted_console.py --team` with their own `OPERATOR_ACCOUNT`. Either command accepts `--print-url` to print a private, local link. Keep the process running while the browser is open.
+
+The gateway stores workspace accounts, role changes, sessions, dataset definitions and audit history in `mlc-admin-metadata`. Managed connection credentials live in pinned Secret Manager versions. A new launcher changes the local browser address and leaves this catalog intact. The gateway enforces login and audit record expiration as it reads them. [Firestore TTL](https://cloud.google.com/firestore/docs/ttl) removes expired records later.
+
+The administration stack provisions a scheduled, authenticated `GET /ready` every five minutes and alert delivery to the Pub/Sub subscription named by `alert_subscription`. Confirm that your incident handler receives a notification. In the portal, use **Operations** to check the catalog and **Connections → Test connection** to check a source. [Monitoring and recovery](../../docs/operations.md)
 
 The Apps Script connector mints a Google ID token for the dedicated `mlc-reporting` identity using the report creator's Google account. Terraform grants each listed user `roles/iam.serviceAccountOpenIdTokenCreator` on that identity and grants the identity `roles/run.invoker` on the private gateway. The connector sends the sandbox project as the quota project on its IAM Credentials request. The custom project role `mlcReportingQuota` grants each reporting user the single permission `serviceusage.services.use` needed for that attribution. Reports require a separate reporting token with an explicit collection grant. Removing a creator from `report_members` prevents new identity tokens once IAM propagates. Revoke the reporting token in the admin console to stop its use on the next request. [Google IAM Credentials API](https://cloud.google.com/iam/docs/reference/credentials/rest/v1/projects.serviceAccounts/generateIdToken)
 
@@ -176,16 +202,16 @@ Both databases, the managed credential secret and the Cloud Run service have del
 
 ## Configure the workspace handoff
 
-Deploy the generic Apps Script package with the console's public HTTPS origin registered. Supply both values alongside the existing gateway stack variables when applying Terraform and checking drift.
+Deploy the generic Apps Script package with the exact `hosted_console_url` public reporting origin registered. Use an HTTPS origin without a trailing slash. Supply both values alongside the existing gateway stack variables when applying Terraform and checking drift.
 
 ```hcl
 looker_handoff = {
   connector_id   = "your-apps-script-deployment-id"
-  gateway_origin = "https://your-console.example.org"
+  gateway_origin = "https://reports.example.org"
 }
 ```
 
-The public console proxies reporting requests to the private gateway with its service identity. Report authors need a scoped reporting key and a registered gateway URL. Owners initialize their first named account with the [administration guide](../../docs/administration.md). [Generic connector packaging](../../docs/looker-studio.md#use-a-gateway-url-and-reporting-key)
+The public reporting service forwards requests to the private gateway with its service identity. Report authors need a scoped reporting key and a registered gateway URL. Owners initialize their first named account with the [administration guide](../../docs/administration.md). [Generic connector packaging](../../docs/looker-studio.md#use-a-gateway-url-and-reporting-key)
 
 The foundation stack creates an ascending MongoDB-compatible index on `orders.amount` for the [Explain example](../../docs/query.md#join-two-collections-and-inspect-an-execution-plan).
 

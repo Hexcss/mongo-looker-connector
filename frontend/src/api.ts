@@ -13,6 +13,11 @@ export type Token = {
 };
 export type Result = { fields: string[]; rows: (string | number | boolean | null)[][] };
 
+// Only the hosted launcher proxies the session endpoints. The legacy gcloud
+// launcher has no session cookie or logout page.
+export const hostedLoopback = /^mlc-hosted-[a-f0-9]{32}\.localhost$/.test(location.hostname);
+export const hostedSession = location.protocol === 'https:' || hostedLoopback;
+
 export function signInPath() {
   const hash = /^#(?:workspace\?draft=[a-f0-9]{64}|mcp)$/.test(location.hash) ? location.hash : '';
   return '/' + hash;
@@ -25,7 +30,7 @@ export async function api(path: string, method = 'GET', body?: string, signal?: 
     headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', 'X-MLC-Request': 'console' }
   });
   if (!response.ok) {
-    if (response.status === 401 && location.protocol === 'https:') location.replace(signInPath());
+    if (response.status === 401 && hostedSession) location.replace(signInPath());
     const failure = await response.json().catch(() => null);
     const error = failure?.error;
     const id = response.headers.get('X-Request-ID') || error?.requestId;

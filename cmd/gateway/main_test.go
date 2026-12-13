@@ -47,3 +47,23 @@ func TestMaintenanceUsesPrivateFiles(t *testing.T) {
 		failure(command+" failed", command)
 	}
 }
+
+func TestReportingCommandRequiresSplitProxy(t *testing.T) {
+	previous := os.Args
+	t.Cleanup(func() { os.Args = previous })
+	os.Args = []string{"gateway", "serve-reporting"}
+	t.Setenv("PORT", "invalid")
+	for _, tc := range []struct{ mode, upstream, standalone string }{
+		{"", "https://gateway.run.app", ""},
+		{"admin", "https://gateway.run.app", ""},
+		{"reporting", "", ""},
+		{"reporting", "https://gateway.run.app", "http://localhost"},
+	} {
+		t.Setenv("MLC_HOSTED_MODE", tc.mode)
+		t.Setenv("MLC_HOSTED_GATEWAY", tc.upstream)
+		t.Setenv("MLC_STANDALONE_UPSTREAM", tc.standalone)
+		if err := run(context.Background()); err == nil || !strings.Contains(err.Error(), "reporting-only") {
+			t.Fatalf("unsafe proxy startup: %v", err)
+		}
+	}
+}

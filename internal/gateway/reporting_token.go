@@ -91,6 +91,7 @@ func (s *Server) setReportingTokenExpiry(w http.ResponseWriter, r *http.Request)
 		controlError(w, err)
 		return
 	}
+	auditSuccess(r, r.PathValue("id"), "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -163,6 +164,11 @@ func (s *Server) createReportingToken(w http.ResponseWriter, r *http.Request, la
 	if err != nil {
 		controlError(w, err)
 		return
+	}
+	if replaces != "" {
+		auditSuccess(r, replaces, t.ID)
+	} else {
+		auditSuccess(r, t.ID, "")
 	}
 	reply(w, http.StatusCreated, map[string]any{"token": publicToken(t), "secret": secret})
 }
