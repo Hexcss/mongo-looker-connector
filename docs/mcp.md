@@ -9,6 +9,10 @@ A workspace owner can connect Claude Code, Codex or a Streamable HTTP MCP client
 3. For an agent working on physical collections, optionally enable saving drafts for review, publishing new datasets, or both. Leave both unchecked for discovery, queries and Explain alone.
 4. Copy the secret when it appears and set it as `MLC_MCP_TOKEN` in the environment of the client process. **Connect a client** provides configuration with your deployment's endpoint. Each agent or automation can use its own key.
 
+Each selection includes the `grantRevision` from the owner's list of connections or datasets. If the definition, source or allowed namespaces change during review, the gateway returns HTTP 409 (`approval_required`) without issuing a secret. Refresh the page and review the new scope before trying again.
+
+**Status** shows whether the key is active, paused, expired or revoked. **Grants** shows **Partial access** when only some grants still work and **Stale** when none match the current catalog. These warnings also appear while MCP is paused. Review the current definitions, issue a replacement with the intended grants, update the client and revoke the previous key.
+
 **Edit expiration** changes the deadline of an active key. **Revoke** permanently ends that key's access. Disabling MCP pauses all keys. After re-enabling, only unexpired, unrevoked keys work. The gateway checks each incoming request, including requests from an already connected client. Revoking a publisher key ends future operations. Datasets already published remain in the workspace with their own reporting grants.
 
 ## Connect a client
@@ -53,7 +57,7 @@ For a sandbox key granted `demo / mlc-sandbox / orders`, try asking the agent:
 | `save_query_draft` | Save a pipeline and return a review link. An editor or owner can open it in the workspace, preview, edit or publish. Requires the draft permission. |
 | `publish_dataset` | Validate a pipeline and its selected output fields against the source, then create a managed dataset. Requires the publishing permission. A configured Looker Studio connector supplies a data-source setup link. |
 
-Each MCP key can keep 10 open drafts. The workspace holds up to 50. New drafts expire 30 days after creation. Retrying the same save returns its original ID and expiration. When a limit is reached, an editor or owner can free a slot with **Pipeline workspace → Recent agent drafts → Discard draft**, including after a source has been rotated or removed. The list shows the creating key's public ID and expiration. Drafts created before v0.11.1 count toward the workspace limit and remain available until discarded.
+Each MCP key can keep 10 open drafts. The workspace holds up to 50. New drafts expire 30 days after creation. The first save and identical retries return only `id` and `reviewUrl`. A retry keeps the original ID and expiration while the draft exists. When a limit is reached, an editor or owner can free a slot with **Pipeline workspace → Recent agent drafts → Discard draft**, including after a source has been rotated or removed. The list shows each draft’s expiration and the public ID of the key that created it. Drafts created before v0.11.1 count toward the workspace limit and remain available until discarded.
 
 For example, the arguments for `publish_dataset` could be:
 

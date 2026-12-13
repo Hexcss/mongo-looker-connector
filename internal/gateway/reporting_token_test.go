@@ -124,7 +124,12 @@ func TestReportingAdminRotation(t *testing.T) {
 	}
 	f.dataset = control.Dataset{ID: "sales", ConnectionID: "demo", Database: "analytics", Collection: "orders", SourceGeneration: s.connections["demo"].generation, Revision: "v1", Pipeline: []byte("[]"), Fields: []engine.Field{{Name: "amount", Type: "NUMBER"}, {Name: "region", Type: "TEXT"}}}
 	const scopes = `[{"connectionId":"demo","database":"analytics","collection":"orders"},{"datasetId":"sales","fields":["amount","region"]}]`
-	const original = `{"label":"Reports","grants":` + scopes + `}`
+	c, err := s.record(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewed := strings.NewReplacer(`"connectionId":`, `"grantRevision":"`+sourceGrantRevision(c)+`","connectionId":`, `"datasetId":`, `"grantRevision":"`+datasetGrantRevision(c, f.dataset)+`","datasetId":`).Replace(scopes)
+	original := `{"label":"Reports","grants":` + reviewed + `}`
 	request("POST", "", original, 201)
 	if f.issued.ExpiresAt != nil {
 		t.Fatal("legacy creation must allow no expiry")
