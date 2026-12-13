@@ -26,6 +26,7 @@ from reviewed_grants import reviewed_grants
 SELFHOST = ROOT / 'deploy/selfhost'
 CURRENT = (ROOT / 'VERSION').read_text().strip()
 PREVIOUS = '0.16.1'
+SPLIT_PREVIOUS = '0.17.0'
 MONGO = (ROOT / 'tests/local/Dockerfile').read_text().split()[1]
 OWNER = 'owner@example.invalid'
 HANDOFF = {'MLC_LOOKER_CONNECTOR_ID': 'fixture-connector', 'MLC_LOOKER_GATEWAY_ORIGIN': 'https://reports.example.invalid'}
@@ -63,6 +64,12 @@ def fixture(directory, cleanup, *, image=MONGO, seed=None):
     """ + seed + """
         sales.createUser({user: 'reader', pwd: require('fs').readFileSync('/seed/password','utf8'), roles: ['read']});
     """)
+    source = start_seeded_source(directory, cleanup, image=image)
+    return source, cert, f'mongodb://reader:{password}@orders-db:27017/sales?tls=true&directConnection=true'
+
+
+def start_seeded_source(directory, cleanup, *, image=MONGO):
+    """Create a fresh in-memory source from a fixture's independent TLS and seed files."""
     uid, gid = os.getuid(), os.getgid()
     source = docker('run', '--rm', '--detach', '--user', f'{uid}:{gid}', '--tmpfs', f'/data/db:uid={uid},gid={gid}',
                     '-v', f'{directory}:/seed:ro,Z', '--entrypoint', 'mongod', image, '--bind_ip_all', '--auth',
@@ -79,7 +86,7 @@ def fixture(directory, cleanup, *, image=MONGO, seed=None):
                 raise
             time.sleep(1)
     docker(*shell, '--file', '/seed/seed.js')
-    return source, cert, f'mongodb://reader:{password}@orders-db:27017/sales?tls=true&directConnection=true'
+    return source
 
 
 def request(port, method, path, body=None, expected=200, cache=None, **headers):
@@ -189,10 +196,10 @@ class Installation:
         return self.admin('workspace/open', {'id': name, 'connectionId': 'shop', 'database': 'sales',
                                              'collection': 'orders', 'pipeline': PIPELINE}, 201)
 
-    def install(self, archive, source, cert, uri, previous=False):
-        self.combined = previous
+    def install(self, archive, source, cert, uri, version=CURRENT):
+        self.combined = version == PREVIOUS
         ports = self.ports
-        if self.installer != SELFHOST:
+        if self.combined and self.installer != SELFHOST:
             # Exercise the actual old installer on what will become the public listener.
             self.private = self.console
             self.console = self.reporting
@@ -360,13 +367,13 @@ def assert_closed(port):
         assert probe.connect_ex(('127.0.0.1', port)) != 0, 'Legacy public listener is still serving'
 
 
-def upgrade_and_rollback(legacy, archive, source, copy):
+def upgrade_and_rollback(legacy, previous, archive, source, copy):
     backup = legacy.state.parent / 'before-upgrade.tar.gz'
     private = legacy.state.parent / 'before-upgrade-state'
     legacy.run('backup', '--backup', backup, '--state-backup', private)
     assert backup.stat().st_size > 0 and (private / 'snapshot.json').is_file()
-    legacy.verify(PREVIOUS)
-    migration = legacy.installer != SELFHOST
+    legacy.verify(previous)
+    migration = legacy.combined and legacy.installer != SELFHOST
     legacy.installer = SELFHOST
     if migration:
         assert json.loads((private / 'snapshot.json').read_text())['server'] == 'db version v7.0.25'
@@ -405,16 +412,21 @@ os.execv(os.environ['REAL_DOCKER'], sys.argv)
                           '--filter', 'label=com.docker.compose.service=console')
     else:
         assert docker('inspect', '--format', '{{.Image}}', legacy.service('console')) == old
-    assert_closed(legacy.reporting)
+    if legacy.combined:
+        assert_closed(legacy.reporting)
+    else:
+        assert docker('inspect', '--format', '{{.Image}}', legacy.service('reporting')) == old
+        request(legacy.reporting, 'GET', '/api/v1/admin/me', expected=404, Cookie=legacy.session)
     legacy.run('upgrade', '--archive', archive)
     assert not (legacy.state / 'pending.json').exists()
     legacy.verify(CURRENT)
     legacy.run('rollback')
-    legacy.verify(PREVIOUS)
-    assert_closed(legacy.reporting)
+    legacy.verify(previous)
+    if legacy.combined:
+        assert_closed(legacy.reporting)
     legacy.run('upgrade', '--archive', archive)
     legacy.verify(CURRENT)
-    print(f'PASS v{PREVIOUS} backup, interrupted v{CURRENT} upgrade, retry and rollback with original users, '
+    print(f'PASS v{previous} backup, interrupted v{CURRENT} upgrade, retry and rollback with original users, '
           'roles, grants, pipeline and report', flush=True)
 
 
@@ -425,13 +437,16 @@ def main():
     parser.add_argument('candidate', type=Path, help=f'v{CURRENT} Docker save archive with adjacent SHA256SUMS')
     parser.add_argument('previous', type=Path, help=f'v{PREVIOUS} archive with adjacent SHA256SUMS')
     parser.add_argument('--previous-installer', type=Path, help='Trusted v0.16.1 deploy/selfhost directory')
+    parser.add_argument('--split-previous', type=Path, help=f'v{SPLIT_PREVIOUS} archive with adjacent SHA256SUMS')
+    parser.add_argument('--split-installer', type=Path, help=f'Trusted v{SPLIT_PREVIOUS} deploy/selfhost directory')
     args = parser.parse_args()
+    if bool(args.split_previous) != bool(args.split_installer):
+        parser.error('Supply --split-previous and --split-installer together.')
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='mlc-selfhost-') as tmp, ExitStack() as cleanup:
         root = Path(tmp)
         live = Installation(root / 'live', cleanup)
         restored = Installation(root / 'restored', cleanup)
-        legacy = Installation(root / 'legacy', cleanup)
         source, cert, uri = fixture(root / 'fixture', cleanup)
         live.install(args.candidate, source, cert, uri)
         live.verify(CURRENT)
@@ -441,11 +456,18 @@ def main():
         live.verify(CURRENT)
         print('PASS release install, TLS read-only source, publication, field limits and restart with handoff', flush=True)
         recover_and_restore(live, restored, args.candidate, source)
-        if args.previous_installer:
-            legacy.installer = args.previous_installer.resolve()
-        legacy.install(args.previous, source, cert, uri, previous=True)
-        legacy.verify(PREVIOUS)
-        upgrade_and_rollback(legacy, args.candidate, source, Installation(root / 'copy', cleanup))
+        releases = [(PREVIOUS, args.previous, args.previous_installer)]
+        if args.split_previous:
+            releases.append((SPLIT_PREVIOUS, args.split_previous, args.split_installer))
+        for previous, archive, installer in releases:
+            directory = root / previous
+            directory.mkdir()
+            legacy = Installation(directory / 'legacy', cleanup)
+            if installer:
+                legacy.installer = installer.resolve()
+            legacy.install(archive, source, cert, uri, version=previous)
+            legacy.verify(previous)
+            upgrade_and_rollback(legacy, previous, args.candidate, source, Installation(directory / 'copy', cleanup))
 
 
 if __name__ == '__main__':
