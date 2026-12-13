@@ -1,0 +1,127 @@
+"""Offline checks for exact results, rejection handling and synchronized sampling."""
+from contextlib import ExitStack, redirect_stdout
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+from threading import Barrier, Thread
+from unittest import TestCase
+from unittest.mock import patch
+
+import capacity as c
+from sales_report import DATASET, expected_rows
+
+
+class MeasurementTests(TestCase):
+    def test_accuracy_requires_every_field_row_and_cent(self):
+        expected = {"fields": ["orders", "revenueEUR"], "rows": [[1, 362], [2, 716]]}
+        for fields, rows in ((["revenueEUR", "orders"], [[1, 3.62], [2, 7.16]]),
+                             (expected["fields"], [[2, 7.16], [1, 3.62]]),
+                             (expected["fields"], [[1, 3.61], [2, 7.17]]),
+                             (expected["fields"], [[True, 3.62], [2, 7.16]]),
+                             (expected["fields"], [[1, 3.62]])):
+            raw = json.dumps({"fields": fields, "rows": rows}).encode()
+            self.assertEqual(c.classify(200, "MISS", raw, expected, "MISS"), "mismatch")
+        raw = b'{"fields":["orders","revenueEUR"],"rows":[[1,3.62],[2,7.16]]}'
+        self.assertEqual(c.classify(200, "MISS", raw, expected, "MISS"), "ok")
+        self.assertEqual(c.classify(200, "HIT", raw, expected, "MISS"), "cache_error")
+
+    def test_denial_is_not_a_timeout_or_unrelated_error(self):
+        denied = b'{"error":{"code":"invalid_request"}}'
+        self.assertEqual(c.classify(400, None, denied, None, None), "denied")
+        self.assertEqual(c.classify(429, None, b"", {}, None), "rejected")
+        self.assertEqual(c.classify(504, None, b"", {}, None), "timeout")
+        for code, cache, body in [(400, "HIT", denied), (401, None, denied), (400, None, b'{}'),
+                                  (200, "HIT", b'{}'), (400, None, b'{"rows":[],"error":{"code":"invalid_request"}}')]:
+            self.assertNotEqual(c.classify(code, cache, body, None, None), "denied")
+
+    def test_summary_separates_errors_and_tracks_all_durations(self):
+        rows = [dict(ms=i, cache="MISS" if i <= 8 else "HIT", outcome="ok") for i in range(1, 17)]
+        rows += [dict(ms=i, cache=None, outcome=name)
+                 for i, name in enumerate(("timeout", "rejected", "mismatch", "denied"), 17)]
+        result = c.summary(rows)
+        self.assertEqual(result["median_ms"], 10.5)
+        self.assertEqual(result["p95_ms"], 19)
+        self.assertEqual(result["outcomes"], {"ok": 16, "timeout": 1, "rejected": 1, "mismatch": 1, "denied": 1})
+        self.assertEqual(result["cache"], {"HIT": 8, "MISS": 8})
+
+    def test_ledger_and_unjoined_comparison(self):
+        ledger = expected_rows()
+        cases = [(None, False, (360, 10_000, 152_401_536)), ("North", False, (90, 2_502, 38_129_926)),
+                 ("North", True, (15, 408, 6_221_517))]
+        for region, narrow, totals in cases:
+            body, expected = c.sales_case(ledger, DATASET, region, narrow)
+            rows = expected["rows"]
+            self.assertEqual((len(rows), sum(r[-2] for r in rows), sum(r[-1] for r in rows)), totals)
+            self.assertEqual(body["fields"], expected["fields"])
+            if narrow:
+                self.assertEqual(body["dateRange"]["endDate"], "2026-11-15")
+                self.assertEqual([x[0]["values"] for x in body["dimensionFilters"]], [["North"], ["web"]])
+        static, managed = [c.compare_definition("test", name) for name in ("demo", "managed")]
+        self.assertEqual(static["pipeline"], managed["pipeline"])
+        self.assertNotIn("$lookup", json.dumps(static["pipeline"]))
+        body, expected = c.sales_case(ledger, "test", "North")
+        self.assertNotIn("territory", body["fields"])
+        self.assertEqual(len(expected["rows"]), 90)
+        self.assertEqual(len(expected["rows"][0]), len(body["fields"]))
+
+    def test_overlapping_clients_and_redacted_output(self):
+        together = Barrier(4, timeout=4)
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                together.wait()
+                self.send_response(200)
+                self.send_header("X-MLC-Cache", "HIT")
+                self.send_header("X-Request-ID", "f" * 32 if self.headers["X-MLC-Token"] == "private-0"
+                                 else "private-id")
+                self.end_headers()
+                self.wfile.write(b'{"fields":["name"],"rows":[["private-row"]]}')
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        Thread(target=server.serve_forever, daemon=True).start()
+        log = io.StringIO()
+        jobs = [({"X-MLC-Token": f"private-{i}"}, {"source": "private-source"},
+                 {"fields": ["name"], "rows": [["private-row"]]}, "HIT") for i in range(4)]
+        with patch("capacity.http.client.HTTPSConnection", http.client.HTTPConnection), redirect_stdout(log):
+            sample = c.run_wave("127.0.0.1:" + str(server.server_port), "static", "repeat", 1, jobs)
+        self.assertNotIn("private", log.getvalue())
+        self.assertEqual([s["outcome"] for s in sample], ["ok"] * 4)
+        self.assertEqual([s["request_id"] for s in sample], ["f" * 32, None, None, None])
+        self.assertEqual(len(json.loads(log.getvalue())["samples"]), 4)
+
+    def test_failed_checks_still_revoke_and_check_each_reader(self):
+        grants = [dict(datasetId=DATASET, fields=["orders"])]
+        issued = [{"token": {"id": x * 32}, "secret": "reader-" + x} for x in "ab"]
+        with patch("capacity.request", side_effect=[*issued, None, None, None, None]) as request:
+            with self.assertRaisesRegex(RuntimeError, "test failed"), ExitStack() as cleanup:
+                for _ in range(2):
+                    c.issue(cleanup, "gateway", {}, "report", {}, grants)
+                raise RuntimeError("test failed")
+        for i, reader in enumerate(reversed(issued)):
+            delete, verify = request.call_args_list[2 + 2 * i:4 + 2 * i]
+            self.assertEqual(delete.args, ("gateway", "DELETE", c.ADMIN + "tokens/" + reader["token"]["id"],
+                                           {}, None, 204))
+            self.assertEqual(verify.args, ("report", "GET", "/api/v1/connections",
+                                           {"X-MLC-Token": reader["secret"]}, None, 401))
+
+    def test_slow_or_failed_readers_fail_the_run(self):
+        for observed in (dict(ms=2001, outcome="ok", cache="HIT"), dict(ms=41, outcome="timeout", cache=None)):
+            # An individual response is never dropped from the wave to improve latency.
+            with patch("capacity.run_wave", return_value=[observed] * 4), redirect_stdout(io.StringIO()):
+                passed = c.regional_run("sandbox", {"static": "a", "managed": "b"}, [{}] * 4)
+                self.assertFalse(passed)
+
+    def test_burst_needs_a_healthy_post_burst_read(self):
+        ok = dict(ms=1, outcome="ok", cache=None)
+        rejected = dict(ms=1, outcome="rejected", cache=None)
+        with patch("capacity.request", return_value={"status": "ready"}), redirect_stdout(io.StringIO()):
+            for trial, passed in (([ok], True), ([rejected], False), ([dict(ok, ms=6000)], False)):
+                with patch("capacity.run_wave", side_effect=[[ok] * 8 + [rejected] * 4, trial]):
+                    self.assertEqual(c.recovery_run("rehearsal", {}, {}), passed)
