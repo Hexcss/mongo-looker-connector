@@ -60,6 +60,7 @@ class ConsoleSessionTest(unittest.TestCase):
             self.assertEqual(self.local("/api/v1/admin/tokens", "POST", {**mutation, field: invalid}, "{}").status, 403)
         self.assertEqual(self.local("/api/v1/admin/tokens", "POST", session, "{}").status, 403)
         self.assertEqual(self.local("/unlisted", headers=session).status, 404)
+        self.assertEqual(self.local("/admin/other.woff2", headers=session).status, 404)
         self.mint.assert_not_called()
 
         with patch.object(console.http.client, "HTTPSConnection") as remote:
@@ -85,6 +86,10 @@ class ConsoleSessionTest(unittest.TestCase):
                 endpoint = "/api/v1/admin/" + path
                 self.assertEqual(self.local(endpoint, method, mutation, None if method == "GET" else "{}").status, 200)
                 self.assertEqual(conn.request.call_args.args, (method, endpoint))
+            for asset in ("/admin/mark.svg", "/admin/inter.woff2"):
+                self.assertEqual(self.local(asset).status, 403)
+                self.assertEqual(self.local(asset, headers=session).status, 200)
+                self.assertEqual(conn.request.call_args.args, ("GET", asset))
             result.status = 302
             self.assertEqual(self.local("/admin/", headers=session).status, 502)
             self.mint.assert_called_once()

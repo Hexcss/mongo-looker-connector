@@ -1,22 +1,104 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title data-i18n>Sign in · MongoDB Reporting</title><link rel="stylesheet" href="/login.css"><script defer src="/login.js"></script></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102d2b">
+  <title data-i18n>Sign in · MongoDB Reporting</title>
+  <link rel="icon" href="/admin/mark.svg">
+  <link rel="stylesheet" href="/login.css">
+  <script defer src="/login.js"></script>
+</head>
 <body>
-<header><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>MongoDB Reporting
-<div class="language"><label for="locale" data-i18n>Language</label><select id="locale"><option lang="en" value="en">English</option><option lang="es" value="es">Español</option></select></div></header>
-<main>
-<h1 data-i18n>Sign in to your workspace</h1>
-<p class="intro" data-i18n>Use the console account your team owner created for you.</p>
-<p id="status" role="status" aria-live="polite"></p>
-<section id="session" hidden><a href="/admin/" data-i18n>Continue to the console</a><button type="button" id="logout" class="quiet" data-i18n>Sign out</button></section>
-<form id="login" method="post" action="/session/login">
-<label for="email" data-i18n>Email address</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>
-<label for="password" data-i18n>Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
-<button type="submit" data-i18n>Sign in</button>
-</form>
-<details id="operator"><summary data-i18n>Operator access</summary><p data-i18n>For Google Cloud installations, open an operator session from the project checkout.</p>
-<pre>PROJECT_ID=your-project \
+  <div class="access">
+    <header>
+      <div class="brand"><img src="/admin/mark.svg" width="34" height="34" alt="">MongoDB Reporting</div>
+      <div class="language">
+        <label for="locale" data-i18n>Language</label>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg>
+        <select id="locale"><option lang="en" value="en">English</option><option lang="es" value="es">Español</option></select>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </div>
+    </header>
+    <main>
+      <h1 data-i18n>Sign in to your workspace</h1>
+      <p class="intro" data-i18n>Use the email and password your team gave you.</p>
+      <p id="status" role="status" aria-live="polite"></p>
+      <section id="session" hidden>
+        <a href="/admin/" data-i18n>Continue to the console</a>
+        <button type="button" id="logout" data-i18n>Sign out</button>
+      </section>
+      <form id="login" method="post" action="/session/login">
+        <label for="email" data-i18n>Email address</label>
+        <input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>
+        <label for="password" data-i18n>Password</label>
+        <div class="secret">
+          <input id="password" name="password" type="password" autocomplete="current-password" required>
+          <button type="button" id="reveal" aria-controls="password" aria-label="Show password" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 12Q12-4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/>
+              <path class="slash" d="M3 3l18 18"/>
+            </svg>
+          </button>
+        </div>
+        <button type="submit"><span data-i18n>Sign in</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+        </button>
+      </form>
+      <details id="operator">
+        <summary>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
+          <span data-i18n>Operator access</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <p data-i18n>For Google Cloud installations, open an operator session from the project checkout.</p>
+        <pre>PROJECT_ID=your-project \
 OPERATOR_ACCOUNT=your-email \
 python3 deploy/sandbox/hosted_console.py</pre>
-<p><span data-i18n>In Cloud Shell, add</span> <code>--print-url</code> <span data-i18n>and open the single-use link within five minutes.</span></p></details>
-</main></body></html>
+        <p><span data-i18n>In Cloud Shell, add</span> <code>--print-url</code> <span data-i18n>and open the single-use link within five minutes.</span></p>
+      </details>
+    </main>
+  </div>
+  <div class="artwork" aria-hidden="true">
+    <svg viewBox="0 0 760 940" preserveAspectRatio="xMidYMid slice" fill="none">
+      <defs>
+        <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+          <circle cx="20" cy="20" r="1" fill="#8fead1" opacity=".24"/>
+        </pattern>
+        <linearGradient id="depth" x2="0" y2="1">
+          <stop stop-color="#113f37"/><stop offset="1" stop-color="#0b2a28"/>
+        </linearGradient>
+        <linearGradient id="ink">
+          <stop stop-color="#249e82"/><stop offset=".46" stop-color="#afffc5"/><stop offset="1" stop-color="#3dccaf"/>
+        </linearGradient>
+        <g id="band">
+          <use href="#ridge"/><use href="#ridge" y="7"/><use href="#ridge" y="14"/><use href="#ridge" y="21"/>
+          <use href="#ridge" y="28"/><use href="#ridge" y="35"/><use href="#ridge" y="42"/><use href="#ridge" y="49"/>
+        </g>
+        <path id="ridge" d="M-250 80 C-115 80 38 245 170 245 S373 0 500 0 S700 199 999 158"/>
+        <g id="range">
+          <path fill="url(#depth)" d="M-250 80 C-115 80 38 245 170 245 S373 0 500 0 S700 199 999 158V970H-250Z"/>
+          <g stroke="url(#ink)" stroke-width="1.15">
+            <use href="#band"/><use href="#band" y="56" opacity=".92"/><use href="#band" y="112" opacity=".8"/>
+            <use href="#band" y="168" opacity=".66"/><use href="#band" y="224" opacity=".5"/>
+            <use href="#band" y="280" opacity=".38"/><use href="#band" y="336" opacity=".26"/>
+            <use href="#band" y="392" opacity=".16"/><use href="#band" y="448" opacity=".07"/>
+          </g>
+        </g>
+        <g id="point" stroke="#bcffd5">
+          <path d="M0-110V-8" stroke-dasharray="2 5"/>
+          <circle r="8" fill="#113330"/><circle r="3" fill="#bcffd5" stroke="none"/>
+        </g>
+      </defs>
+      <rect width="760" height="940" fill="url(#grid)"/>
+      <use href="#range" transform="translate(-60 144) skewY(9)" opacity=".42"/>
+      <use href="#range" transform="translate(740 274) scale(-1 1)"/>
+      <use href="#range" transform="translate(90 425) skewY(-6)"/>
+      <use href="#range" transform="translate(725 610) scale(-1 1) skewY(-4)" opacity=".88"/>
+      <use href="#point" x="240" y="274"/>
+      <use href="#point" x="590" y="372.45"/>
+      <use href="#point" x="225" y="575"/>
+    </svg>
+  </div>
+</body>
+</html>

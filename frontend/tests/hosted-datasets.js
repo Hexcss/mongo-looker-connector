@@ -31,7 +31,7 @@ export async function verifyDatasets(page, origin) {
     await dialog.getByLabel('Field name').nth(1).fill('amount');
     await dialog.getByLabel('Field type').nth(1).selectOption('NUMBER');
     await dialog.getByRole('button', { name: 'Publish dataset' }).click();
-    const edit = page.getByRole('button', { name: 'Edit ' + name });
+    const edit = page.getByRole('button', { name: 'Edit dataset ' + name });
     await edit.waitFor();
     await page.getByText('Preview rows', { exact: true }).click();
     await page.getByLabel('Equality filters').fill('{"amount":42}');
@@ -55,14 +55,14 @@ export async function verifyDatasets(page, origin) {
     assert.equal((await list('tokens')).find(item => item.id === token.id).revoked, true);
 
     await datasets.click();
-    await page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button').filter({ has: page.getByText(name, { exact: true }) }).click();
     await edit.click();
     await dialog.getByLabel('Saved pipeline').fill('[{"$sort":{"amount":-1}}]');
     await dialog.getByRole('button', { name: 'Republish dataset' }).click();
     await dialog.waitFor({ state: 'hidden' });
     const updated = (await list('datasets')).find(dataset => dataset.id === name);
     assert.deepEqual(updated.pipeline, [{ $sort: { amount: -1 } }]);
-    await page.getByRole('button', { name: 'Delete ' + name }).click();
+    await page.getByRole('button', { name: 'Delete dataset ' + name }).click();
     await dialog.getByRole('button', { name: 'Delete dataset' }).click();
     await page.getByText('Deleted ' + name + '.', { exact: true }).waitFor();
     assert.ok(!(await list('datasets')).some(dataset => dataset.id === name));
@@ -115,7 +115,7 @@ export async function verifyWorkbench(page, origin) {
     }
     const created = await handoff(() => dialog.getByRole('button', { name: 'Save and open' }).click());
     await page.getByRole('link', { name: 'Datasets', exact: true }).click();
-    await page.getByRole('button', { name: id, exact: true }).click();
+    await page.getByRole('button').filter({ has: page.getByText(id, { exact: true }) }).click();
     const reopened = await handoff(() => page.getByRole('button', { name: 'Open in Looker Studio' }).click());
     assert.equal(created, reopened);
     console.log('Verified typed output, publishing from the workbench, and reopening the managed dataset through the Looker Studio handoff.');

@@ -2,6 +2,25 @@
 
 The React and TypeScript console ships inside the Go binary at `/admin/`. Vite emits self-contained production assets into `internal/console/static`. The gateway and Docker builds work from a fresh checkout with only Go. The browser uses the same-origin administration endpoints through the private console launcher.
 
+## Design system
+
+The console uses Radix Themes with the light, jade and slate palettes. Inter, Lucide icons and the styles ship with the application. The hosted sign-in page uses native HTML with the same typography and identity so signing in does not require the console bundle.
+
+| Change | Source |
+| --- | --- |
+| Navigation, language, account and mobile drawer | [main.tsx](src/main.tsx) |
+| Buttons, status badges, error callouts, dialogs and icons | [ui.tsx](src/ui.tsx) |
+| Typography, spacing, surfaces and focus states | [style.css](src/style.css) |
+| Editor and preview layout | [workbench.css](src/workbench.css) |
+| Responsive team and key tables | [InventoryTable.tsx](src/InventoryTable.tsx) and [inventories.css](src/inventories.css) |
+| Sign-in and operator access | [Login page](../internal/hosted/login.html) and [styles](../internal/hosted/login.css) |
+
+Use the shared components for actions and feedback. Keep native controls for forms and preserve visible labels in their accessible names. Add Spanish strings to [es.json](src/es.json) or the sign-in dictionary for new copy. Keep focus visible and test long names in both languages.
+
+The [vector mark](../connector/icon.svg) builds to `/admin/mark.svg`. Render it as a 40 × 40 transparent [PNG](../connector/icon.png) for the Looker Studio manifest. Pin the manifest to the commit containing the export. Only the mark and Inter font are served from the console asset directory before sign-in.
+
+The browser suite includes keyboard checks, preservation of unsaved edits, mobile navigation, responsive layouts and axe-core checks on the login, workspace, admin screens and connection form. Use the [workspace screenshot](../docs/images/pipeline-workspace.png) as a visual reference. Use synthetic data for screenshots.
+
 ## Change the interface
 
 Use Node 22.12 or newer and run these commands from the repository root.

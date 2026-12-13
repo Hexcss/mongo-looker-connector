@@ -4,7 +4,8 @@ const spanish = {
   'Sign in · MongoDB Reporting': 'Iniciar sesión · MongoDB Reporting',
   'Language': 'Idioma',
   'Sign in to your workspace': 'Inicia sesión en tu espacio de trabajo',
-  'Use the console account your team owner created for you.': 'Usa la cuenta de la consola que creó el propietario de tu equipo.',
+  'Use the email and password your team gave you.': 'Usa el correo y la contraseña que te dio tu equipo.',
+  'Show password': 'Mostrar contraseña',
   'Continue to the console': 'Ir a la consola',
   'Sign out': 'Cerrar sesión',
   'Email address': 'Correo electrónico',
@@ -50,6 +51,14 @@ function updateInput(input) {
   if (input.validity.valueMissing) input.setCustomValidity(translate(input.type === 'email' ? 'Enter an email address.' : 'Enter your password.'));
   else if (input.validity.typeMismatch) input.setCustomValidity(translate('Enter a valid email address.'));
 }
+const password = document.getElementById('password');
+const reveal = document.getElementById('reveal');
+function revealPassword(visible) {
+  password.type = visible ? 'text' : 'password';
+  reveal.setAttribute('aria-pressed', String(visible));
+}
+reveal.addEventListener('click', () => revealPassword(password.type === 'password'));
+window.addEventListener('pagehide', () => revealPassword(false));
 const inputs = document.querySelectorAll('#login input');
 for (const input of inputs) {
   input.addEventListener('input', () => input.setCustomValidity(''));
@@ -58,6 +67,7 @@ for (const input of inputs) {
 function renderLanguage() {
   document.documentElement.lang = language;
   picker.value = language;
+  reveal.setAttribute('aria-label', translate('Show password'));
   for (const [node, source] of labels) node.textContent = translate(source);
   for (const input of inputs) input.setCustomValidity('');
   renderStatus();
@@ -108,7 +118,8 @@ document.getElementById('logout').addEventListener('click', async event => {
 document.getElementById('login').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
-  const button = form.querySelector('button');
+  const button = form.querySelector('button[type=submit]');
+  revealPassword(false);
   button.disabled = true;
   showStatus('');
   try {
