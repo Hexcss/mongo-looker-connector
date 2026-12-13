@@ -61,6 +61,8 @@ python3 -B tests/selfhost_capacity.py "$archive" | tee "$WORK/local.jsonl"
 | Private rehearsal | IAM-protected gateway and a temporary managed connection to the orders database. The regional rollup excludes the second database and territory column. |
 | Standalone | Loopback reporting proxy, fresh native MongoDB TLS source, 10,000 seeded orders and a cross-database join to four regions |
 
+For the two managed runs, require one gateway instance and 488 matching gateway log entries, each showing an active pool and completed handshakes. Allow at most eight new connections between the first and last observed counters. This allows two waves of four readers for warm-up and reconnection. It excludes connections created before the first sample. The standalone runner checks this automatically. Run `capacity_resources.py` on the private JSONL to complete the cloud check. The public sustained workload measures a static source.
+
 Wait for `finish` with `passed: true` and exit code zero. Teardown verifies key revocation. Keep evidence private. Use the resource summary below for the two cloud runs. These are paced API checks. Use [the viewer procedure](sales-benchmark.md#concurrent-filter-changes) for browser render times and separate Google identities.
 
 ## Optional isolated burst

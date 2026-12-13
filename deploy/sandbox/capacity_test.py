@@ -35,8 +35,10 @@ class MeasurementTests(TestCase):
             for outcome, ms in (("mismatch", 20), ("ok", 6100)):
                 wave.reset_mock()
                 wave.return_value = [dict(outcome=outcome, ms=ms, cache="MISS")] * 4
+                observations = []
                 with patch("capacity.monotonic", side_effect=[0, 0, 7, 7, 7]), patch("capacity.sleep"):
-                    self.assertFalse(c.sustained_run("test", [{}] * 4))
+                    self.assertFalse(c.sustained_run("test", [{}] * 4, observations=observations))
+                self.assertEqual(observations, wave.return_value * wave.call_count)
                 self.assertLessEqual(wave.call_count, 2)
 
     def test_sustained_private_profile_cleans_up_only_its_managed_fixture(self):

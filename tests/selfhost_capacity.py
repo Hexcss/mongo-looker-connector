@@ -11,6 +11,7 @@ import tempfile
 
 import selfhost_smoke as local
 import capacity
+import capacity_resources
 from benchmark_seed import ORDER_COUNT, order
 from reference_seed import REGIONS
 from reviewed_grants import reviewed_grants
@@ -59,8 +60,18 @@ def measure(archive):
         if len({r["X-MLC-Token"] for r in readers}) != 4:
             raise RuntimeError("Expected distinct keys.")
         capacity.emit("start", profile="standalone", version=build["version"], revision=build["revision"])
-        return capacity.sustained_run(f"127.0.0.1:{instance.reporting}", readers,
-                                      connection_factory=http.client.HTTPConnection)
+        observations = []
+        if not capacity.sustained_run(f"127.0.0.1:{instance.reporting}", readers,
+                                      connection_factory=http.client.HTTPConnection, observations=observations):
+            return False
+        logs = local.docker("logs", instance.service("gateway")).splitlines()
+        try:
+            metrics = capacity_resources.managed_reuse(observations, (json.loads(line) for line in logs))
+        except capacity_resources.EvidenceError as exc:
+            capacity.emit("failure", profile="standalone", reason=str(exc))
+            return False
+        capacity.emit("source_pools", profile="standalone", managed=metrics)
+        return True
 
 
 if __name__ == "__main__":

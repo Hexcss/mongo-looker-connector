@@ -54,6 +54,17 @@ class RehearsalTest(unittest.TestCase):
         with self.assertRaises(drill.DrillError):
             self.target.service(self.service, drill.GATEWAY, False)
 
+    def test_outage_requires_both_the_designated_database_and_the_explicit_switch(self):
+        env = self.service["spec"]["template"]["spec"]["containers"][0]["env"]
+        env.append({"name": "MLC_REHEARSAL_CATALOG_OUTAGE", "value": "true"})
+        with self.assertRaises(drill.DrillError):
+            self.target.service(self.service, drill.GATEWAY, False)
+        env[0]["value"] = "mlc-rehearsal-unavailable"
+        self.target.service(self.service, drill.GATEWAY, True)
+        env.pop()
+        with self.assertRaises(drill.DrillError):
+            self.target.service(self.service, drill.GATEWAY, True)
+
     def test_restore_cannot_replace_document_and_updates_the_retired_pin(self):
         prefix = "projects/example-project/secrets/mlc-rehearsal-secrets/versions/"
         fields = {"revision": {"stringValue": "one"}, "credentialVersion": {"stringValue": prefix + "3"}}

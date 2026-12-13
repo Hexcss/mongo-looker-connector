@@ -276,20 +276,7 @@ func (s *Server) openRecord(ctx context.Context, meta control.Connection, visibl
 		c.databases = visible
 		return c, func() {}, nil
 	}
-	uri, err := s.admin.store.URI(ctx, meta)
-	if err != nil {
-		return connection{}, nil, err
-	}
-	// Request-owned pools never retain a retired credential across revisions.
-	c, err := openConnection(uri, visible, &s.pools.Managed)
-	if err != nil {
-		return connection{}, nil, err
-	}
-	return c, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = c.client.Disconnect(ctx)
-	}, nil
+	return s.openManaged(ctx, meta, visible)
 }
 
 func controlError(w http.ResponseWriter, err error) {

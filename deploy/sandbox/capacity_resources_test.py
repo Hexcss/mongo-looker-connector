@@ -34,14 +34,32 @@ def build():
     return events, logs
 
 
+def sustained():
+    events = [{"event": "start", "utc": stamp(0), "profile": "rehearsal-sustained"}]
+    logs = []
+    for i in range(122):
+        samples = []
+        for j in range(4):
+            sample = {"request_id": f"{4*i+j:032x}", "status": 200, "outcome": "ok",
+                      "cache": "HIT" if i % 2 else "MISS"}
+            samples.append(sample)
+            pool = {"created": 4, "ready": 4, "open": 4, "peak": 4}
+            logs.append({"resource": {"labels": {"service_name": "mlc-rehearsal-gateway", "location": "europe-west1",
+                                                 "revision_name": "mlc-rehearsal-gateway-00001-aaa"}},
+                         "labels": {"instanceId": "private-id"}, "timestamp": stamp(1 + i * 3).replace("Z", f".{j}00Z"),
+                         "jsonPayload": {"request_id": sample["request_id"], "cache": sample["cache"],
+                                         "status": 200, "route": "POST /api/v1/query", "service": "gateway",
+                                         "source_pools": {"static": dict(pool), "managed": pool}}})
+        events.append({"event": "wave", "profile": "sustained", "phase": "repeat" if i % 2 else "first",
+                       "wave": i // 2 + 1, "overlap_ms": 40, "samples": samples})
+    events.append({"event": "finish", "utc": stamp(370), "passed": True})
+    return events, logs
+
+
 class ResourceTest(unittest.TestCase):
     def test_sustained_requires_every_paired_wave_and_batches_logs(self):
-        events = [{"event": "start", "utc": stamp(0), "profile": "sustained"}]
-        for i in range(122):
-            events.append({"event": "wave", "profile": "sustained", "phase": "repeat" if i % 2 else "first",
-                           "wave": i // 2 + 1, "overlap_ms": 40,
-                           "samples": [{"request_id": f"{4*i+j:032x}", "status": 200} for j in range(4)]})
-        events.append({"event": "finish", "utc": stamp(370), "passed": True})
+        events, _ = sustained()
+        events[0]["profile"] = "sustained"
         run = c.workload(events)
         self.assertEqual(len(run["ids"]), 488)
         self.assertEqual(run["service"], "mlc-sandbox")
@@ -66,6 +84,65 @@ class ResourceTest(unittest.TestCase):
         self.assertEqual(result["managed"]["peak_per_instance"], 4)
         self.assertEqual(result["static"]["open_last_sum"], 4)
         self.assertNotIn("private-", json.dumps(result))
+
+    def test_sustained_private_workload_requires_bounded_managed_reuse(self):
+        events, logs = sustained()
+        run = c.workload(events)
+        last = logs[-1]["jsonPayload"]["source_pools"]["managed"]
+        # Cloud Logging represents jsonPayload numbers as doubles.
+        last.update(created=12.0, ready=12.0)
+        result = c.pools(run, list(reversed(logs)), "europe-west1")
+        self.assertEqual(result["managed"]["created_delta"], 8)
+        self.assertEqual(result["managed"]["ready_last"], 12)
+        last.update(created=13, ready=13)
+        with self.assertRaises(c.EvidenceError):
+            c.pools(run, logs, "europe-west1")
+
+    def test_standalone_correlates_only_measured_queries(self):
+        events, logs = sustained()
+        samples = [s for wave in events[1:-1] for s in wave["samples"]]
+        payloads = [{"request_id": "unrelated"}] + [log["jsonPayload"] for log in logs]
+        self.assertEqual(c.managed_reuse(samples, payloads)["created_delta"], 0)
+        for invalid in (payloads[:-1], payloads + payloads[-1:]):
+            with self.assertRaises(c.EvidenceError):
+                c.managed_reuse(samples, invalid)
+
+    def test_sustained_churn_silent_counters_and_unrelated_traffic_cannot_pass(self):
+        for problem in ("request_owned", "inactive", "not_ready", "invalid", "reset", "restart",
+                        "cache", "no_misses", "failed_run"):
+            events, logs = sustained()
+            if problem == "request_owned":
+                for i, log in enumerate(logs):
+                    count = 4 * (1 + i // 8)
+                    log["jsonPayload"]["source_pools"]["managed"].update(created=count, ready=count, open=0)
+            if problem == "inactive":
+                for log in logs:
+                    log["jsonPayload"]["source_pools"]["managed"].update(created=0, ready=0, peak=0, open=0)
+            if problem == "not_ready":
+                del logs[-1]["jsonPayload"]["source_pools"]["managed"]["ready"]
+            if problem == "invalid":
+                logs[-1]["jsonPayload"]["source_pools"]["managed"]["open"] = 1.5
+            if problem == "reset":
+                logs[-1]["jsonPayload"]["source_pools"]["managed"]["ready"] = 1
+            if problem == "restart":
+                logs[-1]["labels"]["instanceId"] = "replacement"
+            if problem == "cache":
+                logs[-1]["jsonPayload"]["cache"] = "MISS"
+            if problem == "no_misses":
+                events[1]["samples"][0]["cache"] = logs[0]["jsonPayload"]["cache"] = "HIT"
+            if problem == "failed_run":
+                events[-1]["passed"] = False
+            with self.subTest(problem=problem), self.assertRaises(c.EvidenceError):
+                c.pools(c.workload(events), logs, "europe-west1")
+
+    def test_public_sustained_workload_has_no_managed_source_requirement(self):
+        events, logs = sustained()
+        events[0]["profile"] = "sustained"
+        for log in logs:
+            log["resource"]["labels"].update(service_name="mlc-sandbox", revision_name="mlc-sandbox-00001-aaa")
+            log["jsonPayload"]["source_pools"]["managed"].update(created=0, ready=0, peak=0, open=0)
+        result = c.pools(c.workload(events), logs, "europe-west1")
+        self.assertEqual(result["managed"]["open_last_sum"], 0)
 
     def test_missing_duplicated_mixed_and_reset_logs_fail_closed(self):
         for problem in ("missing", "extra", "revision", "reset", "id"):

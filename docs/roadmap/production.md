@@ -92,7 +92,9 @@ Repeat the access and delivery checks with the production identity provider, dat
 
 ## v1.0.0-rc.1 Independent verification
 
-[Candidate measurements, test boundaries and owners](rc1.md)
+[Baseline measurements, test boundaries and owners](rc1.md) · [v1.0.0-rc.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.1) with the final staging evidence
+
+The prerelease is for independent testing. Before promotion, verify the first authenticated operation on a fresh Firestore deployment, repeat the sustained and recovery tests on the staging digest, and check [managed connection growth](../capacity.md#sustained-filtering) against the original 240. The remaining operator and organization checks gate general availability.
 
 - [x] Run [sustained concurrent API filters](../capacity.md#sustained-filtering) on synthetic fixtures. Record timings and cache accuracy separately from browser rendering.
 - [x] Rehearse losing the standalone catalog and private state on a disposable host installation. Restore to a new volume and compare scoped connector results and revoked credentials.
