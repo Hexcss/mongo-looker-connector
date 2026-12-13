@@ -18,7 +18,7 @@ func TestCatalogStartupWaitsForStableAccessAfterProvisioning(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		var attempts int
-		err := waitForCatalog(t.Context(), func(ctx context.Context) error {
+		err := waitForAccess(t.Context(), "catalog", func(ctx context.Context) error {
 			attempts++
 			deadline, ok := ctx.Deadline()
 			if !ok || time.Until(deadline) > 5*time.Second {
@@ -28,13 +28,13 @@ func TestCatalogStartupWaitsForStableAccessAfterProvisioning(t *testing.T) {
 			case 1:
 				<-ctx.Done()
 				return ctx.Err()
-			case 2, 4:
+			case 2, 7:
 				return status.Error(codes.PermissionDenied, "waiting for access")
 			default:
 				return nil
 			}
 		})
-		if err != nil || attempts != 6 || time.Since(start) < 10*time.Second {
+		if err != nil || attempts != 14 || time.Since(start) < 58*time.Second {
 			t.Fatalf("unstable catalog accepted after %d attempts in %v: %v", attempts, time.Since(start), err)
 		}
 	})
@@ -44,7 +44,7 @@ func TestCatalogStartupFastPathAndCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		calls := 0
-		err := waitForCatalog(t.Context(), func(context.Context) error {
+		err := waitForAccess(t.Context(), "catalog", func(context.Context) error {
 			calls++
 			return nil
 		})
@@ -53,7 +53,7 @@ func TestCatalogStartupFastPathAndCancellation(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(100*time.Millisecond, cancel)
-		err = waitForCatalog(ctx, func(context.Context) error {
+		err = waitForAccess(ctx, "catalog", func(context.Context) error {
 			return errors.New("unavailable")
 		})
 		if !errors.Is(err, context.Canceled) || time.Since(start) != 100*time.Millisecond {
@@ -70,7 +70,7 @@ func TestCatalogStartupFailsClosedAndRedactsErrors(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		attempts := 0
-		err := waitForCatalog(t.Context(), func(context.Context) error {
+		err := waitForAccess(t.Context(), "catalog", func(context.Context) error {
 			attempts++
 			return status.Error(codes.PermissionDenied, "confidential")
 		})

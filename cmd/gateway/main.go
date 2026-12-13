@@ -94,6 +94,9 @@ func run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if err := waitForAccess(ctx, "gateway", proxy.CheckGateway); err != nil {
+			return err
+		}
 		handler = proxy
 	} else {
 		api, closeStore, err := openGateway(ctx)
@@ -177,7 +180,7 @@ func openGateway(ctx context.Context) (*gateway.Server, func(), error) {
 	// Cloud Run can route traffic as soon as the TCP listener opens. The
 	// Firestore client is lazy, so verify access before opening that listener.
 	if !outage {
-		if err := waitForCatalog(ctx, store.CheckStartup); err != nil {
+		if err := waitForAccess(ctx, "catalog", store.CheckStartup); err != nil {
 			closeStore()
 			return nil, nil, err
 		}

@@ -1,4 +1,5 @@
 mock_provider "google" {}
+mock_provider "time" {}
 
 override_data {
   target = data.terraform_remote_state.sandbox
@@ -24,6 +25,7 @@ run "demo_without_secrets" {
   assert {
     condition = (
       length(google_project_service.secret_manager) == 0 &&
+      length(time_sleep.catalog_grant) == 0 &&
       length(google_project_iam_custom_role.report_quota) == 0 &&
       length(google_project_iam_binding.report_quota) == 0 &&
       length(google_secret_manager_secret_iam_member.reader) == 0 &&
@@ -115,6 +117,7 @@ run "explicit_console_administrators" {
       google_firestore_database.metadata[0].database_edition == "STANDARD" &&
       google_firestore_database.metadata[0].type == "FIRESTORE_NATIVE" &&
       google_project_iam_member.metadata_writer[0].role == "roles/datastore.user" &&
+      time_sleep.catalog_grant[0].create_duration == "210s" &&
       google_project_iam_member.metadata_writer[0].condition[0].expression == "resource.name == 'projects/example-project/databases/mlc-admin-metadata'" &&
       google_project_iam_member.metadata_writer[0].member == "serviceAccount:gateway@example-project.iam.gserviceaccount.com" &&
       google_project_iam_custom_role.managed_versions[0].permissions == toset(["secretmanager.versions.access", "secretmanager.versions.add", "secretmanager.versions.destroy", "secretmanager.versions.list"]) &&
@@ -148,6 +151,7 @@ run "withhold_console_login" {
       length(google_cloud_run_v2_service_iam_binding.console_discovery) == 0 &&
       length(google_cloud_run_v2_service_iam_member.invoker) == 0 &&
       length(google_firestore_database.metadata) == 1 &&
+      length(time_sleep.catalog_grant) == 1 &&
       length(local.admin_env) == 5
     )
     error_message = "Revoking all console users must preserve the protected reporting mode and metadata."

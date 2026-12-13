@@ -32,6 +32,17 @@ resource "google_project_iam_member" "metadata_writer" {
   }
 }
 
+# Firestore can intermittently deny a newly granted writer. Wait once per
+# grant before starting Cloud Run, leaving ordinary image rollouts unaffected.
+resource "time_sleep" "catalog_grant" {
+  create_duration = "210s"
+  depends_on      = [google_project_iam_member.metadata_writer]
+
+  lifecycle {
+    replace_triggered_by = [google_project_iam_member.metadata_writer]
+  }
+}
+
 resource "google_secret_manager_secret_iam_member" "reader" {
   for_each  = toset([for c in var.connections : c.secret_id])
   project   = var.project_id

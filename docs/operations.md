@@ -37,9 +37,13 @@ Keep the underlying gateway IAM-private. The public transport returns 404 for th
 
 ## Firestore startup
 
-The gateway waits before listening for connections. It reads catalog settings and the audit retention policy, then creates and removes a unique probe document in one Firestore transaction. This needs write access and leaves no probe or audit entry. The first successful attempt allows a normal cold start. After a failure, the gateway requires two consecutive successes. Attempts have a five-second timeout with backoff up to eight seconds. The process exits if the check cannot finish within 210 seconds.
+Run `terraform init` with the updated provider lockfile before applying an admin-enabled Cloud Run stack. Terraform waits 210 seconds after first installing the catalog writer grant or replacing it. Existing installations also wait once on adoption. Later image-only deployments skip the wait. In a fresh sandbox, access still alternated between success and denial more than three minutes after provisioning began.
 
-For repeated `catalog startup pending` messages, inspect the logged status code, selected database and runtime identity's conditional writer grant. Check the serving revision before redirecting traffic. Verify `/ready`, an authenticated write, a scoped read and revocation. Startup retries apply only to the probe. Runtime readiness remains a read check and failed audit writes still block the operation.
+Before listening, the gateway reads catalog settings and the audit retention policy, then creates and removes a unique probe document in one Firestore transaction. This needs write access and leaves no probe or audit entry. The hosted admin and reporting proxies use their own service identity to check the private gateway's `/health` before listening. Neither probe redeems a ticket or runs a report.
+
+A healthy cold start needs one successful probe. After any failed attempt the service requires seven consecutive successes spaced five seconds apart. Each attempt has a five-second timeout, with exponential backoff up to eight seconds for failures. The process exits if startup verification exceeds 210 seconds. This budget is separate from Terraform's one-time wait.
+
+For repeated `startup pending` messages, inspect the logged status code and dependency. For `catalog`, check the selected database and the runtime identity's conditional writer grant. For `gateway`, check the proxy service account's invoker role and target URL. Verify the serving revision, `/ready`, a fresh login, an authenticated write, a scoped read and revocation before opening access. The service retries only the synthetic checks. Runtime readiness remains a read check and failed audit writes still block the operation.
 
 ## Monitor an installation
 

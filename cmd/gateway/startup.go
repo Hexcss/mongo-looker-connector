@@ -28,11 +28,11 @@ func rehearsalCatalogOutage(project, database, secret string) (bool, error) {
 
 // Only retry the synthetic check, never a request or an audit write. Leave
 // headroom under Cloud Run's four-minute startup limit for process startup.
-func waitForCatalog(parent context.Context, check func(context.Context) error) error {
+func waitForAccess(parent context.Context, dependency string, check func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(parent, 210*time.Second)
 	defer cancel()
 	delay := time.Second
-	confirm := false
+	successes := 0
 	for attempt := 1; ctx.Err() == nil; attempt++ {
 		probe, stop := context.WithTimeout(ctx, 5*time.Second)
 		err := check(probe)
@@ -40,23 +40,26 @@ func waitForCatalog(parent context.Context, check func(context.Context) error) e
 			err = probe.Err()
 		}
 		stop()
+		pause := delay
 		if err == nil {
-			// A normal cold start needs one probe. After an access failure,
-			// confirm recovery once more while IAM changes propagate.
-			if attempt == 1 || confirm {
+			// A single healthy cold-start probe is enough on established grants.
+			// New grants can alternate between allowed and denied for minutes.
+			// After any failure, require seven successes spanning at least 30s.
+			successes++
+			if attempt == 1 || successes == 7 {
 				return ctx.Err()
 			}
-			confirm = true
+			pause = 5 * time.Second
 			delay = time.Second
 		} else {
-			confirm = false
-			slog.Warn("catalog startup pending", "attempt", attempt, "code", status.Code(err).String())
+			successes = 0
+			delay = min(2*delay, 8*time.Second)
+			slog.Warn("startup pending", "dependency", dependency, "attempt", attempt, "code", status.Code(err).String())
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(delay):
-			delay = min(2*delay, 8*time.Second)
+		case <-time.After(pause):
 		}
 	}
-	return fmt.Errorf("administration catalog failed startup checks: %w", ctx.Err())
+	return fmt.Errorf("%s failed startup checks: %w", dependency, ctx.Err())
 }
