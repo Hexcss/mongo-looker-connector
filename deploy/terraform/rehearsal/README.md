@@ -16,9 +16,34 @@ drill=deploy/terraform/rehearsal
 "$tf" -chdir="$drill" output
 ```
 
-Check anonymous denial on both origins, then use an operator ID token for Cloud Run and mint a separate assertion for the returned `admin_email` and `admin_audience`. Use only synthetic connections and credentials here. Both the catalog and its Secret Manager versions are disposable.
+## Run the drill
 
-To simulate a catalog outage, repeat plan and apply with `TF_VAR_catalog_unavailable=true`. This redirects only the rehearsal gateway to an unavailable database. Verify the candidate's authenticated readiness endpoint returns HTTP 503. Set the flag back to `false`, apply and verify recovery. Change `TF_VAR_image_uri` for both services together, reapply, check the exact report results and revoked grants on the previous and candidate versions, then run `plan -detailed-exitcode`. Expect zero.
+The [verification script](../../sandbox/rehearsal.py) checks both service identities, images and traffic, requires anonymous denial, then uses a Google ID token for transport and a separate deployment-specific operator assertion. `check` signs in, ends the session, queries the two fixture orders with a five-minute collection grant, checks the exact rows and verifies revocation. Set `EXPECTED_REVISION` to check the release source commit too. Use only synthetic connections and credentials here.
+
+```bash
+set -o pipefail
+evidence=$(mktemp)
+export EXPECTED_VERSION=0.15.0
+python3 -B deploy/sandbox/rehearsal.py check | tee -a "$evidence"
+```
+
+Simulate a catalog outage by repeating the plan and apply with `export TF_VAR_catalog_unavailable=true`. This redirects only the rehearsal gateway to an unavailable database. Require HTTP 503 with the catalog-specific reason while the process remains healthy.
+
+```bash
+python3 -B deploy/sandbox/rehearsal.py outage | tee -a "$evidence"
+```
+
+Set `export TF_VAR_catalog_unavailable=false` and repeat the plan and apply. The following test requires permission to read and create Firestore documents in the rehearsal catalog and disable versions of the rehearsal secret.
+
+```bash
+python3 -B deploy/sandbox/rehearsal.py recover | tee -a "$evidence"
+```
+
+`recover` performs a **single-document restore**. It snapshots a new random managed connection in memory and removes it via the gateway to retire its pin. It [disables that version](https://docs.cloud.google.com/secret-manager/docs/reference/rest/v1/projects.secrets.versions/disable) in `mlc-rehearsal-secrets`, then [restores the document](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/patch) only if it remains absent. It verifies source failure, catalog readiness and the unrelated demo report. A revision-checked edit with a fresh URI creates a new pin. The script confirms access under a fresh grant and removes the scratch connection. It prints request IDs for correlation. Full database disaster recovery and cross-project data migration require separate tests.
+
+Change `TF_VAR_image_uri` for both services together to the v0.14.0 digest and set `EXPECTED_VERSION=0.14.0`. Update `EXPECTED_REVISION` if used, reapply, then rerun `check`. Repeat for the candidate, then run `plan -detailed-exitcode`. Expect zero.
+
+## Teardown
 
 After collecting evidence, verify the state prefix and inspect every deletion before applying the teardown plan. Only the rehearsal's services, identities, bindings, catalog and secret should be removed. The drill cannot restore credentials after teardown.
 
