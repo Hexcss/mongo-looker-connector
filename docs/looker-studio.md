@@ -25,6 +25,12 @@ Deploy the three generated files as a versioned Community Connector. Set the res
 2. Open the connector link and authorize the Google account your organization uses for reporting.
 3. Paste the reporting token into **Key** (**Clave** in Spanish) and submit. On the setup screen, select a published dataset or a MongoDB connection.
 
+## Replace a shared key
+
+The generic connector stores one reporting key per signed-in Google user and gateway for that connector. Make a list of the data sources using that combination. Ask the owner for a [replacement](administration.md#rotate-a-reporting-token) that covers all required grants.
+
+Reauthorize with the same gateway origin and the replacement key. Leave saved dataset IDs and queries unchanged. For each data source, refresh the report data and change a filter. Check a known total and verify that the gateway received a successful new query. With viewer credentials, repeat for each relevant viewer identity. Looker Studio can display results it fetched earlier even after a gateway key expires. Revoke the original only after verifying fresh reads.
+
 ## Use a published dataset
 
 Choose **Published datasets** and select the dataset your administrator shared. In Spanish, look for **Conjuntos de datos publicados**. Review the field count and names, then click **Connect**. A token for `order-amounts` might expose only `orderId`, while another token also exposes `sales`. To use a report date control, your token must include the relevant date field. [Managed dataset example](datasets.md)

@@ -1,16 +1,18 @@
 import { t } from './locale';
-import { Expiration, futureExpiry, localMinute } from './Expiration';
+import { defaultExpiry, EditExpiry, Expiration, ExpiryTime, futureExpiry, upcoming, useExpiryClock } from './Expiration';
 import { useState } from 'react';
 import { api, useList } from './api';
 import type { CollectionGrant, Connection, Dataset, DatasetGrant, Grant, Token } from './api';
 import { Button, ActionForm, Alert, Badge, Empty, Icon, Modal, PageHeading } from './ui';
 import { InventoryTable } from './InventoryTable';
+import { RotateToken } from './RotateToken';
 
 export function IssueToken({ items, close, issued, mcp = false }: { items: Connection[]; close: () => void; issued: (secret: string) => void; mcp?: boolean }) {
   const [label, setLabel] = useState('');
   const [allowDrafts, setAllowDrafts] = useState(false);
   const [allowPublish, setAllowPublish] = useState(false);
-  const [expires, setExpires] = useState(() => localMinute(new Date(Date.now() + 30 * 86400000)));
+  const [dated, setDated] = useState(mcp);
+  const [expires, setExpires] = useState(defaultExpiry);
   const [selected, setSelected] = useState<CollectionGrant[]>([]);
   const [datasetGrants, setDatasetGrants] = useState<DatasetGrant[]>([]);
   const datasets = useList<Dataset>('datasets', 0);
@@ -34,13 +36,14 @@ export function IssueToken({ items, close, issued, mcp = false }: { items: Conne
     if (!label.trim()) throw new Error(t('Enter a descriptive token label.'));
     const grants = [...selected, ...datasetGrants];
     if (!grants.length) throw new Error(t('Select a dataset field or a source collection.'));
-    const body = { label: label.trim(), grants, ...(mcp ? { expiresAt: futureExpiry(expires), allowDrafts, allowPublish } : {}) };
+    const body = { label: label.trim(), grants, ...(dated && { expiresAt: futureExpiry(expires) }), ...(mcp && { allowDrafts, allowPublish }) };
     const response = await api(mcp ? 'mcp/tokens' : 'tokens', 'POST', JSON.stringify(body));
     const { secret }: { secret: string } = await response.json();
     issued(secret);
   }}>
     <label>{mcp ? t("Key label") : t("Token label")}<input autoFocus required value={label} onChange={event => setLabel(event.target.value)} placeholder={mcp ? t("e.g. Sales query assistant") : t("e.g. Finance reporting")} /></label>
-    {mcp && <Expiration value={expires} change={setExpires} />}
+    {!mcp && <label className="check"><input type="checkbox" checked={dated} onChange={event => setDated(event.target.checked)} />{t('Set expiration')}</label>}
+    {dated && <Expiration value={expires} change={setExpires} />}
     <h3>{t("Dataset field access")}</h3>
     {datasets.error ? <Alert>{datasets.error}</Alert> : !datasets.list ? <p className="field-note" role="status">{t("Loading datasets…")}</p> :
       datasets.list.length === 0 ? <p className="field-note">{t("Published datasets will appear here.")}</p> : <div className="scope-picker">{datasets.list.map(dataset =>
@@ -63,10 +66,15 @@ export function IssueToken({ items, close, issued, mcp = false }: { items: Conne
   </ActionForm>;
 }
 
-export function Secret({ secret, close, mcp = false }: { secret: string; close: () => void; mcp?: boolean }) {
+export function Secret({ secret, close, mcp = false, original }: { secret: string; close: () => void; mcp?: boolean; original?: Token }) {
   const [status, setStatus] = useState('');
   return <Modal title={mcp ? t("MCP key issued") : t("Token issued")} close={close}><div className="form-fields"><p>{mcp ? t("Copy this key now and store it in your client’s secret store as MLC_MCP_TOKEN. Its value is shown once.") : t("Copy this token now and store it with your reporting client. Its value is shown once.")}</p>
     <label>{t("Token secret")}<textarea autoFocus readOnly autoComplete="off" spellCheck={false} rows={3} className="secret" value={secret} onFocus={event => event.target.select()} /></label>
+    {original && <div>
+      <h3>{t('Update Looker Studio')}</h3>
+      <p>{t('Reauthorize the connector with this token. It replaces the saved key for this gateway. Refresh each affected data source and check its charts before revoking the original token.')}</p>
+      <p className="hint">{t('Original token')} · <strong>{original.label}</strong> · <code>{original.id}</code></p>
+    </div>}
     {status && <p role="status">{status}</p>}</div>
     <footer className="form-actions"><Button variant="surface" color="gray" onClick={async () => {
       try { await navigator.clipboard.writeText(secret); setStatus(t('Copied to clipboard.')); }
@@ -78,32 +86,83 @@ export function GrantList({ grants }: { grants: Grant[] }) {
   return <details><summary>{grants.length} {grants.length === 1 ? t('grant') : t('grants')}</summary><ul className="grant-list">{grants.map(grant => <li key={JSON.stringify(grant)}><code>{'datasetId' in grant ? grant.datasetId + ' · ' + grant.fields.join(', ') : [grant.connectionId, grant.database, grant.collection].join(' / ')}</code></li>)}</ul></details>;
 }
 
+function RevokeToken({ token, replacements, close, revoked }: {
+  token: Token; replacements: Token[]; close: () => void; revoked: () => void
+}) {
+  const [verified, setVerified] = useState(false);
+  return <ActionForm title={t('Revoke token')} confirm={t('Revoke token')} danger close={close}
+    disabled={!!replacements.length && !verified} submit={async () => {
+      await api('tokens/' + encodeURIComponent(token.id), 'DELETE', '{}');
+      revoked();
+    }}>
+    <p>{t('Revoke ')}<strong>{token.label}</strong>{t('? Clients using this token will lose their granted access.')}</p>
+    <p className="field-note"><code>{token.id}</code></p>
+    {!!replacements.length && <>
+      <h3>{t('Replacement tokens')}</h3>
+      {replacements.map(item => <p key={item.id}>{item.label} · <code>{item.id}</code></p>)}
+      <label className="check"><input type="checkbox" checked={verified} onChange={event => setVerified(event.target.checked)} />
+        {t('I verified the replacement with every data source.')}</label>
+    </>}
+  </ActionForm>;
+}
+
+function AccessStatus({ token, expired }: { token: Token; expired: boolean }) {
+  if (token.revoked || expired) return <Badge>{token.revoked ? t('Revoked') : t('Expired')}</Badge>;
+  if (token.staleGrants?.length) return <>
+    <Badge>{token.staleGrants.length === token.grants.length ? t('Stale') : t('Partial access')}</Badge>
+    <small className="warning">{t('Rotate to review access')}</small>
+  </>;
+  return <Badge accent>{t('Active')}</Badge>;
+}
+
 export function Tokens({ items, refreshKey }: { items: Connection[]; refreshKey: number }) {
   const [updates, setUpdates] = useState(0);
   const refresh = () => setUpdates(count => count + 1);
   const { list, error } = useList<Token>('tokens', refreshKey + updates);
   const [issuing, setIssuing] = useState(false);
   const [revoking, setRevoking] = useState<Token | null>(null);
-  const [secret, setSecret] = useState('');
+  const [editing, setEditing] = useState<Token | null>(null);
+  const [rotating, setRotating] = useState<Token | null>(null);
+  const [issued, setIssued] = useState<{ secret: string; original?: Token } | null>(null);
   const [notice, setNotice] = useState('');
+  const now = useExpiryClock(list, upcoming);
+  const expiry = (token: Token) => token.expiresAt ? Date.parse(token.expiresAt) : Infinity;
+  const replacements = (token: Token) => list?.filter(item => item.replaces === token.id && !item.revoked && expiry(item) > now) ?? [];
+  function showSecret(secret: string) {
+    setIssued({ secret, original: rotating ?? undefined });
+    setIssuing(false); setRotating(null); setNotice(''); refresh();
+  }
   return <>
     <PageHeading title={t("Access tokens")} description={t("Grant reporting clients access to dataset fields or source collections.")} action={<Button disabled={!items.length} onClick={() => setIssuing(true)}><Icon name="plus" />{t("Issue token")}</Button>} />
     {notice && <p role="status" className="notice">{notice}</p>}
     {error && <Alert>{error}</Alert>}
     <section className="panel"><div className="panel-header"><h2>{t("Reporting tokens")}</h2>{list && <span className="counter">{list.length}</span>}</div>
       {list?.length ? <InventoryTable label={t('Reporting tokens')} items={list} columns={[
-        { label: 'Token', render: token => <>{token.label}<small><code>{token.id}</code></small></> },
+        { label: 'Token', render: token => <>{token.label}<small><code>{token.id}</code></small>
+          {token.replaces && <small>{t('Replaces')} <code>{token.replaces}</code></small>}
+        </> },
         { label: 'Reporting access', render: token => <GrantList grants={token.grants} /> },
         { label: 'Created', render: token => <time dateTime={token.createdAt}>{new Date(token.createdAt).toLocaleDateString(document.documentElement.lang, { day: 'numeric', month: 'short', year: 'numeric' })}</time> },
-        { label: 'Status', render: token => <Badge accent={!token.revoked}>{token.revoked ? t('Revoked') : t('Active')}</Badge> }
-      ]} actions={token => !token.revoked && <button className="danger-link" aria-label={t('Revoke ') + token.label} onClick={() => setRevoking(token)}>{t('Revoke')}</button>} />
+        { label: 'Expiration', render: token => <><ExpiryTime token={token} />
+          {!token.revoked && expiry(token) > now && expiry(token) <= now + upcoming && <small className="warning">{t('Expires within 7 days')}</small>}</> },
+        { label: 'Status', render: token => <AccessStatus token={token} expired={expiry(token) <= now} /> }
+      ]} actions={token => !token.revoked && <>
+        {expiry(token) > now && <>
+          <button className="text-button" aria-label={t('Rotate ') + token.label} onClick={() => setRotating(token)}>{t('Rotate')}</button>
+          <button className="text-button" aria-label={t('Edit expiration for ') + token.label} onClick={() => setEditing(token)}>{t('Edit expiration')}</button>
+        </>}
+        <button className="danger-link" aria-label={t('Revoke ') + token.label} onClick={() => setRevoking(token)}>{t('Revoke')}</button>
+      </>} />
         : list ? <Empty icon="key" title={t("No access tokens yet")}>{items.length ? t('Issue a token to connect a reporting client to dataset fields or collections.') : t('Add a connection before issuing a token.')}</Empty> : !error && <p className="loading" role="status">{t("Loading tokens…")}</p>}
     </section>
-    {issuing && <IssueToken items={items} close={() => setIssuing(false)} issued={value => { setSecret(value); setIssuing(false); setNotice(''); refresh(); }} />}
-    {secret && <Secret secret={secret} close={() => setSecret('')} />}
-    {revoking && <ActionForm title={t("Revoke token")} confirm={t("Revoke token")} danger close={() => setRevoking(null)} submit={async () => {
-      await api('tokens/' + encodeURIComponent(revoking.id), 'DELETE', '{}');
+    {issuing && <IssueToken items={items} close={() => setIssuing(false)} issued={showSecret} />}
+    {rotating && <RotateToken token={rotating} items={items} close={() => setRotating(null)} issued={showSecret} />}
+    {issued && <Secret {...issued} close={() => setIssued(null)} />}
+    {editing && <EditExpiry path="tokens" token={editing} close={() => setEditing(null)} saved={() => {
+      setEditing(null); setNotice(t('Expiration updated.')); refresh();
+    }} />}
+    {revoking && <RevokeToken token={revoking} replacements={replacements(revoking)} close={() => setRevoking(null)} revoked={() => {
       setNotice(t('Revoked access for ') + revoking.label + '.'); setRevoking(null); refresh();
-    }}><p>{t("Revoke ")}<strong>{revoking.label}</strong>{t("? Clients using this token will lose their granted access.")}</p></ActionForm>}
+    }} />}
   </>;
 }

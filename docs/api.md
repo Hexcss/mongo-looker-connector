@@ -93,6 +93,34 @@ Signed-in operators use `GET /api/v1/admin/datasets` to list definitions and `PO
 
 Reporting clients discover the virtual connection `@datasets` and database `published` under the usual discovery endpoints. Pass the dataset ID as the collection to `/schema` and `/query`. The published schema response includes `stableChartOrder: true` when the gateway can preserve row order across Looker field batches. Dataset queries accept a `filters` object containing exact scalar matches on granted fields. When the dataset schema includes `"stableChartOrder":true`, send `"chartOrder":true` to `/query` to preserve the published ranking with deterministic row ties across field batches. Omit a caller-supplied sort for this mode. [Examples, field types, revision semantics and cache headers](datasets.md)
 
+### Preview a change
+
+Send one object to `POST /api/v1/admin/impact`. For a dataset, wrap its proposed definition, including `id` and the current `revision` on update, in `dataset`. For a managed connection, use the following shape. Set `rotateCredential` when replacing the URI. Omit the URI itself.
+
+```json
+{"connection":{"id":"shop","revision":"current-revision","databases":{"sales":["orders"]},"rotateCredential":false}}
+```
+
+For deletion send `{"delete":true,"dataset":{"id":"order-amounts","revision":"current-revision"}}` or substitute `connection`. The response lists `datasets` with source paths, `fields` with changed types, and affected `grants` with key kind, ID, label, target, status and partial access. A live direct grant can carry `rawAccess:true`. Editors can preview dataset publication with `redacted:true` and an empty grants list. Connection changes and deletion previews require an owner. A stale revision returns 409. This is a read-only snapshot. Writes still require ordinary revision and access checks.
+
+### Test a publication
+
+Send the [dataset definition](datasets.md#publish-a-view) to `POST /api/v1/admin/datasets/validate` including `id` and, on update, `revision`. Optional `reportFields`, `filters`, `dimensionFilters` and `dateRange` run an additional chart query. For example, append `"reportFields":["orderId"],"filters":{"sales":42}` to the orders definition. The response omits row values.
+
+```json
+{"valid":true,"rowCount":1,"empty":false,"reportFields":["orderId"],"missingFields":[]}
+```
+
+The count and empty flag describe the tested result. Missing fields are checked across the unfiltered publication. Incompatible values return 400. An oversized result returns 413. Neither request saves a partial result. [Publication limits and remedies](datasets.md#validate-a-publication)
+
+### Rotate reporting credentials
+
+Owners can include a future RFC 3339 `expiresAt` when issuing a key, or send `{"expiresAt":"2030-01-01T00:00:00Z"}` to `PUT /api/v1/admin/tokens/{id}` for an active key. Success returns 204. Omitting expiration on initial issuance keeps the key undated.
+
+`POST /api/v1/admin/tokens/{id}/rotate` accepts `{}` to preserve current grants and expiration. Optional `label`, `expiresAt` and `grants` set a replacement label, deadline or narrower scope. HTTP 201 returns `token` with `replaces` and a one-time `secret`. The original remains independently revocable.
+
+For stale grants, review `staleGrants` from `GET /api/v1/admin/tokens` and the current definitions. Submit the full approved subset in `grants` and the returned `approval` value. A changed review or inactive key returns 409. Adding a namespace or dataset field returns 400. Unrelated grants still work on the original key. Call `DELETE /api/v1/admin/tokens/{id}` to revoke it after verification.
+
 ## Query workspace
 
 Owners and editors can preview and publish from the console. Send a JSON object with `connectionId`, `database`, `collection` and the literal read-only `pipeline` array to `POST /api/v1/admin/workspace/preview`. The result contains typed `fields` and up to 50 `rows` in field order.

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, message, useList } from './api';
 import type { Connection, Token } from './api';
-import { Expiration, futureExpiry, localMinute } from './Expiration';
+import { EditExpiry, ExpiryTime, useExpiryClock } from './Expiration';
 import { t } from './locale';
 import { GrantList, IssueToken, Secret } from './Tokens';
 import { Button, ActionForm, Alert, Badge, Empty, Icon, PageHeading } from './ui';
@@ -28,36 +28,16 @@ function ClientSetup({ endpoint }: { endpoint?: string }) {
   </details>;
 }
 
-function EditExpiry({ token, close, saved }: { token: McpKey; close: () => void; saved: () => void }) {
-  const [expires, setExpires] = useState(() => localMinute(new Date(token.expiresAt)));
-  return <ActionForm title={t('Edit expiration')} close={close} confirm={t('Save expiration')} submit={async () => {
-    await api(tokenPath + '/' + encodeURIComponent(token.id), 'PUT', JSON.stringify({ expiresAt: futureExpiry(expires) }));
-    saved();
-  }}><p><strong>{token.label}</strong></p><Expiration value={expires} change={setExpires} /></ActionForm>;
-}
-
 function KeyInventory({ keys, enabled, edit, revoke }: {
   keys: McpKey[]; enabled: boolean; edit: (token: McpKey) => void; revoke: (token: McpKey) => void
 }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const next = keys.reduce((next, key) => {
-      const expires = Date.parse(key.expiresAt);
-      return !key.revoked && expires > now ? Math.min(next, expires) : next;
-    }, Infinity);
-    if (!Number.isFinite(next)) return;
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(next - Date.now() + 1, 2147483647));
-    return () => window.clearTimeout(timer);
-  }, [keys, now]);
-  const current = Math.max(now, Date.now());
+  const current = useExpiryClock(keys);
   const expired = (key: McpKey) => Date.parse(key.expiresAt) <= current;
   return <InventoryTable label={t('MCP keys')} items={keys} columns={[
     { label: 'Key label', render: key => <>{key.label}<small><code>{key.id}</code></small></> },
     { label: 'Grants', render: key => <><GrantList grants={key.grants} />{key.allowDrafts && <small>{t('Can save drafts')}</small>}
       {key.allowPublish && <small>{t('Can publish datasets')}</small>}</> },
-    { label: 'Expiration', render: key => <time dateTime={key.expiresAt}>{new Date(key.expiresAt).toLocaleString(document.documentElement.lang, {
-      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
-    })}</time> },
+    { label: 'Expiration', render: key => <ExpiryTime token={key} /> },
     { label: 'Status', render: key => {
       const status = key.revoked ? 'Revoked' : expired(key) ? 'Expired' : enabled ? 'Active' : 'Paused';
       return <Badge accent={status === 'Active'}>{t(status)}</Badge>;
@@ -119,7 +99,7 @@ export function McpAccess({ refreshKey }: { refreshKey: number }) {
       setIssuing(false); setSecret(value); setRevision(r => r + 1);
     }} />}
     {secret && <Secret mcp secret={secret} close={() => setSecret('')} />}
-    {editing && <EditExpiry token={editing} close={() => setEditing(null)} saved={() => {
+    {editing && <EditExpiry path={tokenPath} token={editing} close={() => setEditing(null)} saved={() => {
       setEditing(null); setRevision(r => r + 1); setNotice(t('Expiration updated.'));
     }} />}
     {revoking && <ActionForm title={t('Revoke key')} confirm={t('Revoke key')} danger close={() => setRevoking(null)} submit={async () => {

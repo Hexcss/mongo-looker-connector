@@ -148,8 +148,10 @@ func (s *Server) runWorkspace(w http.ResponseWriter, r *http.Request) {
 			operationError(w, ctx, err)
 			return
 		}
-		if _, err := engine.DatasetQuery(ctx, coll, in.Pipeline, fields, names, nil, nil, engine.PipelineOrder, true); err != nil {
-			operationError(w, ctx, err)
+		// Check the inferred schema against the same full chart as an
+		// explicit dataset publication, including when publishing via MCP.
+		if _, err := engine.DatasetQuery(ctx, coll, in.Pipeline, fields, names, nil, nil, engine.ChartOrder, false); err != nil {
+			publicationError(w, ctx, err)
 			return
 		}
 		definition := control.Dataset{ID: in.ID, ConnectionID: source.ID, Database: in.Database, Collection: in.Collection, SourceGeneration: source.Generation, Pipeline: in.Pipeline, Fields: fields}

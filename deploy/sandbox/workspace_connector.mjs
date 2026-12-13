@@ -15,7 +15,8 @@ try {
       body: options.payload, signal: AbortSignal.timeout(65000), redirect: 'error' });
     process.stdout.write(JSON.stringify({ code: response.status, headers: Object.fromEntries(response.headers), content: await response.text() }));
   } else {
-    const { origin, key, connectorConfig } = input;
+    const { origin, connectorConfig } = input;
+    let key = input.key;
     const params = JSON.parse(connectorConfig);
     const script = process.env.VERIFY_CONNECTOR_SOURCE || new URL('../../connector/Code.gs', import.meta.url);
     const source = readFileSync(script, 'utf8');
@@ -54,35 +55,54 @@ try {
     assert.equal(api.setCredentials({ pathKey: { path: origin, key } }).errorCode, 'NONE');
     assert.ok(api.isAuthValid());
 
-    phase = 'preconfigured setup';
-    const request = { configParams: params, languageCode: 'en' };
-    const config = api.getConfig(request);
-    assert.equal(config.stepped, false);
-    for (const id of ['gatewayOrigin', 'connectionId', 'collection']) {
-      assert.ok(config.questions.find(q => q.id === id)?.choices.includes(params[id]));
-    }
-    assert.ok(!config.questions.some(q => ['queryMode', 'pipeline', 'database'].includes(q.id)));
-
-    phase = 'field permissions';
-    const schema = api.getSchema(request).schema;
-    assert.deepEqual(Array.from(schema, f => [f.name, f.dataType]), [['total', 'NUMBER']]);
-    assert.throws(() => api.getData({ ...request, fields: [{ name: 'order' }] }));
-
-    phase = 'report rows';
-    const data = api.getData({ ...request, fields: [{ name: 'total' }] });
-    assert.deepEqual(Array.from(data.rows, row => Array.from(row.values)), [[42]]);
-    if (process.env.VERIFY_DIMENSION_FILTERS === '1') {
-      phase = 'chart filters';
-      for (const [value, expected] of [['42', [[42]]], ['17', []]]) {
-        const filtered = api.getData({ ...request, fields:[{name:'total'}], dimensionsFilters:[
-          [{type:'INCLUDE', operator:'EQUALS', fieldName:'total', values:[value]}]
-        ]});
-        assert.equal(filtered.filtersApplied, true);
-        assert.deepEqual(Array.from(filtered.rows, row => Array.from(row.values)), expected);
+    if (input.secondConfig) {
+      phase = 'shared credential rotation';
+      const configs = [params, JSON.parse(input.secondConfig)];
+      assert.notEqual(configs[0].collection, configs[1].collection);
+      for (const credential of [input.key, input.replacement]) {
+        if (credential === input.replacement) {
+          key = credential;
+          assert.equal(api.setCredentials({ pathKey: { path: origin, key } }).errorCode, 'NONE');
+        }
+        for (const configParams of configs) {
+          const request = { configParams, languageCode: 'en', fields: [{name:'amount'}] };
+          assert.ok(api.getSchema(request).schema.some(field => field.name === 'amount' && field.dataType === 'NUMBER'));
+          const data = api.getData(request);
+          assert.deepEqual(Array.from(data.rows, row => Array.from(row.values)), [[42]]);
+        }
       }
-      console.log('Verified Looker dimension filter acceptance and exclusion on the scoped published dataset.');
+      console.log('Verified two Looker data source configurations before and after replacing one shared key.');
+    } else {
+      phase = 'preconfigured setup';
+      const request = { configParams: params, languageCode: 'en' };
+      const config = api.getConfig(request);
+      assert.equal(config.stepped, false);
+      for (const id of ['gatewayOrigin', 'connectionId', 'collection']) {
+        assert.ok(config.questions.find(q => q.id === id)?.choices.includes(params[id]));
+      }
+      assert.ok(!config.questions.some(q => ['queryMode', 'pipeline', 'database'].includes(q.id)));
+
+      phase = 'field permissions';
+      const schema = api.getSchema(request).schema;
+      assert.deepEqual(Array.from(schema, f => [f.name, f.dataType]), [['total', 'NUMBER']]);
+      assert.throws(() => api.getData({ ...request, fields: [{ name: 'order' }] }));
+
+      phase = 'report rows';
+      const data = api.getData({ ...request, fields: [{ name: 'total' }] });
+      assert.deepEqual(Array.from(data.rows, row => Array.from(row.values)), [[42]]);
+      if (process.env.VERIFY_DIMENSION_FILTERS === '1') {
+        phase = 'chart filters';
+        for (const [value, expected] of [['42', [[42]]], ['17', []]]) {
+          const filtered = api.getData({ ...request, fields:[{name:'total'}], dimensionsFilters:[
+            [{type:'INCLUDE', operator:'EQUALS', fieldName:'total', values:[value]}]
+          ]});
+          assert.equal(filtered.filtersApplied, true);
+          assert.deepEqual(Array.from(filtered.rows, row => Array.from(row.values)), expected);
+        }
+        console.log('Verified Looker dimension filter acceptance and exclusion on the scoped published dataset.');
+      }
+      console.log('Connector accepted PATH_KEY and the unchanged console handoff; returned only total (NUMBER), value 42.');
     }
-    console.log('Connector accepted PATH_KEY and the unchanged console handoff; returned only total (NUMBER), value 42.');
   }
 } catch {
   // Connector exceptions and HTTP errors can contain request details. Keep the ephemeral key out of logs.

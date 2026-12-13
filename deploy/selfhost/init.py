@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from installation import (CURRENT, HERE, LEGACY, SETTINGS, Stack, docker, initialize, new_key,
+from installation import (CURRENT, HERE, LEGACY, PREVIOUS, SETTINGS, SUPPORTED, Stack, docker, initialize, new_key,
                           ports, private_dir, project_for, require, settings, sync_directory,
                           wait_ready, write_json, write_private)
 from release_image import ReleaseError, inspect_image, load_release
@@ -36,7 +36,7 @@ def release(args):
             return {'image': inspect_image(iid.read_text().strip()), 'version': CURRENT}
     require(args.archive, 'Supply a verified --archive or choose --demo to build the sample workspace.')
     image, version = load_release(args.archive, args.checksums or args.archive.with_name('SHA256SUMS'))
-    require(version in (LEGACY, CURRENT), 'Unsupported release for this installer.')
+    require(version in SUPPORTED, 'Unsupported release for this installer.')
     return {'image': image, 'version': version}
 
 
@@ -76,8 +76,8 @@ def transition(state, current, args):
     elif args.action == 'upgrade':
         older = current
         candidate = release(args)
-        require(candidate['version'] == CURRENT and current['release']['version'] == LEGACY,
-                'This installer upgrades v0.12.0 to v0.13.0.')
+        require(candidate['version'] == CURRENT and current['release']['version'] in (LEGACY, PREVIOUS),
+                f'This installer upgrades v{LEGACY} or v{PREVIOUS} to v{CURRENT}.')
         newer = target = dict(current, release=candidate, previous=current['release'])
     else:
         require(current.get('previous'), 'There is no previous release to roll back to.')
@@ -86,7 +86,7 @@ def transition(state, current, args):
 
     stack = Stack(state, target)
     stack.verify_image()
-    # Only the newer binary implements read-only preflight, also on rollback.
+    # Check with the newer binary even on rollback. Legacy images lack this command.
     check = Stack(state, newer)
     if target is not newer:
         check.verify_image()
@@ -139,10 +139,10 @@ def existing(state, args):
     stack.mongo()
     if not initialized:
         stack.bootstrap()
-    elif args.action == 'up' and config['release']['version'] == CURRENT:
+    elif args.action == 'up' and config['release']['version'] != LEGACY:
         stack.maintenance('check-catalog')
     elif args.action in ('recover-owner', 'rotate-key'):
-        require(config['release']['version'] == CURRENT, 'Upgrade to v0.13.0 before maintenance.')
+        require(config['release']['version'] != LEGACY, f'Upgrade to v{CURRENT} before maintenance.')
         stack.compose('stop', 'console', 'gateway')
         if args.action == 'recover-owner':
             stack.reset_owner()

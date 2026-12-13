@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"cloud.google.com/go/firestore"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -75,17 +74,8 @@ func requireMCP(enabled bool, err error) error {
 	return nil
 }
 
-// Keep one timestamp precision for both stores. An expiration is exclusive.
-func mcpExpiry(t time.Time) (time.Time, error) {
-	t = t.UTC().Truncate(time.Millisecond)
-	if !time.Now().Before(t) {
-		return time.Time{}, ErrInvalid
-	}
-	return t, nil
-}
-
 func (s *Store) IssueMCPToken(ctx context.Context, label string, grants []Grant, expiry time.Time, allowDrafts, allowPublish bool) (Token, string, error) {
-	end, err := mcpExpiry(expiry)
+	end, err := tokenExpiry(expiry)
 	if err != nil {
 		return Token{}, "", err
 	}
@@ -96,7 +86,7 @@ func (s *Store) IssueMCPToken(ctx context.Context, label string, grants []Grant,
 }
 
 func (s *MongoStore) IssueMCPToken(ctx context.Context, label string, grants []Grant, expiry time.Time, allowDrafts, allowPublish bool) (Token, string, error) {
-	end, err := mcpExpiry(expiry)
+	end, err := tokenExpiry(expiry)
 	if err != nil {
 		return Token{}, "", err
 	}
@@ -137,41 +127,9 @@ func (s *MongoStore) AuthenticateMCP(ctx context.Context, raw string) (Token, er
 }
 
 func (s *Store) SetMCPTokenExpiry(ctx context.Context, id string, expiry time.Time) error {
-	end, err := mcpExpiry(expiry)
-	if err != nil || !tokenID.MatchString(id) {
-		return ErrInvalid
-	}
-	ref := s.db.Collection(mcpTokens).Doc(id)
-	err = s.db.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
-		doc, err := tx.Get(ref)
-		if err != nil {
-			return err
-		}
-		var current Token
-		if err = doc.DataTo(&current); err != nil {
-			return err
-		}
-		if current.Revoked || current.ExpiresAt == nil || !time.Now().Before(*current.ExpiresAt) {
-			return ErrConflict
-		}
-		return tx.Update(ref, []firestore.Update{{Path: "expiresAt", Value: end}})
-	})
-	return storedError(err)
+	return s.setTokenExpiry(ctx, mcpTokens, id, expiry)
 }
 
 func (s *MongoStore) SetMCPTokenExpiry(ctx context.Context, id string, expiry time.Time) error {
-	end, err := mcpExpiry(expiry)
-	if err != nil || !tokenID.MatchString(id) {
-		return ErrInvalid
-	}
-	c := s.db.Collection(mcpTokens)
-	filter := bson.M{"_id": id, "revoked": false, "expiresAt": bson.M{"$gt": time.Now()}}
-	result, err := c.UpdateOne(ctx, filter, bson.M{"$set": bson.M{"expiresAt": end}})
-	if err != nil {
-		return mongoError(err)
-	}
-	if result.MatchedCount == 0 {
-		return revisionResult(ctx, c, id, mongo.ErrNoDocuments)
-	}
-	return nil
+	return s.setTokenExpiry(ctx, mcpTokens, id, expiry)
 }

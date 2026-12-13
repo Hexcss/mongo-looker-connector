@@ -48,6 +48,120 @@ func (s *Server) adminDatasets(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, map[string]any{"datasets": items})
 }
 
+type publicationCase struct {
+	ReportFields     []string                   `json:"reportFields"`
+	DateRange        *engine.DateRange          `json:"dateRange"`
+	Filters          map[string]json.RawMessage `json:"filters"`
+	DimensionFilters engine.DimensionFilters    `json:"dimensionFilters"`
+}
+
+func (s *Server) validatePublication(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		control.Dataset
+		publicationCase
+	}
+	if !adminBody(w, r, &in) {
+		return
+	}
+	result, ok := s.checkPublication(w, r, &in.Dataset, in.publicationCase)
+	if ok {
+		reply(w, http.StatusOK, result)
+	}
+}
+
+func publicationError(w http.ResponseWriter, ctx context.Context, err error) {
+	if errors.Is(err, engine.ErrLimit) {
+		if !pipelineFailure(w, err) {
+			fail(w, http.StatusRequestEntityTooLarge, "limit_exceeded", "Group or filter the pipeline to at most 1,000 rows. Project fewer fields to fit 1 MiB per row and 2 MiB per response. No partial result was accepted.")
+		}
+		return
+	}
+	operationError(w, ctx, err)
+}
+
+// Always run an uncached chart over every published field. A narrower test
+// case must not hide a bad type or an overflow outside the chosen date range.
+func (s *Server) checkPublication(w http.ResponseWriter, r *http.Request, d *control.Dataset, test publicationCase) (map[string]any, bool) {
+	if !connectionID.MatchString(d.ID) || !connectionID.MatchString(d.ConnectionID) || !validName(d.Database) ||
+		!validName(d.Collection) || len(d.Pipeline) == 0 || d.Pipeline[0] != '[' {
+		invalidRequest(w)
+		return nil, false
+	}
+	if err := engine.ValidateDataset(d.Pipeline, d.Fields); err != nil {
+		if !pipelineFailure(w, err) {
+			fail(w, http.StatusBadRequest, "invalid_request", "Declare a unique name and a supported scalar type for each output field. Avoid overlapping field paths.")
+		}
+		return nil, false
+	}
+	names := make([]string, len(d.Fields))
+	for i, f := range d.Fields {
+		names[i] = f.Name
+	}
+	if test.ReportFields == nil {
+		test.ReportFields = names
+	}
+	if err := engine.ValidateDatasetQuery(d.Fields, test.ReportFields, test.DateRange, test.Filters, test.DimensionFilters...); err != nil {
+		fail(w, http.StatusBadRequest, "invalid_request", "Choose published fields and matching filter types. Use an ordered date range on a date field.")
+		return nil, false
+	}
+	// Fail stale requests before querying MongoDB. SaveDataset still checks
+	// the revision atomically in case another publisher wins during the probe.
+	current, err := s.admin.store.GetDataset(r.Context(), d.ID)
+	if err == nil && (d.Revision == "" || d.Revision != current.Revision) {
+		err = control.ErrConflict
+	}
+	if errors.Is(err, control.ErrNotFound) && d.Revision == "" {
+		err = nil
+	}
+	if err != nil {
+		controlError(w, err)
+		return nil, false
+	}
+	source, err := s.record(r.Context(), d.ConnectionID)
+	if err != nil {
+		controlError(w, err)
+		return nil, false
+	}
+	if err := authorizePipeline(source.Databases, d.Database, d.Collection, d.Pipeline); err != nil {
+		controlError(w, err)
+		return nil, false
+	}
+	d.SourceGeneration = source.Generation
+	db, closeClient, err := s.openRecord(r.Context(), source, source.Databases)
+	if err != nil {
+		controlError(w, err)
+		return nil, false
+	}
+	defer closeClient()
+	ctx, cancel := db.operationContext(r.Context(), d.Database)
+	defer cancel()
+	coll := db.database(d.Database).Collection(d.Collection)
+	result, err := engine.DatasetQuery(ctx, coll, d.Pipeline, d.Fields, names, nil, nil, engine.ChartOrder, false)
+	if err != nil {
+		publicationError(w, ctx, err)
+		return nil, false
+	}
+	// Sparse columns and empty datasets are legal. Tell the publisher which
+	// types could not be verified, without returning any source values.
+	missing := []string{}
+	if len(result.Rows) > 0 {
+		for i, name := range names {
+			if !slices.ContainsFunc(result.Rows, func(row []any) bool { return row[i] != nil }) {
+				missing = append(missing, name)
+			}
+		}
+	}
+	if test.DateRange != nil || len(test.Filters) != 0 || len(test.DimensionFilters) != 0 || !slices.Equal(names, test.ReportFields) {
+		result, err = engine.DatasetQuery(ctx, coll, d.Pipeline, d.Fields, test.ReportFields, test.DateRange, test.Filters, engine.ChartOrder, false, test.DimensionFilters...)
+		if err != nil {
+			publicationError(w, ctx, err)
+			return nil, false
+		}
+	}
+	return map[string]any{"valid": true, "rowCount": len(result.Rows), "empty": len(result.Rows) == 0,
+		"reportFields": result.Fields, "missingFields": missing}, true
+}
+
 func (s *Server) saveDataset(w http.ResponseWriter, r *http.Request) {
 	var d control.Dataset
 	if !adminBody(w, r, &d) {
@@ -62,25 +176,13 @@ func (s *Server) saveDataset(w http.ResponseWriter, r *http.Request) {
 		}
 		d.ID = id
 	}
-	if !connectionID.MatchString(d.ID) || !connectionID.MatchString(d.ConnectionID) || !validName(d.Database) ||
-		!validName(d.Collection) || create != (d.Revision == "") || len(d.Pipeline) == 0 || d.Pipeline[0] != '[' {
+	if create != (d.Revision == "") {
 		invalidRequest(w)
 		return
 	}
-	if err := engine.ValidateDataset(d.Pipeline, d.Fields); err != nil {
-		operationError(w, r.Context(), err)
+	if _, ok := s.checkPublication(w, r, &d, publicationCase{}); !ok {
 		return
 	}
-	source, err := s.record(r.Context(), d.ConnectionID)
-	if err != nil {
-		controlError(w, err)
-		return
-	}
-	if err := authorizePipeline(source.Databases, d.Database, d.Collection, d.Pipeline); err != nil {
-		controlError(w, err)
-		return
-	}
-	d.SourceGeneration = source.Generation
 	record, err := s.admin.store.SaveDataset(r.Context(), d)
 	if err != nil {
 		controlError(w, err)

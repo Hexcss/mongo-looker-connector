@@ -40,12 +40,16 @@ func (s *Server) EnableAdmin(store catalog, verify func(context.Context, string)
 	s.mux.HandleFunc("PUT /api/v1/admin/connections/{id}", s.saveConnection)
 	s.mux.HandleFunc("DELETE /api/v1/admin/connections/{id}", s.deleteConnection)
 	s.mux.HandleFunc("POST /api/v1/admin/preview", s.report)
+	s.mux.HandleFunc("POST /api/v1/admin/impact", s.changeImpact)
 	s.mux.HandleFunc("GET /api/v1/admin/datasets", s.adminDatasets)
 	s.mux.HandleFunc("POST /api/v1/admin/datasets", s.saveDataset)
+	s.mux.HandleFunc("POST /api/v1/admin/datasets/validate", s.validatePublication)
 	s.mux.HandleFunc("PUT /api/v1/admin/datasets/{id}", s.saveDataset)
 	s.mux.HandleFunc("DELETE /api/v1/admin/datasets/{id}", s.deleteDataset)
 	s.mux.HandleFunc("GET /api/v1/admin/tokens", s.adminTokens)
 	s.mux.HandleFunc("POST /api/v1/admin/tokens", s.issueToken)
+	s.mux.HandleFunc("PUT /api/v1/admin/tokens/{id}", s.setReportingTokenExpiry)
+	s.mux.HandleFunc("POST /api/v1/admin/tokens/{id}/rotate", s.rotateReportingToken)
 	s.mux.HandleFunc("DELETE /api/v1/admin/tokens/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := store.Revoke(r.Context(), r.PathValue("id")); err != nil {
 			controlError(w, err)
@@ -228,6 +232,9 @@ type scope struct {
 	Fields       []string `json:"fields,omitempty"`
 }
 type tokenInfo struct {
+	Replaces     string     `json:"replaces,omitempty"`
+	StaleGrants  []scope    `json:"staleGrants,omitempty"`
+	Approval     string     `json:"approval,omitempty"`
 	AllowDrafts  bool       `json:"allowDrafts,omitempty"`
 	AllowPublish bool       `json:"allowPublish,omitempty"`
 	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
@@ -247,7 +254,7 @@ func publicToken(t control.Token) tokenInfo {
 			grants = append(grants, scope{ConnectionID: g.ConnectionID, Database: g.Database, Collection: g.Collection})
 		}
 	}
-	return tokenInfo{AllowDrafts: t.AllowDrafts, AllowPublish: t.AllowPublish, ID: t.ID, Label: t.Label, Grants: grants, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, Revoked: t.Revoked}
+	return tokenInfo{Replaces: t.Replaces, AllowDrafts: t.AllowDrafts, AllowPublish: t.AllowPublish, ID: t.ID, Label: t.Label, Grants: grants, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, Revoked: t.Revoked}
 }
 func (s *Server) adminTokens(w http.ResponseWriter, r *http.Request) {
 	tokens, err := s.admin.store.Tokens(r.Context())
@@ -255,16 +262,27 @@ func (s *Server) adminTokens(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
+	sources, datasets, err := s.grantInventory(r.Context())
+	if err != nil {
+		controlError(w, err)
+		return
+	}
 	items := make([]tokenInfo, 0, len(tokens))
+	now := time.Now()
 	for _, t := range tokens {
-		items = append(items, publicToken(t))
+		if t.Active(now) {
+			items = append(items, reportingInfo(t, sources, datasets))
+		} else {
+			items = append(items, publicToken(t))
+		}
 	}
 	reply(w, 200, map[string]any{"tokens": items})
 }
 func (s *Server) issueToken(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Label  string  `json:"label"`
-		Grants []scope `json:"grants"`
+		Label     string     `json:"label"`
+		Grants    []scope    `json:"grants"`
+		ExpiresAt *time.Time `json:"expiresAt"`
 	}
 	if !adminBody(w, r, &in) {
 		return
@@ -274,12 +292,7 @@ func (s *Server) issueToken(w http.ResponseWriter, r *http.Request) {
 		controlError(w, err)
 		return
 	}
-	t, secret, err := s.admin.store.Issue(r.Context(), in.Label, grants)
-	if err != nil {
-		controlError(w, err)
-		return
-	}
-	reply(w, 201, map[string]any{"token": publicToken(t), "secret": secret})
+	s.createReportingToken(w, r, in.Label, grants, in.ExpiresAt, "")
 }
 
 func (s *Server) tokenGrants(ctx context.Context, label string, scopes []scope) ([]control.Grant, error) {

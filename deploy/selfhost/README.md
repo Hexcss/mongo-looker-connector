@@ -70,7 +70,7 @@ The installer checks the MongoDB version, stops the writers, confirms MongoDB ex
 
 ### Upgrade and roll back
 
-For v0.12.0, use the new checkout with the **original state path**. Leave the old services running for the first backup. The installer reads their image ID, ports and handoff settings. Check the backup before upgrading. This transition keeps the existing catalog format, demo data if present, and current grants.
+Upgrade directly from **v0.13.0 or v0.12.0** using the v0.14.0 checkout and your **original state path**. Take a backup with the old services running. On v0.12.0 the installer reads their image ID, ports and handoff settings during that first backup. Check that the backup completed before upgrading. The catalog format, demo data if present, existing grants and undated reporting keys carry over.
 
 ```sh
 python3 deploy/selfhost/init.py upgrade --archive "$archive"
@@ -89,7 +89,7 @@ Back up first. Run `python3 deploy/selfhost/init.py rotate-key` during a mainten
 
 ### Restore on another host
 
-Keep the destination isolated from public traffic. Copy the trusted release, database archive and private backup to the new host. Use a new state path and unused ports. The installer verifies the two halves, creates a new volume and checks the owner and encryption key before enabling the console.
+Keep the destination isolated from public traffic. Copy the trusted v0.14.0 release, database archive and private backup to the new host. This installer accepts matching backup pairs from v0.12.0, v0.13.0 or v0.14.0 with the same pinned MongoDB image. Use a new state path and unused ports. The installer verifies the two halves, creates a new volume and checks the owner and encryption key before enabling the console.
 
 ```sh
 python3 deploy/selfhost/init.py restore --archive "$archive" \
@@ -131,9 +131,9 @@ docker save "$image" | gzip -n > "$archive"
 (cd "$dir" && sha256sum mongo-looker-connector-linux-amd64.tar.gz > SHA256SUMS)
 ```
 
-For the full rehearsal, download the [v0.12.0 archive and SHA256SUMS](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.12.0) into a different directory. The test uses OpenSSL and creates isolated local stacks, a TLS-protected MongoDB source and temporary credentials. It removes the test stacks on exit.
+For the full rehearsal, download the [v0.13.0 archive and SHA256SUMS](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0) into a different directory. The test uses OpenSSL and creates isolated local stacks, a TLS-protected MongoDB source and temporary credentials. It removes the test stacks on exit.
 
 ```sh
 python3 -B -m unittest discover -s deploy/selfhost -p '*_test.py'
-python3 -B tests/selfhost_smoke.py "$archive" "$HOME/releases/0.12.0/mongo-looker-connector-linux-amd64.tar.gz"
+python3 -B tests/selfhost_smoke.py "$archive" "$HOME/releases/0.13.0/mongo-looker-connector-linux-amd64.tar.gz"
 ```
