@@ -1,8 +1,10 @@
-# v1.0.0-rc.1 verification
+# v1.0.0-rc.1 verification baseline
+
+These measurements predate the Firestore startup check and managed client reuse. See the [v1.0.0-rc.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.1) prerelease notes for the retest on the staging image. Use the outstanding independent checks below for the stable release decision.
 
 [Roadmap](README.md) · [Production checklist](production.md) · [Tested build](https://github.com/Hexcss/mongo-looker-connector/commit/445747de3ed6f8e1a69e9a842dd43fed2a6973bb) · [Current release](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0)
 
-**13 December 2026 · Hold for independent verification.** The two proposed deployment profiles serve one trusted team per installation. The permanent sandbox continues to run v0.17.0. A separate IAM-private sandbox ran the candidate. No production service or public release changed.
+**13 December 2026 · Initial run.** The two proposed deployment profiles serve one trusted team per installation. The permanent sandbox ran v0.17.0 during this test. A separate IAM-private sandbox ran the candidate. No production service or public release changed.
 
 ## Candidate identity
 
@@ -47,7 +49,7 @@ No downtime or data-loss thresholds have been approved. These are individual obs
 
 ## Who needs to verify the remaining items
 
-| Owner | Evidence needed before release |
+| Owner | Evidence needed before general availability |
 | --- | --- |
 | New operator | Follow the [installation](../../deploy/selfhost/README.md) and [cloud](../../deploy/terraform/production/README.md) guides independently, authorize Google for the first time, publish a scoped chart over real HTTPS, update the connector and refresh. Record any undocumented steps. |
 | Report owner and four authorized viewers | Use a [private report copy](../sales-benchmark.md#concurrent-filter-changes), separate Google identities and four separate viewer keys. Check totals, timings and denial for just the restricted viewer. |

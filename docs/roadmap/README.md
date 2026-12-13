@@ -6,7 +6,7 @@ The [standalone installer](../../deploy/selfhost/README.md) supports verified re
 
 ## Next milestone
 
-**v1.0.0-rc.1 · Verification in progress.** [Measurements and remaining approvals](rc1.md) cover the standalone and Google Cloud profiles separately. Repeat setup and recovery with a new operator, verify organization IAP and MFA, time the first correct chart after recovery and confirm human paging. The [four-viewer check](production.md#v016-provider-and-viewer-tests) still requires distinct Google accounts. [Release decision](production.md#v10-release-decision)
+**v1.0 · Production acceptance.** Use [v1.0.0-rc.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.1) for independent testing. The prerelease notes track the tested staging revision, deployment digest, startup and connection counts, recovery times and promotion PRs. [Earlier measurements and remaining approvals](rc1.md) cover the standalone and Google Cloud profiles separately. Repeat setup and recovery with a new operator, verify organization IAP and MFA, time the first correct chart after recovery and confirm human paging. The [four-viewer check](production.md#v016-provider-and-viewer-tests) still requires distinct Google accounts. [Release decision](production.md#v10-release-decision)
 
 ## Proposed path to v1.0
 

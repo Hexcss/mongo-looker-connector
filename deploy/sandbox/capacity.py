@@ -226,7 +226,7 @@ def sustained_case(ledger, index, reader, dataset=DATASET):
     return body, expected
 
 
-def sustained_run(host, readers, *, connection_factory=None, dataset=DATASET):
+def sustained_run(host, readers, *, connection_factory=None, dataset=DATASET, observations=None):
     ledger = expected_rows()
     groups = {phase: [] for phase in P95_MS}
     start = monotonic()
@@ -239,6 +239,8 @@ def sustained_run(host, readers, *, connection_factory=None, dataset=DATASET):
             jobs = [(key, body, expected, cache) for key, (body, expected) in zip(readers, cases, strict=True)]
             samples = run_wave(host, "sustained", phase, index + 1, jobs, connection_factory=connection_factory)
             groups[phase].extend(samples)
+            if observations is not None:
+                observations.extend(samples)
             if any(s["outcome"] != "ok" for s in samples):
                 emit("failure", profile="sustained", phase=phase, wave=index + 1, **summary(samples))
                 return False
