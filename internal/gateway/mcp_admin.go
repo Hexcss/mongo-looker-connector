@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"net/http"
 	"os"
 	"time"
@@ -45,7 +46,7 @@ func (s *Server) mcpSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := map[string]any{"enabled": enabled}
-	if origin := os.Getenv("MLC_LOOKER_GATEWAY_ORIGIN"); gatewayOrigin.MatchString(origin) {
+	if origin := cmp.Or(os.Getenv("MLC_MCP_ORIGIN"), os.Getenv("MLC_LOOKER_GATEWAY_ORIGIN")); gatewayOrigin.MatchString(origin) {
 		result["endpoint"] = origin + "/mcp"
 	}
 	reply(w, http.StatusOK, result)
