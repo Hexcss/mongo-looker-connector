@@ -30,6 +30,7 @@ type connectionConfig struct {
 
 type connection struct {
 	generation     string
+	credential     [sha256.Size]byte
 	endpoints      map[string]connection
 	client         *mongo.Client
 	readPreference *readpref.ReadPref
@@ -46,6 +47,7 @@ func (discardDriverLogs) Error(error, string, ...any) {}
 
 type Server struct {
 	pools       diagnostic.SourcePools
+	managed     managedClients
 	admin       *administration
 	mux         *http.ServeMux
 	connections map[string]connection
@@ -145,7 +147,7 @@ func open(raw, version, revision string, allowEmpty bool) (*Server, error) {
 }
 
 func (s *Server) Close(ctx context.Context) error {
-	var err error
+	err := s.managed.close(ctx)
 	for _, c := range s.connections {
 		err = errors.Join(err, c.client.Disconnect(ctx))
 		for _, endpoint := range c.endpoints {

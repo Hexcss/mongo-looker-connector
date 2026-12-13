@@ -1,5 +1,6 @@
 """Offline safeguards for the disposable Cloud Run drill."""
 import io
+import os
 import unittest
 from unittest.mock import patch, Mock
 
@@ -28,6 +29,18 @@ class RehearsalTest(unittest.TestCase):
             }}},
         }
 
+    def test_outage_and_recovery_only_on_the_candidate(self):
+        env = {"PROJECT_ID": self.target.project, "TF_VAR_region": self.target.region,
+               "TF_VAR_image_uri": self.target.image, "OPERATOR_ACCOUNT": "operator@example.org"}
+        for version in ("1.0.0-rc.1", "0.17.0", "0.16.1", "1.0.0-rc.2"):
+            for command in ("check", "recover", "outage"):
+                allowed = version == "1.0.0-rc.1" or (command == "check" and version in ("0.17.0", "0.16.1"))
+                with self.subTest(version=version, command=command), patch.dict(os.environ, env, EXPECTED_VERSION=version), \
+                        patch("rehearsal._gcloud", side_effect=drill.DrillError("reached service check")) as cloud:
+                    with self.assertRaisesRegex(drill.DrillError, "reached service check" if allowed else "Unexpected rehearsal"):
+                        drill.run(command)
+                    self.assertEqual(cloud.called, allowed)
+
     def test_refuse_wrong_catalog_or_target(self):
         self.target.service(self.service, drill.GATEWAY, False)
         with self.assertRaises(drill.DrillError):
@@ -40,6 +53,17 @@ class RehearsalTest(unittest.TestCase):
         self.service["status"]["traffic"][0]["revisionName"] = "old"
         with self.assertRaises(drill.DrillError):
             self.target.service(self.service, drill.GATEWAY, False)
+
+    def test_outage_requires_both_the_designated_database_and_the_explicit_switch(self):
+        env = self.service["spec"]["template"]["spec"]["containers"][0]["env"]
+        env.append({"name": "MLC_REHEARSAL_CATALOG_OUTAGE", "value": "true"})
+        with self.assertRaises(drill.DrillError):
+            self.target.service(self.service, drill.GATEWAY, False)
+        env[0]["value"] = "mlc-rehearsal-unavailable"
+        self.target.service(self.service, drill.GATEWAY, True)
+        env.pop()
+        with self.assertRaises(drill.DrillError):
+            self.target.service(self.service, drill.GATEWAY, True)
 
     def test_restore_cannot_replace_document_and_updates_the_retired_pin(self):
         prefix = "projects/example-project/secrets/mlc-rehearsal-secrets/versions/"

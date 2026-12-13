@@ -13,6 +13,65 @@ from sales_report import DATASET, expected_rows
 
 
 class MeasurementTests(TestCase):
+    def test_sustained_cases_rotate_without_reusing_a_key_selection(self):
+        ledger = expected_rows()
+        seen = [set() for _ in range(4)]
+        for wave in range(c.ROUNDS):
+            regions = set()
+            for reader in range(4):
+                body, expected = c.sustained_case(ledger, wave, reader)
+                region = body["dimensionFilters"][0][0]["values"][0]
+                end = body["dateRange"]["endDate"].replace("-", "")
+                self.assertEqual(expected["rows"], [r for r in ledger if r[1] == region and r[0][:8] <= end])
+                self.assertTrue(expected["rows"])
+                self.assertEqual(body["collection"], DATASET)
+                self.assertNotIn((region, end), seen[reader])
+                seen[reader].add((region, end))
+                regions.add(region)
+            self.assertEqual(regions, set(c.REGIONS))
+
+    def test_sustained_run_stops_on_bad_result_and_on_schedule_overrun(self):
+        with patch("capacity.run_wave") as wave, redirect_stdout(io.StringIO()):
+            for outcome, ms in (("mismatch", 20), ("ok", 6100)):
+                wave.reset_mock()
+                wave.return_value = [dict(outcome=outcome, ms=ms, cache="MISS")] * 4
+                observations = []
+                with patch("capacity.monotonic", side_effect=[0, 0, 7, 7, 7]), patch("capacity.sleep"):
+                    self.assertFalse(c.sustained_run("test", [{}] * 4, observations=observations))
+                self.assertEqual(observations, wave.return_value * wave.call_count)
+                self.assertLessEqual(wave.call_count, 2)
+
+    def test_sustained_private_profile_cleans_up_only_its_managed_fixture(self):
+        created = []
+        deleted = []
+
+        def fake_request(host, method, path, headers, body=None, expected=200, **kwargs):
+            self.assertEqual(host, "private")
+            if method == "POST":
+                created.append((path, body))
+                return {"revision": "new"}
+            self.assertEqual(method, "DELETE")
+            self.assertEqual((body, expected), ({"revision": "new"}, 204))
+            deleted.append(path)
+
+        readers = [{"X-MLC-Token": str(i)} for i in range(4)]
+        with (patch.dict(c.os.environ, PROJECT_ID="mongo-looker-connector", OPERATOR_ACCOUNT="test",
+                         TF_VAR_region="europe-west1"),
+              patch("capacity.rehearsal_clients", return_value=("private", {"auth": "iam"}, {})) as clients,
+              patch("capacity._gcloud", return_value="fixture"),
+              patch("capacity.request", side_effect=fake_request),
+              patch("capacity.four_readers", return_value=readers) as issue,
+              patch("capacity.sustained_run", return_value=False) as run):
+            self.assertFalse(c.rehearsal(sustained=True))
+        clients.assert_called_once_with(burst=True)
+        name = created[0][1]["id"]
+        self.assertTrue(name.startswith("capacity-"))
+        self.assertEqual(created[0][1]["databases"], {c.DATABASE: ["bench_orders"]})
+        self.assertEqual(created[1][1], c.compare_definition(name, name))
+        self.assertEqual(issue.call_args.args[4:], ({"auth": "iam"}, name, list(c.TYPES)))
+        run.assert_called_once_with("private", readers, dataset=name)
+        self.assertEqual(deleted, [c.ADMIN + kind + "/" + name for kind in ("datasets", "connections")])
+
     def test_accuracy_requires_every_field_row_and_cent(self):
         expected = {"fields": ["orders", "revenueEUR"], "rows": [[1, 362], [2, 716]]}
         for fields, rows in ((["revenueEUR", "orders"], [[1, 3.62], [2, 7.16]]),

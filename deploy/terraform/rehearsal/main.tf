@@ -55,7 +55,7 @@ data "terraform_remote_state" "sandbox" {
 locals {
   fixture      = data.terraform_remote_state.sandbox.outputs
   gateway_name = "mlc-rehearsal-gateway"
-  gateway_env = {
+  gateway_env = merge({
     MLC_ADMIN_PROJECT        = var.project_id
     MLC_ADMIN_DATABASE       = var.catalog_unavailable ? "mlc-rehearsal-unavailable" : google_firestore_database.catalog.name
     MLC_ADMIN_SECRET         = google_secret_manager_secret.managed.secret_id
@@ -68,7 +68,7 @@ locals {
       uriEnv    = "MONGODB_URI"
       databases = { (local.fixture.database) = ["orders", "shipping_zones"] }
     }])
-  }
+  }, var.catalog_unavailable ? { MLC_REHEARSAL_CATALOG_OUTAGE = "true" } : {})
 }
 
 resource "google_service_account" "identity" {

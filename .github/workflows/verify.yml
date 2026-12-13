@@ -31,7 +31,12 @@ jobs:
           esac
       - name: Check release metadata
         run: |
-          grep -Ex '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' VERSION
+          python3 -B - <<'PY'
+          from pathlib import Path
+          from deploy.selfhost.release_image import RELEASE_VERSION
+          if not RELEASE_VERSION.fullmatch(Path("VERSION").read_text().removesuffix("\n")):
+              raise SystemExit("Expected X.Y.Z or X.Y.Z-rc.N in VERSION")
+          PY
           git diff --check
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         if: hashFiles('go.mod') != ''
@@ -75,7 +80,7 @@ jobs:
           python3 -B -m unittest discover -s deploy/selfhost -p '*_test.py'
           work=$(mktemp -d)
           asset=mongo-looker-connector-linux-amd64.tar.gz
-          mkdir "$work/previous" "$work/current"
+          mkdir "$work/previous" "$work/split" "$work/current"
           previous=39da1cff2bfe942b8454f9e3902ebc59dee7e27b # v0.16.1
           git fetch --depth=1 https://github.com/Hexcss/mongo-looker-connector.git "$previous"
           git archive "$previous" deploy/selfhost | tar -x -C "$work/previous"
@@ -84,6 +89,14 @@ jobs:
             --output "$work/previous/$asset"
           echo "f4c047b2a6a4b131770eaaa42622b25ed3612bc0a3d964b74c79cd2ca4d346a3  $asset" > "$work/previous/SHA256SUMS"
           (cd "$work/previous" && sha256sum --check --strict SHA256SUMS)
+          split=53b7267d852d1aeaf77fe04cc9c0a9045da2c5fd # v0.17.0
+          git fetch --depth=1 https://github.com/Hexcss/mongo-looker-connector.git "$split"
+          git archive "$split" deploy/selfhost deploy/security/catalog.Dockerfile | tar -x -C "$work/split"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v0.17.0/$asset" \
+            --output "$work/split/$asset"
+          echo "4e6240ffd67c41336b0742c31ba402f19918b37be563ffddb91527d5b3070073  $asset" > "$work/split/SHA256SUMS"
+          (cd "$work/split" && sha256sum --check --strict SHA256SUMS)
           image="mongo-looker-connector:$(cat VERSION)"
           docker build --build-arg "REVISION=$GITHUB_SHA" -t "$image" .
           docker save "$image" | gzip -n > "$work/current/$asset"
@@ -91,7 +104,9 @@ jobs:
           python3 -B tests/providers/check_test.py
           python3 -B tests/providers/check.py native "$work/current/$asset"
           python3 -B tests/selfhost_smoke.py "$work/current/$asset" "$work/previous/$asset" \
-            --previous-installer "$work/previous/deploy/selfhost"
+            --previous-installer "$work/previous/deploy/selfhost" \
+            --split-previous "$work/split/$asset" --split-installer "$work/split/deploy/selfhost"
+          python3 -B tests/selfhost_disaster.py "$work/current/$asset"
           echo "ARCHIVE=$work/current/$asset" >> "$GITHUB_ENV"
       - name: Verify release dependencies and both runtime images
         run: |

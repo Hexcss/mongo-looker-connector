@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 
+	"cloud.google.com/go/firestore"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"google.golang.org/api/iterator"
 )
@@ -17,6 +18,25 @@ func (s *Store) Ready(ctx context.Context) error {
 		return nil
 	}
 	return err
+}
+
+// CheckStartup also exercises the policy read and write access needed by
+// BeginAudit. Create and delete a fresh document in one atomic commit, so even
+// an ambiguous commit result can be retried without leaving state or history.
+func (s *Store) CheckStartup(ctx context.Context) error {
+	if err := s.Ready(ctx); err != nil {
+		return err
+	}
+	if _, err := s.auditDays(ctx); err != nil {
+		return err
+	}
+	probe := s.db.Collection("startupProbes").NewDoc()
+	return s.db.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		if err := tx.Create(probe, map[string]bool{"ok": true}); err != nil {
+			return err
+		}
+		return tx.Delete(probe)
+	})
 }
 
 // Ready checks the existing installation key without upserting a missing pin.

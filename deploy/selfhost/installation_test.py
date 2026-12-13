@@ -20,7 +20,7 @@ class InstallerTest(unittest.TestCase):
         self.state = self.root / 'private'
         self.config = dict(format=1, project=installation.project_for(self.state), demo=False,
                            gateway=8092, console=8093, reporting=8091, previous=None, settings={},
-                           release={'image': 'sha256:' + 'a' * 64, 'version': '0.17.0'})
+                           release={'image': 'sha256:' + 'a' * 64, 'version': '1.0.0-rc.1'})
         self.args = SimpleNamespace(action='up', demo=False, owner=None, archive=None,
                                     console_port=None, gateway_port=None, reporting_port=None,
                                     backup=self.root / 'snapshot.tar.gz', state_backup=self.root / 'vault')
@@ -118,7 +118,7 @@ class InstallerTest(unittest.TestCase):
         self.provision()
         candidate = self.config['release']
         self.args.checksums = None
-        for version in ('0.12.0', '0.13.0', '0.14.0', '0.15.0', '0.16.0', '0.16.1'):
+        for version in ('0.12.0', '0.13.0', '0.14.0', '0.15.0', '0.16.0', '0.16.1', '0.17.0'):
             with self.subTest(version=version), patch.object(init, 'load_release', return_value=(
                     candidate['image'], candidate['version'])), patch.object(installation.Stack, 'verify_image'), \
                     patch.object(installation.Stack, 'compose'), patch.object(installation.Stack, 'mongo'), \
@@ -130,10 +130,12 @@ class InstallerTest(unittest.TestCase):
                 self.args.archive = self.root / 'release.tar.gz'
                 upgraded = init.existing(self.state, self.args)
                 self.assertEqual(upgraded.config, dict(original, release=candidate, previous=old))
+                self.assertIn('reporting', upgraded.services)
                 self.args.action = 'rollback'
                 self.args.archive = None
                 rolled_back = init.existing(self.state, self.args)
                 self.assertEqual(rolled_back.config, original)
+                self.assertEqual('reporting' in rolled_back.services, version == '0.17.0')
                 self.assertFalse((self.state / 'pending.json').exists())
                 self.assertEqual(maintenance.call_count, 2)
 

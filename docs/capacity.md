@@ -40,6 +40,31 @@ python3 -B deploy/sandbox/capacity.py sandbox | tee "$WORK/capacity.jsonl"
 
 The client sends at most 101 requests to the reporting and admin services combined, including setup and cleanup. It creates two datasets and one managed connection with random `capacity-` names. Each key expires in ten minutes. The script revokes keys, checks for HTTP 401 and deletes the temporary datasets and connection using their original revisions, even after a failed check. If interrupted, inspect the audit trail for this run, revoke any remaining test keys and remove only the datasets and connection created by this run.
 
+## Sustained filtering
+
+Use the same 5 s first-read and 2 s repeat p95 targets and exact result checks above. Each run issues four ten-minute keys. All four readers change regions together every six seconds and immediately repeat the selection. Every four rounds the November end date moves back one day. Each key gets 61 distinct queries, even with unlimited cache retention. Expect 244 misses and 244 hits across six minutes. All four requests in a wave must overlap. A wrong value, wrong cache response, failed request or wave pair exceeding its time slot stops the test. The runner never queues extra traffic to catch up.
+
+Choose the command for the deployment. Set `EXPECTED_VERSION` and `EXPECTED_REVISION` to the build being tested. The two cloud profiles require the [sales fixture](sales-benchmark.md#load-the-fixture). The private profile also requires the [private rehearsal](../deploy/terraform/rehearsal/README.md) with its pinned `TF_VAR_image_uri`. For standalone use the candidate checkout and its archive with trusted checksums.
+
+```sh
+set -o pipefail
+umask 077
+WORK=$(mktemp -d)
+python3 -B deploy/sandbox/capacity.py sustained | tee "$WORK/public.jsonl"
+python3 -B deploy/sandbox/capacity.py rehearsal-sustained | tee "$WORK/private.jsonl"
+python3 -B tests/selfhost_capacity.py "$archive" | tee "$WORK/local.jsonl"
+```
+
+| Profile | Measured path |
+| --- | --- |
+| Public sandbox | Public HTTPS proxy and the published November sales dataset with its cross-database join |
+| Private rehearsal | IAM-protected gateway and a temporary managed connection to the orders database. The regional rollup excludes the second database and territory column. |
+| Standalone | Loopback reporting proxy, fresh native MongoDB TLS source, 10,000 seeded orders and a cross-database join to four regions |
+
+For the two managed runs, require one gateway instance and 488 matching gateway log entries, each showing an active pool and completed handshakes. Allow at most eight new connections between the first and last observed counters. This allows two waves of four readers for warm-up and reconnection. It excludes connections created before the first sample. The standalone runner checks this automatically. Run `capacity_resources.py` on the private JSONL to complete the cloud check. The public sustained workload measures a static source.
+
+Wait for `finish` with `passed: true` and exit code zero. Teardown verifies key revocation. Keep evidence private. Use the resource summary below for the two cloud runs. These are paced API checks. Use [the viewer procedure](sales-benchmark.md#concurrent-filter-changes) for browser render times and separate Google identities.
+
 ## Optional isolated burst
 
 Use the [private rehearsal stack](../deploy/terraform/rehearsal/README.md) with its normal catalog, the same version and revision, and `TF_VAR_image_uri` set to the candidate image by digest. Run once before destroying that stack.
@@ -67,7 +92,7 @@ python3 -B deploy/sandbox/capacity_resources.py "$WORK/capacity.jsonl"
 python3 -B deploy/sandbox/capacity_resources.py "$WORK/burst.jsonl"
 ```
 
-The first output line covers gateway logs for the exact 64 comparison request IDs or the rehearsal requests that reached the gateway. A Cloud Run 429 can precede application logging. The command rejects missing or duplicate matches and mixed revisions. It reports distinct Cloud Run instances as a proxy for gateway process count and omits the instance IDs.
+The first output line covers gateway logs for the exact 64 comparison requests, 488 sustained reads or the burst requests that reached the gateway. A Cloud Run 429 can precede application logging. The command rejects missing or duplicate matches and mixed revisions. It reports distinct Cloud Run instances as a proxy for gateway process count and omits the instance IDs.
 
 - `created_delta` sums each instance’s last observed creation count minus its first. Activity before the first matching request, including the initial connection, falls outside that delta.
 - `open_last_sum` adds the last observed open counts per instance. Those observations can occur at different times.

@@ -95,7 +95,7 @@ Route nonzero exits and missed runs to the on-call operator. Suppress expected d
 
 ### Upgrade and roll back
 
-Use the v0.17.0 checkout and your **original state path**. The release rehearsal covers upgrading from **v0.16.1**. The installer also recognizes v0.16.0, v0.15.0, v0.14.0, v0.13.0 and v0.12.0. Rehearse any older path with a disposable copy before relying on it. The catalog format, existing grants and undated reporting keys carry over.
+Use the checkout matching the target archive and your **original state path**. The v1.0.0-rc.1 rehearsal covers upgrades from **v0.17.0** and **v0.16.1**. Keep candidate tests isolated. The installer also recognizes v0.16.0, v0.15.0, v0.14.0, v0.13.0 and v0.12.0. Rehearse any older path with a disposable copy before relying on it. The catalog format, existing grants and undated reporting keys carry over.
 
 1. **Pause public forwarding first.** A pre-v0.17 installation uses one listener for reporting and administration. Take a backup with the old services running. On v0.12.0 the installer reads their image ID, ports and handoff settings during that first backup. Check that the backup completed before upgrading.
 2. The former console port becomes the reporting port, including custom ports. Private administration moves to 8093 or the next port clear of the two configured ports. To choose another private port on upgrade, append `--console-port PORT`. The v0.17 installer can also move an older combined listener to the private port during a backup restart. Follow the URL printed by the installer.
@@ -120,7 +120,7 @@ Back up first. Run `python3 deploy/selfhost/init.py rotate-key` during a mainten
 
 ### Restore on another host
 
-Keep the destination isolated from public traffic. Copy the trusted v0.17.0 release, database archive and private backup to the new host. Use a new state path and unused ports. The installer verifies both halves and the catalog image, creates a new volume and checks the owner and encryption key before enabling the console and reporting proxy. A snapshot from a combined deployment follows the [same port migration](#upgrade-and-roll-back) as an upgrade.
+Keep the destination isolated from public traffic. Copy the trusted gateway release, matching checkout, database archive and private backup to the new host. Use a new state path and unused ports. The installer verifies both halves and the catalog image, creates a new volume and checks the owner and encryption key before enabling the console and reporting proxy. A snapshot from a combined deployment follows the [same port migration](#upgrade-and-roll-back) as an upgrade.
 
 ```sh
 python3 deploy/selfhost/init.py restore --archive "$archive" \
@@ -166,11 +166,18 @@ docker save "$image" | gzip -n > "$archive"
 (cd "$dir" && sha256sum mongo-looker-connector-linux-amd64.tar.gz > SHA256SUMS)
 ```
 
-For the full rehearsal, download the [v0.16.1 archive and SHA256SUMS](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1) into a different directory. Supply the trusted v0.16.1 installer with `--previous-installer` to exercise the original combined listener and catalog migration. Without this option, the previous gateway image runs under the new installer. The test uses OpenSSL and creates isolated local stacks, a TLS-protected MongoDB source and temporary credentials. It removes the test stacks on exit.
+For the full rehearsal, download the archive and trusted SHA256SUMS for [v0.16.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1) and [v0.17.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0) into separate directories. These tests use Docker, OpenSSL and Node 22. They create isolated local stacks with disposable credentials and remove them on exit. The v0.17.0 rollback keeps the reporting proxy running on its original port. Check both listeners before restoring any public traffic.
 
 ```sh
 python3 -B -m unittest discover -s deploy/selfhost -p '*_test.py'
-git archive v0.16.1 deploy/selfhost | tar -x -C "$dir"
+mkdir "$dir/combined" "$dir/split"
+git archive v0.16.1 deploy/selfhost | tar -x -C "$dir/combined"
+git archive v0.17.0 deploy/selfhost deploy/security/catalog.Dockerfile | tar -x -C "$dir/split"
 python3 -B tests/selfhost_smoke.py "$archive" "$HOME/releases/0.16.1/mongo-looker-connector-linux-amd64.tar.gz" \
-  --previous-installer "$dir/deploy/selfhost"
+  --previous-installer "$dir/combined/deploy/selfhost" \
+  --split-previous "$HOME/releases/0.17.0/mongo-looker-connector-linux-amd64.tar.gz" \
+  --split-installer "$dir/split/deploy/selfhost"
+python3 -B tests/selfhost_disaster.py "$archive"
 ```
+
+The disaster drill removes the disposable installation, its catalog volume and its TLS source. It restores a paired snapshot into a new project on the same host, rebuilds the synthetic source from seed files, and checks prior sessions, passwords, reporting and agent keys. It times the first correct scoped result through the connector in Node over local HTTPS. The timer includes teardown. Record host preparation, backup transfer, real source recovery, public HTTPS cutover and the first correct Looker Studio chart separately during independent acceptance.
