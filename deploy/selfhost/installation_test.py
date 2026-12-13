@@ -88,7 +88,7 @@ class InstallerTest(unittest.TestCase):
         stack = self.provision()
         with patch.object(snapshot, 'backup_preflight', return_value='db version v7.0.1'), \
                 patch.object(stack, 'mongo'), patch.object(stack, 'compose'), \
-                patch.object(stack, 'start'), patch.object(snapshot, 'transfer'):
+                patch.object(stack, 'start'), patch.object(snapshot, 'stop_database'), patch.object(snapshot, 'transfer'):
             snapshot.backup(stack, self.args.backup, self.args.state_backup)
             with self.assertRaisesRegex(SystemExit, 'two new'):
                 snapshot.backup(stack, self.args.backup, self.args.state_backup)
@@ -105,20 +105,35 @@ class InstallerTest(unittest.TestCase):
 
     def test_backup_restarts_services_after_transfer_failure(self):
         stack = self.provision()
-        with patch.object(snapshot, 'backup_preflight'), patch.object(stack, 'mongo'), patch.object(stack, 'compose'), \
-                patch.object(stack, 'start') as start, patch.object(snapshot, 'transfer', side_effect=OSError):
+        with patch('sys.stderr'), patch.object(snapshot, 'backup_preflight'), \
+                patch.object(stack, 'mongo'), patch.object(stack, 'compose'), \
+                patch.object(stack, 'start') as start, patch.object(snapshot, 'stop_database'), \
+                patch.object(snapshot, 'transfer', side_effect=OSError):
             with self.assertRaises(OSError):
                 snapshot.backup(stack, self.args.backup, self.args.state_backup)
             start.assert_called_once()
         self.assertFalse((self.args.state_backup / 'snapshot.json').exists())
 
+    def test_backup_rejects_forced_database_shutdown_and_restarts(self):
+        stack = self.provision()
+        with patch.object(snapshot, 'backup_preflight'), patch.object(stack, 'mongo'), \
+                patch.object(stack, 'compose', return_value='test-container'), \
+                patch.object(snapshot, 'docker', return_value='exited 137'), \
+                patch.object(stack, 'start') as start, patch.object(snapshot, 'transfer') as transfer, \
+                patch('sys.stderr') as errors, self.assertRaisesRegex(SystemExit, 'did not stop cleanly'):
+            snapshot.backup(stack, self.args.backup, self.args.state_backup)
+        start.assert_called_once()
+        transfer.assert_not_called()
+        errors.write.assert_any_call('Backup failed during database shutdown.')
+        self.assertFalse((self.args.state_backup / 'snapshot.json').exists())
+
     def test_backup_refuses_offline_stack_or_different_mongo_version(self):
         stack = self.provision()
-        with patch.object(stack, 'compose', return_value='mongo') as compose:
+        with patch('sys.stderr'), patch.object(stack, 'compose', return_value='mongo') as compose:
             with self.assertRaisesRegex(SystemExit, 'Start all three'):
                 snapshot.backup(stack, self.args.backup, self.args.state_backup)
             self.assertEqual(compose.call_count, 1)
-        with patch.object(stack, 'has_volume', return_value=True), \
+        with patch('sys.stderr'), patch.object(stack, 'has_volume', return_value=True), \
                 patch.object(stack, 'compose', side_effect=['mongo\nconsole\ngateway', 'db version v7.0.1']), \
                 patch.object(snapshot, 'docker', return_value='db version v7.0.2'):
             with self.assertRaisesRegex(SystemExit, 'same MongoDB version'):
@@ -127,7 +142,7 @@ class InstallerTest(unittest.TestCase):
 
     def test_partial_stop_resumes_services(self):
         stack = self.provision()
-        with patch.object(snapshot, 'backup_preflight'), patch.object(stack, 'mongo'), \
+        with patch('sys.stderr'), patch.object(snapshot, 'backup_preflight'), patch.object(stack, 'mongo'), \
                 patch.object(stack, 'compose', side_effect=OSError), patch.object(stack, 'start') as start:
             with self.assertRaises(OSError):
                 snapshot.backup(stack, self.args.backup, self.args.state_backup)

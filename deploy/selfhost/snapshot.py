@@ -1,5 +1,6 @@
 """Cold metadata snapshots. The catalog archive and private host state stay separate."""
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from installation import (CURRENT, LEGACY, MONGO, Stack, docker, ports, private_dir, project_for,
@@ -67,23 +69,49 @@ def backup_preflight(stack):
     return server
 
 
+@contextmanager
+def phase(name):
+    """Keep operator diagnostics safe even when the underlying error contains secrets."""
+    try:
+        yield
+    except (Exception, SystemExit):
+        print(f'Backup failed during {name}.', file=sys.stderr)
+        raise
+
+
+def stop_database(stack):
+    stack.compose('stop', '-t', '90', 'mongo')
+    # Docker can forcibly kill mongod when its shutdown deadline expires.
+    # An offline volume alone does not establish a clean shutdown.
+    cid = stack.compose('ps', '--all', '-q', 'mongo', capture=True)
+    require(cid and docker('inspect', '-f', '{{.State.Status}} {{.State.ExitCode}}', cid) == 'exited 0',
+            'MongoDB did not stop cleanly. Check the server before attempting another backup.')
+
+
 def backup(stack, archive, private):
     """Stop writers before mongod. Never overwrite either half of an earlier backup."""
     require(not archive.exists() and not private.exists(), 'Choose two new backup destinations.')
-    server = backup_preflight(stack)
-    stack.record_legacy()
-    private.mkdir(mode=0o700)
-    files = REQUIRED | {name for name in OPTIONAL if (stack.state / name).exists()}
-    hashes = copy_state(stack.state, private, files)
+    with phase('preflight'):
+        server = backup_preflight(stack)
+    with phase('state copy'):
+        stack.record_legacy()
+        private.mkdir(mode=0o700)
+        files = REQUIRED | {name for name in OPTIONAL if (stack.state / name).exists()}
+        hashes = copy_state(stack.state, private, files)
     with archive.open('x+b') as out:
         try:
-            stack.compose('stop', 'console', 'gateway')
-            stack.compose('stop', '-t', '90', 'mongo')
-            transfer(stack, out, extract=False)
-            os.fsync(out.fileno())
+            with phase('service shutdown'):
+                stack.compose('stop', 'console', 'gateway')
+            with phase('database shutdown'):
+                stop_database(stack)
+            with phase('archive creation'):
+                transfer(stack, out, extract=False)
+                os.fsync(out.fileno())
         finally:
-            stack.mongo()
-            stack.start()
+            with phase('database restart'):
+                stack.mongo()
+            with phase('service restart'):
+                stack.start()
         out.seek(0)
         write_json(private / 'snapshot.json', {'mongo': MONGO, 'server': server, 'files': hashes, 'sha256': digest(out)})
     print('Snapshot complete. Store the private state separately from the database backup.')

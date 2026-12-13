@@ -120,6 +120,10 @@ class Installation:
         if bool(result.returncode) != fail:
             stages = re.findall(self.project + r'-(mongo|console|gateway|maintenance|provision)-', result.stderr)
             stage = stages[-1] if stages else 'no Compose service reported'
+            phases = re.findall(r'^Backup failed during (preflight|state copy|service shutdown|database shutdown|'
+                                r'archive creation|database restart|service restart)\.$', result.stderr, re.MULTILINE)
+            if phases:
+                stage += ', failed during ' + ', '.join(phases)
             raise RuntimeError(f'{self.state.name}: installer {action} exited {result.returncode} '
                                f'(expected failure: {fail}, last service: {stage})')
 

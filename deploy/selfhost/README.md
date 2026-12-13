@@ -66,7 +66,7 @@ private="$HOME/private-vault/mlc-before-upgrade"
 python3 deploy/selfhost/init.py backup --backup "$snapshot" --state-backup "$private"
 ```
 
-The installer checks the MongoDB version, stops the writers and MongoDB, takes a cold snapshot and starts the services again. Only use a completed pair with `snapshot.json` in the private copy. If the running MongoDB version differs from the pinned restore version, take a compatible database backup using your existing tooling before upgrading. Keep the matching state with each generation of backups.
+The installer checks the MongoDB version, stops the writers, confirms MongoDB exited cleanly, takes a cold snapshot and starts the services again. Only use a completed pair with `snapshot.json` in the private copy. If backup fails, check the reported phase and service status before retrying with new paths. If the running MongoDB version differs from the pinned restore version, take a compatible database backup using your existing tooling before upgrading. Keep the matching state with each generation of backups.
 
 ### Upgrade and roll back
 
