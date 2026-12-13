@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 SELFHOST = ROOT / 'deploy/selfhost'
 CURRENT = (ROOT / 'VERSION').read_text().strip()
-PREVIOUS = '0.14.0'
+PREVIOUS = '0.15.0'
 MONGO = (ROOT / 'tests/local/Dockerfile').read_text().split()[1]
 OWNER = 'owner@example.invalid'
 HANDOFF = {'MLC_LOOKER_CONNECTOR_ID': 'fixture-connector', 'MLC_LOOKER_GATEWAY_ORIGIN': 'https://reports.example.invalid'}
@@ -35,7 +35,7 @@ def docker(*args):
     return subprocess.run(['docker', *args], capture_output=True, check=True, text=True, timeout=180).stdout.strip()
 
 
-def fixture(directory, cleanup):
+def fixture(directory, cleanup, *, image=MONGO, seed=None):
     # No exposed port. MongoDB credentials and the TLS private key stay in the private temp directory.
     directory.mkdir()
     cert = directory / 'cert.pem'
@@ -46,19 +46,23 @@ def fixture(directory, cleanup):
     (directory / 'server.pem').write_bytes(key.read_bytes() + cert.read_bytes())
     password = secrets.token_urlsafe(24)
     (directory / 'password').write_text(password)
+    if seed is None:
+        seed = """
+        sales.orders.insertMany([{_id:'c', amount:5, note:'C'}, {_id:'z', amount:42, note:'Z', orderedAt:ISODate('2026-11-01T12:00:00Z')}, {_id:'b', amount:5, note:'B'}]);
+        sales.shipping_zones.insertOne({_id:'z', region:'EU-South'});
+        """
     (directory / 'seed.js').write_text("""
         const admin = db.getSiblingDB('admin');
         const root = require('crypto').randomBytes(24).toString('hex');
         admin.createUser({user: 'setup', pwd: root, roles: ['root']});
         if (!admin.auth('setup', root).ok) quit(1);
         const sales = db.getSiblingDB('sales');
-        sales.orders.insertMany([{_id:'c', amount:5, note:'C'}, {_id:'z', amount:42, note:'Z', orderedAt:ISODate('2026-11-01T12:00:00Z')}, {_id:'b', amount:5, note:'B'}]);
-        sales.shipping_zones.insertOne({_id:'z', region:'EU-South'});
+    """ + seed + """
         sales.createUser({user: 'reader', pwd: require('fs').readFileSync('/seed/password','utf8'), roles: ['read']});
     """)
     uid, gid = os.getuid(), os.getgid()
     source = docker('run', '--rm', '--detach', '--user', f'{uid}:{gid}', '--tmpfs', f'/data/db:uid={uid},gid={gid}',
-                    '-v', f'{directory}:/seed:ro,Z', '--entrypoint', 'mongod', MONGO, '--bind_ip_all', '--auth',
+                    '-v', f'{directory}:/seed:ro,Z', '--entrypoint', 'mongod', image, '--bind_ip_all', '--auth',
                     '--tlsMode', 'requireTLS', '--tlsCertificateKeyFile', '/seed/server.pem',
                     '--tlsCAFile', '/seed/cert.pem', '--tlsAllowConnectionsWithoutCertificates')
     cleanup.callback(docker, 'stop', source)

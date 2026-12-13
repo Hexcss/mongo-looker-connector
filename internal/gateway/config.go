@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Hexcss/mongo-looker-connector/internal/diagnostic"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
@@ -44,6 +45,7 @@ func (discardDriverLogs) Info(int, string, ...any)    {}
 func (discardDriverLogs) Error(error, string, ...any) {}
 
 type Server struct {
+	pools       diagnostic.SourcePools
 	admin       *administration
 	mux         *http.ServeMux
 	connections map[string]connection
@@ -113,7 +115,7 @@ func open(raw, version, revision string, allowEmpty bool) (*Server, error) {
 		if uri == "" {
 			return nil, errors.New("configured MongoDB URI environment variable is empty")
 		}
-		c, err := openConnection(uri, cfg.Databases)
+		c, err := openConnection(uri, cfg.Databases, &s.pools.Static)
 		if err != nil {
 			return nil, err
 		}
@@ -127,7 +129,7 @@ func open(raw, version, revision string, allowEmpty bool) (*Server, error) {
 			if alternate == "" {
 				return nil, errors.New("configured database URI environment variable is empty")
 			}
-			sub, err := openConnection(alternate, nil)
+			sub, err := openConnection(alternate, nil, &s.pools.Static)
 			if err != nil {
 				return nil, err
 			}
@@ -153,7 +155,7 @@ func (s *Server) Close(ctx context.Context) error {
 	return err
 }
 
-func openConnection(uri string, databases map[string][]string) (connection, error) {
+func openConnection(uri string, databases map[string][]string, pools *diagnostic.SourcePool) (connection, error) {
 	opts := options.Client().ApplyURI(uri).SetLoggerOptions(options.Logger().SetSink(discardDriverLogs{}))
 	var timeout time.Duration
 	if opts.Timeout != nil {
@@ -161,7 +163,7 @@ func openConnection(uri string, databases map[string][]string) (connection, erro
 	}
 	// Apply URI operation timeouts via our own contexts so discovery can
 	// enforce the timeout locally without sending maxTimeMS to Firestore.
-	client, err := mongo.Connect(opts.SetTimeout(0))
+	client, err := mongo.Connect(opts.SetTimeout(0).SetPoolMonitor(pools.Monitor()))
 	if err != nil {
 		// Driver errors can contain the original URI.
 		return connection{}, errors.New("invalid MongoDB client configuration")

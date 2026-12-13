@@ -182,7 +182,7 @@ def recover(target, gateway, transport, admin, cloud, fixture_uid):
 def run(command):
     target = Target(os.environ["PROJECT_ID"], os.getenv("TF_VAR_region", "europe-west1"), os.environ["TF_VAR_image_uri"])
     version, revision = os.environ["EXPECTED_VERSION"], os.getenv("EXPECTED_REVISION")
-    require(version == "0.15.0" or (command == "check" and version == "0.14.0"), "Unexpected rehearsal version.")
+    require(version == "0.16.0" or (command == "check" and version == "0.15.0"), "Unexpected rehearsal version.")
 
     def gcloud(*args):
         return _gcloud(target.project, os.environ["OPERATOR_ACCOUNT"], *args)
@@ -204,8 +204,7 @@ def run(command):
     if command == "outage":
         probe(gateway, transport, code="catalog_unavailable")
         return
-    if version == "0.15.0":
-        probe(gateway, transport)
+    probe(gateway, transport)
     cloud = {"Authorization": "Bearer " + gcloud("auth", "print-access-token")}
     assertion, _ = request("iamcredentials.googleapis.com", "POST",
                            f"/v1/projects/-/serviceAccounts/{target.email}:generateIdToken", cloud,

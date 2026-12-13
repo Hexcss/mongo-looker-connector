@@ -47,7 +47,7 @@ func (w *responseLog) Write(body []byte) (int, error) {
 
 // Serve takes a registered route template or fixed operation name. It never uses
 // a request URL, header, path parameter, body or database error as a log field.
-func Serve(w http.ResponseWriter, r *http.Request, service, route string, next http.HandlerFunc) {
+func Serve(w http.ResponseWriter, r *http.Request, service, route string, pools *SourcePools, next http.HandlerFunc) {
 	var random [16]byte
 	rand.Read(random[:])
 	w.Header().Set(RequestID, hex.EncodeToString(random[:]))
@@ -68,6 +68,9 @@ func Serve(w http.ResponseWriter, r *http.Request, service, route string, next h
 		slog.String("request_id", w.Header().Get(RequestID)), slog.String("service", service),
 		slog.String("route", route), slog.Int("status", status),
 		slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
+	}
+	if pools != nil {
+		attrs = append(attrs, slog.Group("source_pools", pools.Static.stats("static"), pools.Managed.stats("managed")))
 	}
 	if rec.code != "" {
 		attrs = append(attrs, slog.String("error_code", rec.code))

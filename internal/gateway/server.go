@@ -34,7 +34,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		route = "unmatched"
 	}
-	diagnostic.Serve(w, r, "gateway", route, s.serve)
+	diagnostic.Serve(w, r, "gateway", route, &s.pools, s.serve)
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
