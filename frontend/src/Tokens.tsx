@@ -3,7 +3,8 @@ import { Expiration, futureExpiry, localMinute } from './Expiration';
 import { useState } from 'react';
 import { api, useList } from './api';
 import type { CollectionGrant, Connection, Dataset, DatasetGrant, Grant, Token } from './api';
-import { ActionForm, Alert, Badge, Empty, Icon, Modal, PageHeading } from './ui';
+import { Button, ActionForm, Alert, Badge, Empty, Icon, Modal, PageHeading } from './ui';
+import { InventoryTable } from './InventoryTable';
 
 export function IssueToken({ items, close, issued, mcp = false }: { items: Connection[]; close: () => void; issued: (secret: string) => void; mcp?: boolean }) {
   const [label, setLabel] = useState('');
@@ -67,10 +68,10 @@ export function Secret({ secret, close, mcp = false }: { secret: string; close: 
   return <Modal title={mcp ? t("MCP key issued") : t("Token issued")} close={close}><div className="form-fields"><p>{mcp ? t("Copy this key now and store it in your client’s secret store as MLC_MCP_TOKEN. Its value is shown once.") : t("Copy this token now and store it with your reporting client. Its value is shown once.")}</p>
     <label>{t("Token secret")}<textarea autoFocus readOnly autoComplete="off" spellCheck={false} rows={3} className="secret" value={secret} onFocus={event => event.target.select()} /></label>
     {status && <p role="status">{status}</p>}</div>
-    <footer className="form-actions"><button className="secondary" onClick={async () => {
+    <footer className="form-actions"><Button variant="surface" color="gray" onClick={async () => {
       try { await navigator.clipboard.writeText(secret); setStatus(t('Copied to clipboard.')); }
       catch { setStatus(t('Select and copy the value in the token field.')); }
-    }}><Icon name="copy" />{t("Copy token")}</button><button className="primary" onClick={close}>{t("Done")}</button></footer></Modal>;
+    }}><Icon name="copy" />{t("Copy token")}</Button><Button onClick={close}>{t("Done")}</Button></footer></Modal>;
 }
 
 export function GrantList({ grants }: { grants: Grant[] }) {
@@ -86,15 +87,16 @@ export function Tokens({ items, refreshKey }: { items: Connection[]; refreshKey:
   const [secret, setSecret] = useState('');
   const [notice, setNotice] = useState('');
   return <>
-    <PageHeading title={t("Access tokens")} description={t("Grant reporting clients access to dataset fields or source collections.")} action={<button className="primary" disabled={!items.length} onClick={() => setIssuing(true)}><Icon name="plus" />{t("Issue token")}</button>} />
+    <PageHeading title={t("Access tokens")} description={t("Grant reporting clients access to dataset fields or source collections.")} action={<Button disabled={!items.length} onClick={() => setIssuing(true)}><Icon name="plus" />{t("Issue token")}</Button>} />
     {notice && <p role="status" className="notice">{notice}</p>}
     {error && <Alert>{error}</Alert>}
     <section className="panel"><div className="panel-header"><h2>{t("Reporting tokens")}</h2>{list && <span className="counter">{list.length}</span>}</div>
-      {list?.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label={t("Reporting tokens")}><table className="token-table"><thead><tr><th scope="col">Token</th><th scope="col">{t("Reporting access")}</th><th scope="col">{t("Created")}</th><th scope="col">{t("Status")}</th><th scope="col"><span className="sr-only">{t("Actions")}</span></th></tr></thead>
-        <tbody>{list.map(token => <tr key={token.id}><td><strong>{token.label}</strong><small>{token.id}</small></td>
-          <td><GrantList grants={token.grants} /></td>
-          <td><time dateTime={token.createdAt}>{new Date(token.createdAt).toLocaleDateString(document.documentElement.lang, { day: 'numeric', month: 'short', year: 'numeric' })}</time></td>
-          <td><Badge accent={!token.revoked}>{token.revoked ? t('Revoked') : t('Active')}</Badge></td><td>{!token.revoked && <button className="danger-link" aria-label={t('Revoke ') + token.label} onClick={() => setRevoking(token)}>{t("Revoke")}</button>}</td></tr>)}</tbody></table></div>
+      {list?.length ? <InventoryTable label={t('Reporting tokens')} items={list} columns={[
+        { label: 'Token', render: token => <>{token.label}<small><code>{token.id}</code></small></> },
+        { label: 'Reporting access', render: token => <GrantList grants={token.grants} /> },
+        { label: 'Created', render: token => <time dateTime={token.createdAt}>{new Date(token.createdAt).toLocaleDateString(document.documentElement.lang, { day: 'numeric', month: 'short', year: 'numeric' })}</time> },
+        { label: 'Status', render: token => <Badge accent={!token.revoked}>{token.revoked ? t('Revoked') : t('Active')}</Badge> }
+      ]} actions={token => !token.revoked && <button className="danger-link" aria-label={t('Revoke ') + token.label} onClick={() => setRevoking(token)}>{t('Revoke')}</button>} />
         : list ? <Empty icon="key" title={t("No access tokens yet")}>{items.length ? t('Issue a token to connect a reporting client to dataset fields or collections.') : t('Add a connection before issuing a token.')}</Empty> : !error && <p className="loading" role="status">{t("Loading tokens…")}</p>}
     </section>
     {issuing && <IssueToken items={items} close={() => setIssuing(false)} issued={value => { setSecret(value); setIssuing(false); setNotice(''); refresh(); }} />}

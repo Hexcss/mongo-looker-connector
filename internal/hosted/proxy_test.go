@@ -9,6 +9,33 @@ import (
 	"time"
 )
 
+func TestSignInAssets(t *testing.T) {
+	handler, err := OpenStandalone("http://localhost:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, mime := range map[string]string{
+		"/admin/mark.svg":    "image/svg+xml",
+		"/admin/inter.woff2": "font/woff2",
+	} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != mime || w.Body.Len() == 0 {
+			t.Errorf("%s: expected %s, got %d %q", path, mime, w.Code, w.Header().Get("Content-Type"))
+		}
+		if routeTemplate(path) != "console_asset" {
+			t.Errorf("%s: expected console asset diagnostics", path)
+		}
+	}
+	for _, path := range []string{"/admin/console.js", "/admin/console.css", "/admin/other.svg", "/admin/other.woff2"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: expected 401 without a session, got %d", path, w.Code)
+		}
+	}
+}
+
 func TestBrowserProxy(t *testing.T) {
 	ticket, session := strings.Repeat("A", 43), strings.Repeat("B", 43)
 	var called int

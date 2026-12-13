@@ -2,7 +2,7 @@ import { t } from './locale';
 import { useRef, useState } from 'react';
 import { api, message, useList } from './api';
 import type { Connection, Dataset, DatasetField, Result } from './api';
-import { ActionForm, Alert, Empty, Icon, PageHeading } from './ui';
+import { Button, ActionForm, Alert, Empty, Icon, PageHeading } from './ui';
 
 import type { Role } from './Accounts';
 import { SavedLaunch } from './Workbench';
@@ -37,7 +37,7 @@ function DatasetEditor({ items, original, close, saved }: {
       JSON.stringify(params).slice(0, -1) + ',"pipeline":' + pipeline + '}');
     saved(id);
   }}>
-    <label>{t("Dataset ID")}<input autoFocus required pattern="[a-zA-Z0-9_\-]{1,64}" maxLength={64} disabled={!!original} value={id} onChange={e => setID(e.target.value)} placeholder="e.g. daily_sales" /></label>
+    <label>{t("Dataset ID")}<input autoFocus required pattern="[a-zA-Z0-9_\-]{1,64}" maxLength={64} disabled={!!original} value={id} onChange={e => setID(e.target.value)} placeholder={t("e.g. daily_sales")} /></label>
     <div className="selectors">
       <label>{t("Connection")}<select required value={sourceID} onChange={e => {
         const selected = items.find(item => item.id === e.target.value)!;
@@ -55,7 +55,7 @@ function DatasetEditor({ items, original, close, saved }: {
     {rows.map(row => <div className="schema-row" key={row.key}>
       <label>{t("Field name")}<input required value={row.name} spellCheck={false} onChange={e => changeField(row.key, {name: e.target.value})} /></label>
       <label>{t("Field type")}<select value={row.type} onChange={e => changeField(row.key, {type: e.target.value})}>{types.map(type => <option key={type}>{type}</option>)}</select></label>
-      <button type="button" className="icon-button" aria-label={t('Remove field ') + (row.name || 'row')} disabled={rows.length < 2} onClick={() => setRows(rows.filter(field => field.key !== row.key))}><Icon name="close" /></button>
+      <button type="button" className="icon-button" aria-label={t('Remove field ') + (row.name || t('row'))} disabled={rows.length < 2} onClick={() => setRows(rows.filter(field => field.key !== row.key))}><Icon name="close" /></button>
     </div>)}
     {original && <p className="hint"><Icon name="lock" />{t("Republishing invalidates existing grants for this dataset. Issue new grants for the updated definition.")}</p>}
   </ActionForm>;
@@ -80,7 +80,7 @@ function DatasetPreview({ source }: {source: Dataset}) {
   }
   return <details className="dataset-preview"><summary>{t("Preview rows")}</summary><div className="dataset-preview-controls">
     <label>{t("Equality filters")}<textarea rows={2} spellCheck={false} disabled={busy} placeholder={'{}'} value={filters} onChange={e => { setFilters(e.target.value); setResult(null); setError(''); }} /></label>
-    <button type="button" className="secondary" disabled={busy} onClick={run}><Icon name="play" />{busy ? t('Running…') : t('Run dataset preview')}</button>
+    <Button type="button" variant="surface" color="gray" disabled={busy} onClick={run}><Icon name="play" />{busy ? t('Running…') : t('Run dataset preview')}</Button>
     {error && <Alert>{error}</Alert>}
     {result && <><p role="status" className="mode">{result.rows.length} preview {result.rows.length === 1 ? 'row' : 'rows'}</p>
       <div className="table-scroll" tabIndex={0} role="region" aria-label={t("Dataset preview")}><table><thead><tr>{result.fields.map(field => <th scope="col" key={field}>{field}</th>)}</tr></thead>
@@ -102,14 +102,14 @@ export function Datasets({ items, refreshKey, role }: { items: Connection[]; ref
         <li key={item.id}><strong>{item.id}</strong><SavedLaunch id={item.id} /></li>)}</ul>}</section></>;
   return <>
     <PageHeading title={t("Managed datasets")} description={t("Publish a saved query and choose the fields available to reports.")}
-      action={<button className="primary" disabled={!items.length} onClick={() => setEditing('new')}><Icon name="plus" />{t("Publish dataset")}</button>} />
+      action={<Button disabled={!items.length} onClick={() => setEditing('new')}><Icon name="plus" />{t("Publish dataset")}</Button>} />
     {error && <Alert>{error}{t(" Use Refresh to retry.")}</Alert>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {!list ? !error && <p className="loading" role="status">{t("Loading datasets…")}</p> : !current ? <section className="panel"><Empty icon="layers" title={t("No datasets yet")}>
       {items.length ? t('Publish a pipeline and its output schema to make it available for reporting.') : <><a href="#connections">{t("Add a connection")}</a>{t(" to choose a source collection.")}</>}</Empty></section> :
       <div className="inventory"><section className="panel"><div className="panel-header"><h2>{t("Published datasets")}</h2><span className="counter">{list.length}</span></div>
-        <ul className="directory">{list.map(item => <li key={item.id}><button aria-label={item.id} aria-pressed={item.id === current.id} onClick={() => setSelected(item.id)}><span className="icon-box"><Icon name="layers" /></span>
-          <span className="directory-name"><strong>{item.id}</strong><small>{item.fields.length} published {item.fields.length === 1 ? 'field' : 'fields'}</small></span><Icon name="right" /></button></li>)}</ul></section>
+        <ul className="directory">{list.map(item => <li key={item.id}><button aria-pressed={item.id === current.id} onClick={() => setSelected(item.id)}><span className="icon-box"><Icon name="layers" /></span>
+          <span className="directory-name"><strong>{item.id}</strong><small>{item.fields.length} {item.fields.length === 1 ? t('published field') : t('published fields')}</small></span><Icon name="right" /></button></li>)}</ul></section>
         <section className="panel detail"><div className="panel-header"><h2>{current.id}</h2></div><div className="detail-content dataset-detail">
           <div><h3>{t("Source collection")}</h3><code>{current.connectionId} / {current.database} / {current.collection}</code></div>
           <div><h3>{t("Published schema")}</h3><div className="table-scroll"><table><thead><tr><th scope="col">{t("Field")}</th><th scope="col">{t("Type")}</th></tr></thead>
@@ -118,8 +118,8 @@ export function Datasets({ items, refreshKey, role }: { items: Connection[]; ref
           <DatasetPreview key={current.id + ':' + current.revision} source={current} />
         </div><footer className="detail-actions">
           <SavedLaunch key={current.id + current.revision} id={current.id} />
-          <button className="secondary" aria-label={t('Edit ') + current.id} onClick={() => setEditing(current)}><Icon name="edit" />{t("Edit dataset")}</button>
-          {role === 'owner' && <button className="danger-link" aria-label={t('Delete ') + current.id} onClick={() => setDeleting(current)}>{t("Delete dataset")}</button>}
+          <Button variant="surface" color="gray" aria-label={t('Edit dataset ') + current.id} onClick={() => setEditing(current)}><Icon name="edit" />{t("Edit dataset")}</Button>
+          {role === 'owner' && <button className="danger-link" aria-label={t('Delete dataset ') + current.id} onClick={() => setDeleting(current)}>{t("Delete dataset")}</button>}
         </footer></section></div>}
     {editing && <DatasetEditor items={items} original={editing === 'new' ? undefined : editing} close={() => setEditing(null)} saved={id => {
       setSelected(id); setEditing(null); setNotice(t('Published ') + id + '.'); setChanges(n => n + 1);

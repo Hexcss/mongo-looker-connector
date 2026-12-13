@@ -9,7 +9,7 @@
     "name": "MongoDB Reporting",
     "company": "Mongo Looker Connector",
     "companyUrl": "https://github.com/Hexcss/mongo-looker-connector",
-    "logoUrl": "https://raw.githubusercontent.com/Hexcss/mongo-looker-connector/f28a7d1a603e3fd75ef8ec38592facf66d9252b1/connector/icon.png",
+    "logoUrl": "https://raw.githubusercontent.com/Hexcss/mongo-looker-connector/3b1d30f9fedaaa63563efcefddbc14adba018e11/connector/icon.png",
     "addOnUrl": "https://github.com/Hexcss/mongo-looker-connector/blob/167f44fa033a023a149e401f98d9b25bf2ce1f94/docs/looker-studio.md",
     "supportUrl": "https://github.com/Hexcss/mongo-looker-connector/issues",
     "shortDescription": "Build reports from MongoDB collections, custom aggregations, and published datasets.",

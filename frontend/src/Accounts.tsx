@@ -2,7 +2,8 @@ import { t } from './locale';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, message, useList } from './api';
-import { ActionForm, Alert, Badge, Icon, Modal, PageHeading } from './ui';
+import { Button, ActionForm, Alert, Badge, Icon, Modal, PageHeading } from './ui';
+import { InventoryTable } from './InventoryTable';
 
 export type Role = 'owner' | 'editor' | 'viewer';
 export type Account = { id: string; email: string; role: Role; operator?: boolean; mustChangePassword?: boolean; primary?: boolean; disabled?: boolean };
@@ -42,7 +43,7 @@ export function Profile({ account }: { account: Account }) {
           <p className="field-note">{t("Use 12–72 bytes. You’ll sign in again after saving.")}</p>
           <label>{t("Confirm new password")}<input autoComplete="new-password" type="password" required value={confirm} onChange={e => setConfirm(e.target.value)} /></label>
           {error && <Alert>{error}</Alert>}
-        </fieldset><footer className="editor-actions"><button className="primary" disabled={busy}>{busy ? t('Saving…') : t('Change password')}</button></footer>
+        </fieldset><footer className="editor-actions"><Button disabled={busy}>{busy ? t('Saving…') : t('Change password')}</Button></footer>
       </form>}
     {(!account.operator || location.protocol === 'https:') && <SignOut />}
   </>;
@@ -50,14 +51,14 @@ export function Profile({ account }: { account: Account }) {
 
 function SignOut() {
   const [error, setError] = useState('');
-  return <div className="session-actions"><button className="secondary" onClick={async () => {
+  return <div className="session-actions"><Button variant="surface" color="gray" onClick={async () => {
     setError('');
     try {
       const response = await fetch('/session/logout', { method: 'POST', mode: 'same-origin', credentials: 'same-origin', referrer: location.origin + '/', referrerPolicy: 'same-origin' });
       if (!response.ok) throw new Error(t('Could not sign out. Try again.'));
       location.replace('/');
     } catch (err) { setError(message(err)); }
-  }}>{t("Sign out")}</button>{error && <Alert>{error}</Alert>}</div>;
+  }}>{t("Sign out")}</Button>{error && <Alert>{error}</Alert>}</div>;
 }
 
 export function Team({ me, refresh }: { me: Account; refresh: number }) {
@@ -68,15 +69,18 @@ export function Team({ me, refresh }: { me: Account; refresh: number }) {
   const [notice, setNotice] = useState('');
   const bootstrap = me.operator && list && !list.some(member => member.primary);
   return <><PageHeading title={t("Team members")} description={t("Control who can administer the gateway and build reporting datasets.")}
-    action={list && <button className="primary" onClick={() => setAction({ mode: bootstrap ? 'bootstrap' : 'add' })}><Icon name="plus" />{bootstrap ? t('Create primary owner') : t('Add member')}</button>} />
+    action={list && <Button onClick={() => setAction({ mode: bootstrap ? 'bootstrap' : 'add' })}><Icon name="plus" />{bootstrap ? t('Create primary owner') : t('Add member')}</Button>} />
     {error && <Alert>{error}</Alert>}{notice && <p role="status" className="notice">{notice}</p>}
     <section className="panel"><header className="panel-header"><h2>{t("Members")}</h2>{list && <span className="counter">{list.length}</span>}</header>
       {!list ? <p className="loading">{t("Loading team members…")}</p> : !list.length ? <p className="result-note">{t("Create the first owner to enable password sign-in for your team.")}</p> :
-        <div className="table-scroll"><table className="members"><thead><tr><th>{t("Email")}</th><th>{t("Role")}</th><th>{t("Status")}</th><th><span className="sr-only">{t("Actions")}</span></th></tr></thead>
-          <tbody>{list.map(member => <tr key={member.id}><td>{member.email}{member.primary && <small>{t("Primary owner")}</small>}</td><td>{t(member.role)}</td><td><Badge accent={!member.disabled}>{member.disabled ? t('Disabled') : member.mustChangePassword ? t('Temporary password') : t('Active')}</Badge></td>
-            <td><div className="member-actions">{!member.primary && member.id !== me.id && <button className="text-button" aria-label={t('Edit ') + member.email} onClick={() => setAction({ mode: 'edit', member })}>{t("Edit")}</button>}
-              {!member.disabled && member.id !== me.id && (!member.primary || me.operator) && <button className="text-button" aria-label={t('Reset password for ') + member.email} onClick={() => setAction({ mode: 'reset', member })}>{t("Reset password")}</button>}</div></td>
-          </tr>)}</tbody></table></div>}</section>
+        <InventoryTable label={t('Members')} items={list} columns={[
+          { label: 'Email', render: member => <>{member.email}{member.primary && <small>{t('Primary owner')}</small>}</> },
+          { label: 'Role', render: member => t(member.role) },
+          { label: 'Status', render: member => <Badge accent={!member.disabled}>{member.disabled ? t('Disabled') : member.mustChangePassword ? t('Temporary password') : t('Active')}</Badge> }
+        ]} actions={member => member.id !== me.id && <>
+          {!member.primary && <button className="text-button" aria-label={t('Edit ') + member.email} onClick={() => setAction({ mode: 'edit', member })}>{t('Edit')}</button>}
+          {!member.disabled && (!member.primary || me.operator) && <button className="text-button" aria-label={t('Reset password for ') + member.email} onClick={() => setAction({ mode: 'reset', member })}>{t('Reset password')}</button>}
+        </>} />}</section>
     {action && <MemberDialog action={action} close={() => setAction(null)} done={async response => {
       const result = await response.json();
       setAction(null); setChanges(n => n + 1);
@@ -85,7 +89,7 @@ export function Team({ me, refresh }: { me: Account; refresh: number }) {
     }} />}
     {secret && <Modal title={t("Temporary password")} close={() => setSecret(null)}><div className="form-fields"><p>{t("Share this password privately with ")}<strong>{secret.email}</strong>{t(". They’ll choose a new one when they sign in.")}</p>
       <label>{t("One-time password")}<input autoFocus readOnly spellCheck={false} autoComplete="off" value={secret.password} onFocus={e => e.target.select()} /></label></div>
-      <footer className="form-actions"><button className="primary" onClick={() => setSecret(null)}>{t("Done")}</button></footer></Modal>}
+      <footer className="form-actions"><Button onClick={() => setSecret(null)}>{t("Done")}</Button></footer></Modal>}
   </>;
 }
 

@@ -37,7 +37,7 @@ func consoleAccess(a control.Account, r *http.Request) bool {
 	if r.URL.EscapedPath() != path {
 		return false
 	}
-	if r.Method == "GET" && (path == "/api/v1/admin/me" || path == "/admin/" || path == "/admin/console.css" || path == "/admin/console.js" || path == "/admin/icons.svg") {
+	if r.Method == "GET" && (path == "/api/v1/admin/me" || path == "/admin/" || path == "/admin/console.css" || path == "/admin/console.js" || path == "/admin/mark.svg" || path == "/admin/inter.woff2") {
 		return true
 	}
 	if r.Method == "POST" && (path == "/api/v1/admin/end-session" || path == "/api/v1/admin/password") {
