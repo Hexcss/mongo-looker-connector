@@ -97,7 +97,12 @@ python3 deploy/selfhost/init.py restore --archive "$archive" \
   --state-dir "$HOME/.local/share/mlc-restored" --console-port 8291 --gateway-port 8292
 ```
 
-**Recovery deliberately revokes access that may have changed since the snapshot.** All reporting and MCP keys are revoked, MCP is disabled, sessions, tickets and agent drafts are cleared, and secondary accounts are disabled with their old passwords invalidated. Use `recovery-password` for the owner and change it. Review restored source credentials, network settings, memberships and grants before redirecting traffic. Reset member passwords, re-enable approved accounts, issue new keys and check exact report results. Data changes after the snapshot must be reconciled separately.
+**Recovery deliberately revokes access that may have changed since the snapshot.** All reporting and MCP keys are revoked, MCP is disabled, sessions, tickets and agent drafts are cleared, and secondary accounts are disabled with their old passwords invalidated.
+
+1. Sign in as the owner with `recovery-password`, change it and remove the file.
+2. Review restored source credentials, network settings, memberships and grants. Reconcile changes made after the snapshot.
+3. In **Team members**, edit each approved account and set its status to **Enabled**. The previous password remains invalid. Choose **Reset password** and share the new temporary password privately.
+4. Issue replacement keys with reviewed grants, update reporting clients and compare the exact report results before redirecting traffic.
 
 If restore fails, leave that project offline. The `restoring` marker blocks ordinary startup. Correct the cause and restore the original pair to a fresh path. Keep the original installation and backups intact.
 

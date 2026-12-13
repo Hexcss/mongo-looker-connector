@@ -176,7 +176,7 @@ class Installation:
             const sample = db.getSiblingDB('analytics');
             if (sample.getUser('reporter') || sample.getCollectionNames().length) quit(2);
         """)
-        self.admin('users', {'email': 'editor@example.invalid', 'role': 'editor'}, 201)
+        self.editor = self.admin('users', {'email': 'editor@example.invalid', 'role': 'editor'}, 201)
         self.connection = self.admin('connections', {'id': 'shop', 'databases': {'sales': ['orders']}, 'uri': uri}, 201)
         assert self.connection['managed'] and 'uri' not in self.connection
         self.link = self.publish('revenue')
@@ -244,7 +244,11 @@ def recover_and_restore(live, restored, archive, source):
     assert before_restore == {'revenue', 'after-backup'}
     live.admin('tokens/' + live.active['token']['id'], {}, 204, 'DELETE')
     live.query(live.active, 401)
-    # Measure archive age, including the original stack's restart after the cold snapshot.
+    # Leave only the backup pair and the independent reporting database available.
+    docker('network', 'disconnect', live.project + '_default', source)
+    live.down()
+    live.state.rename(directory / 'unavailable')
+    assert not docker('volume', 'ls', '-q', '--filter', 'name=^' + live.project + '_metadata$')
     archive_age = time.time() - catalog.stat().st_mtime
     started = time.monotonic()
     restored.run('restore', *snapshot, *restored.ports, '--archive', archive)
@@ -269,6 +273,19 @@ def recover_and_restore(live, restored, archive, source):
     print(f'PASS restore to a fresh volume from a {archive_age:.1f}s-old archive. '
           f'{len(missing)} later dataset omitted, old access denied, original report verified in '
           f'{time.monotonic()-started:.1f}s.', flush=True)
+
+    # Team members exposes Reset password only after the owner enables the account.
+    editor = live.editor['user']
+    path = 'users/' + editor['id']
+    restored.admin(path, {'role': 'editor', 'disabled': False}, method='PUT')
+    request(restored.console, 'POST', '/session/login',
+            {'email': editor['email'], 'password': live.editor['temporaryPassword']}, 401)
+    reset = restored.admin(path + '/reset-password', {})
+    restored.session = request(restored.console, 'POST', '/session/login',
+                               {'email': editor['email'], 'password': reset['temporaryPassword']}, 204)
+    assert restored.admin('me')['mustChangePassword']
+    restored.admin('connections', expected=403)
+    print('PASS re-enabled editor must replace a fresh password and cannot reuse the previous one', flush=True)
 
 
 def upgrade_and_rollback(legacy, archive):
