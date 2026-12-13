@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from audit_smoke import events, successful
 from console import _gcloud
 from report_smoke import request, sandbox_clients
 
@@ -75,6 +76,8 @@ def verify(admin, query, uri, database, origin=None):
 
         old, first = issue(grants=grants)
         new, replacement = issue("tokens/" + old + "/rotate")
+        history = events(admin("GET", "audit"), first, replacement, uri, "$lookup", "EU-South")
+        successful(history, "operator" if origin else admin("GET", "me")["id"], "reporting.rotate", old, new)
         for secret in (first, replacement):
             for body in (chart, other):
                 warm(secret, body)

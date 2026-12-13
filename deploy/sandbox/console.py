@@ -57,9 +57,10 @@ def _expiry(token):
 
 
 class ConsoleServer(ThreadingHTTPServer):
-    def __init__(self, upstream, mint):
+    def __init__(self, upstream, mint, *, hosted=False):
         super().__init__(("127.0.0.1", 0), ConsoleHandler)
         self.upstream = upstream
+        self.hosted = hosted
         self.mint = mint
         self.lock = threading.Lock()
         self.refresh_at = 0
@@ -68,7 +69,8 @@ class ConsoleServer(ThreadingHTTPServer):
         self.cookie_value = secrets.token_urlsafe(32)
         self.expires = time.monotonic() + 3600
         # Cookies are scoped to hostnames across all ports. Give each session its own host.
-        self.host = f"mlc-{secrets.token_hex(16)}.localhost:{self.server_port}"
+        prefix = "mlc-hosted" if hosted else "mlc"
+        self.host = f"{prefix}-{secrets.token_hex(16)}.localhost:{self.server_port}"
 
     def tokens(self):
         with self.lock:
@@ -88,9 +90,9 @@ class ConsoleServer(ThreadingHTTPServer):
 # Accept only the embedded UI and known administration/report routes. Paths are forwarded verbatim.
 ID = r"[A-Za-z0-9_-]{1,128}"
 ROUTES = {
-    "GET": re.compile(r"/(?:health|version|admin/(?:console\.(?:css|js)|mark\.svg|inter\.woff2)?|api/v1/(?:admin/(?:connections|datasets|tokens|mcp(?:/tokens)?|me|users|workspace/drafts(?:/[a-f0-9]{64})?|workspace/looker/" + ID + r")|connections(?:/" + ID + r"/databases)?|collections))"),
-    "POST": re.compile(r"/api/v1/(?:admin/(?:connections|impact|datasets(?:/validate)?|tokens(?:/[0-9a-f]{32}/rotate)?|mcp/tokens|preview|bootstrap-owner|users|users/[a-f0-9]{64}/reset-password|workspace/(?:preview|explain|open))|schema|query)"),
-    "PUT": re.compile(r"/api/v1/admin/(?:tokens/[0-9a-f]{32}|mcp(?:/tokens/[0-9a-f]{32})?|(?:connections|datasets|users)/" + ID + r")"),
+    "GET": re.compile(r"/(?:health|version|admin/(?:console\.(?:css|js)|mark\.svg|inter\.woff2)?|api/v1/(?:admin/(?:audit|readiness|connections|datasets|tokens|mcp(?:/tokens)?|me|users|workspace/drafts(?:/[a-f0-9]{64})?|workspace/looker/" + ID + r")|connections(?:/" + ID + r"/databases)?|collections))"),
+    "POST": re.compile(r"/api/v1/(?:admin/(?:connections/[A-Za-z0-9_-]{1,64}/test|connections|impact|datasets(?:/validate)?|tokens(?:/[0-9a-f]{32}/rotate)?|mcp/tokens|preview|bootstrap-owner|users|users/[a-f0-9]{64}/reset-password|workspace/(?:preview|explain|open))|schema|query)"),
+    "PUT": re.compile(r"/api/v1/admin/(?:audit|tokens/[0-9a-f]{32}|mcp(?:/tokens/[0-9a-f]{32})?|(?:connections|datasets|users)/" + ID + r")"),
     "DELETE": re.compile(r"/api/v1/admin/(?:workspace/drafts/[a-f0-9]{64}|mcp/tokens/[0-9a-f]{32}|(?:connections|datasets|tokens)/" + ID + r")"),
 }
 
@@ -123,14 +125,22 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         if self.command == "GET" and server.consume_entry(self.path):
             self.send_response(303)
             self.send_header("Set-Cookie", f"{server.cookie_name}={server.cookie_value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=3600")
-            self.send_header("Location", "/admin/")
+            self.send_header("Location", "/" if server.hosted else "/admin/")
             self.end_headers()
             return
         cookies = [part.strip() for value in self.headers.get_all("Cookie", []) for part in value.split(";")]
         if not any(hmac.compare_digest(part.encode(), f"{server.cookie_name}={server.cookie_value}".encode()) for part in cookies):
             return self.send_error(403, "Open the login link from the launcher")
         path, sep, _query = self.path.partition("?")
-        if not ROUTES[self.command].fullmatch(path) or (sep and path != "/api/v1/collections"):
+        allowed = ROUTES[self.command].fullmatch(path)
+        session = False
+        if server.hosted:
+            session = self.command == "POST" and path in ("/session/login", "/session/redeem", "/session/logout")
+            allowed = not sep and (session or
+                (self.command == "GET" and path in ("/", "/login.js", "/login.css")) or
+                (self.command == "POST" and path == "/api/v1/admin/password") or
+                (allowed and path.startswith(("/admin/", "/api/v1/admin/"))))
+        if not allowed or (sep and path != "/api/v1/collections"):
             return self.send_error(404)
         body = None
         headers = {}
@@ -143,30 +153,51 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         if size > 256 * 1024:
             return self.send_error(413)
         if self.command != "GET":
-            if (origins != [origin] or self.headers.get_all("X-MLC-Request") != ["console"] or
-                    self.headers.get_all("Content-Type") != ["application/json"]):
+            if origins != [origin]:
                 return self.send_error(403)
+            if not session:
+                if self.headers.get_all("X-MLC-Request") != ["console"]:
+                    return self.send_error(403)
+                headers["X-MLC-Request"] = "console"
+            if not session or path == "/session/login":
+                if self.headers.get_all("Content-Type") != ["application/json"]:
+                    return self.send_error(403)
+                headers["Content-Type"] = "application/json"
             body = self.rfile.read(size)
             if len(body) != size:
                 return self.send_error(400)
-            headers.update({"Content-Type": "application/json", "X-MLC-Request": "console"})
         elif size:
             return self.send_error(400)
 
         upstream = http.client.HTTPSConnection(server.upstream, timeout=65)
         try:
-            user_token, assertion = server.tokens()
-            headers.update({"X-Serverless-Authorization": "Bearer " + user_token,
-                            "X-MLC-Admin-Assertion": assertion})
+            tokens = server.tokens()
+            headers["X-Serverless-Authorization"] = "Bearer " + tokens[0]
+            if server.hosted:
+                if self.command != "GET":
+                    headers["Origin"] = "https://" + server.upstream
+                portal_cookie = [c for c in cookies if re.fullmatch(r"__Host-mlc-session=[a-zA-Z0-9_-]{43}", c)]
+                if len(portal_cookie) == 1:
+                    headers["Cookie"] = portal_cookie[0]
+            else:
+                headers["X-MLC-Admin-Assertion"] = tokens[1]
             upstream.request(self.command, self.path, body=body, headers=headers)
             result = upstream.getresponse()
-            if 300 <= result.status < 400:
+            redirect = (server.hosted and result.status == 303 and result.getheader("Location") == "/"
+                        and path in ("/session/logout", "/admin/"))
+            if 300 <= result.status < 400 and not redirect:
                 return self.send_error(502, "Unexpected gateway redirect")
             response_body = result.read(8 * 1024 * 1024 + 1)
             if len(response_body) > 8 * 1024 * 1024:
                 return self.send_error(502, "Gateway response too large")
             self.send_response(result.status)
-            for key in ("Content-Type", "Content-Security-Policy"):
+            if redirect:
+                self.send_header("Location", "/")
+            if server.hosted:
+                cookie = result.getheader("Set-Cookie")
+                if cookie and cookie.startswith("__Host-mlc-session="):
+                    self.send_header("Set-Cookie", cookie)
+            for key in ("Content-Type", "Content-Security-Policy", "X-Request-ID"):
                 if result.getheader(key):
                     self.send_header(key, result.getheader(key))
             self.send_header("Content-Length", str(len(response_body)))
