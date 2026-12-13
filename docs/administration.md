@@ -26,7 +26,7 @@ PROJECT_ID=your-project-id OPERATOR_ACCOUNT=your-account python3 deploy/sandbox/
 
 The command saves the temporary password in a new, owner-readable file at `~/.local/state/mongo-looker-connector/PROJECT_ID/owner-password`. Choose another destination with `--password-file`. A second run preserves the existing account and password. After choosing a personal password, remove the temporary password file.
 
-For operator recovery or setup from a browser, launch an operator session from the checkout.
+On a standalone installation, use the [host-only owner recovery command](../deploy/selfhost/README.md#recover-the-primary-owner). For Google Cloud operator recovery or setup from a browser, launch an operator session from the checkout.
 
 ```sh
 PROJECT_ID=your-project-id OPERATOR_ACCOUNT=your-account python3 deploy/sandbox/hosted_console.py

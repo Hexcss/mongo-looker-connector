@@ -16,11 +16,14 @@ The sandbox includes 10,000 synthetic orders, 20,000 line items, 500 customers a
 
 ### Start a new workspace
 
+On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for a local demo, a candidate build or an upgrade from v0.12.0.
+
 ```sh
-python3 deploy/selfhost/init.py --owner admin@example.org
+python3 deploy/selfhost/init.py --owner admin@example.org \
+  --archive "$HOME/Downloads/mongo-looker-connector-linux-amd64.tar.gz"
 ```
 
-The installer creates the MongoDB catalog and generates a first-use owner password. Open the local console, choose your own password and add teammates under **Team members**. For Google Cloud installations, the Terraform guide covers the hosted service and the operator’s initial owner setup. [Self-hosting guide](deploy/selfhost/README.md) · [Terraform deployment](deploy/terraform/README.md)
+The installer creates a MongoDB catalog without sample data and generates a first-use owner password. Open the local console, choose your own password and add teammates under **Team members**. The [recovery guide](deploy/selfhost/README.md#storage-and-recovery) covers backups, rollback, owner recovery and catalog key rotation. For the Google Cloud hosted service, see the [Terraform guide](deploy/terraform/README.md).
 
 ## Publish a managed dataset
 

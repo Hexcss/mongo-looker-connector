@@ -6,7 +6,7 @@ The gateway can already take a team from a MongoDB pipeline to a working Looker 
 
 ## Next milestone
 
-**Start v0.13 with the real self-host installer.** On a clean Linux host, install the published image without building from source or creating sample data. Add a read-only source, publish a small dataset and prove a restart preserves the owner and the report. Turn that sequence into a repeatable test before adding upgrade and recovery cases. [First implementation checklist](production.md#v013-install-upgrade-and-recovery)
+**v0.13.0 · In development.** The [standalone installer](../../deploy/selfhost/README.md) now supports verified release images, upgrades, rollback, owner recovery, key rotation and backups. The [lifecycle test](../../tests/selfhost_smoke.py) exercises these paths on one Docker host. The next check is to [restore on an independent host](production.md#v013-install-upgrade-and-recovery) and verify the saved report with fresh credentials.
 
 ## Proposed path to v1.0
 
