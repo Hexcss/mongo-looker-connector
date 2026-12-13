@@ -2,7 +2,7 @@
 
 ## Install a release
 
-Use the checkout for the release on Linux/amd64 with Python 3.10+, Docker Engine and the Docker Compose plugin. Run the commands from the repository root as the same host user. For production, obtain the Docker archive and its trusted `SHA256SUMS` from the [release](https://github.com/Hexcss/mongo-looker-connector/releases). Keep them in the same directory with their original filenames. Until v0.13.0 ships, use the [candidate build](#test-a-candidate) to rehearse these steps.
+Use the checkout for the release on Linux/amd64 with Python 3.10+, Docker Engine and the Docker Compose plugin. Run the commands from the repository root as the same host user. For production, obtain the Docker archive and its trusted `SHA256SUMS` from the [release](https://github.com/Hexcss/mongo-looker-connector/releases). Keep them in the same directory with their original filenames. To rehearse an upcoming version, follow the [candidate build instructions](#test-a-candidate).
 
 ```sh
 archive="$HOME/Downloads/mongo-looker-connector-linux-amd64.tar.gz"

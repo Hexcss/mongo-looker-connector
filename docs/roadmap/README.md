@@ -1,12 +1,12 @@
 # Roadmap
 
-**Current release · [v0.12.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.12.0)** · [Delivery history](#delivery-history)
+**Current release · [v0.13.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0)** · [Delivery history](#delivery-history)
 
-The gateway can already take a team from a MongoDB pipeline to a working Looker Studio report. The next priority is keeping that report working when an operator upgrades the gateway, loses access or changes credentials.
+The [standalone installer](../../deploy/selfhost/README.md) supports verified release images, upgrades, rollback, owner recovery, key rotation and backups. The [recovery record](production.md#v013-install-upgrade-and-recovery) includes a restore to an independent host.
 
 ## Next milestone
 
-**v0.13.0 · In development.** The [standalone installer](../../deploy/selfhost/README.md) now supports verified release images, upgrades, rollback, owner recovery, key rotation and backups. The [lifecycle test](../../tests/selfhost_smoke.py) exercises these paths on one Docker host. The next check is to [restore on an independent host](production.md#v013-install-upgrade-and-recovery) and verify the saved report with fresh credentials.
+**v0.14 · Report continuity.** Show owners which datasets and grants a proposed edit will affect before they save. Then validate reports before publication and test key rotation with two Looker Studio data sources. [Acceptance checks](production.md#v014-report-continuity)
 
 ## Proposed path to v1.0
 
@@ -14,7 +14,6 @@ The [production checklist](production.md) records the gaps and the evidence need
 
 | Target | Operator outcome | Release test |
 | --- | --- | --- |
-| [v0.13 · Installation and recovery](production.md#v013-install-upgrade-and-recovery) | Upgrade or recover a self-hosted workspace without losing reports. | Upgrade a populated v0.12.0 installation, roll back, restore on a fresh host and recover a locked-out primary owner without Google. |
 | [v0.14 · Report continuity](production.md#v014-report-continuity) | See which datasets and grants a change affects before publishing it. | Rotate a reporting key used by two data sources, republish a joined dataset and verify both intended access and denial against a warm cache. |
 | [v0.15 · Production operations](production.md#v015-production-operations) | Deploy without sandbox dependencies, trace changes and detect outages. | Provision an isolated Terraform stack, exercise alerts and recovery, and trace a change made by a person or an MCP key. |
 | [v0.16 · Provider and viewer tests](production.md#v016-provider-and-viewer-tests) | Know which sources, report sizes and viewer loads have been tested. | Complete a live Looker Studio setup, verify chart totals with separate viewer identities and publish a provider test matrix. |
@@ -48,6 +47,7 @@ The [production checklist](production.md) records the gaps and the evidence need
 | **v0.11 · Agent access through MCP** | [Release and sandbox verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.11.0) | Owners manage expiring MCP keys. Agents query granted data and can save drafts or publish selected fields with explicit permission. [Client setup](../mcp.md) · [Sandbox verification script](../../deploy/sandbox/mcp_smoke.py) |
 | **v0.11.1 · Security and chart correctness** | [Patch release and sandbox evidence](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.11.1) | Verify the patched Go binary, independent sign-in budgets, aligned chart field batches, exact filters and bounded agent drafts before promotion. |
 | **v0.12 · Console design system** | [Release and sandbox verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.12.0) | Use the [shared design system](../../frontend/README.md#design-system) across sign-in, the bilingual workspace and administration. Verify mobile navigation, keyboard controls, joins, Explain, publishing, scoped grants, revocation and Looker handoff. [Implementation and checks](https://github.com/Hexcss/mongo-looker-connector/pull/57) |
+| **v0.13 · Installation and recovery** | [Release and sandbox verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0) | Install from a verified archive, upgrade a populated v0.12.0 installation, recover a locked-out owner, roll back and [restore on an independent host](production.md#v013-install-upgrade-and-recovery). [Implementation](https://github.com/Hexcss/mongo-looker-connector/pull/61) |
 
 ## v0.1 delivery record
 

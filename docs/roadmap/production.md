@@ -1,6 +1,6 @@
 # Production readiness checklist
 
-[Back to the roadmap](README.md) · [v0.12.0 baseline](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.12.0)
+[Back to the roadmap](README.md) · [v0.13.0 baseline](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0)
 
 **Proposed v1.0 scope** covers a single trusted workspace on Linux with Docker Compose and a MongoDB catalog, plus a Google Cloud deployment with a Firestore catalog. A catalog holds workspace configuration and grants. A report source is the database queried by a pipeline. Verify these separately. Keep Atlas, multi-instance operation and any other untested configuration outside the supported matrix until each has its own evidence.
 
@@ -8,14 +8,18 @@ Check a box when the linked PR, test run or release record shows the result. Rec
 
 ## v0.13 Install, upgrade and recovery
 
-**In development · [PR #61](https://github.com/Hexcss/mongo-looker-connector/pull/61)** · [Initial installer CI run](https://github.com/Hexcss/mongo-looker-connector/actions/runs/49111585696)
+[Release and sandbox verification](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0) · [PR #61](https://github.com/Hexcss/mongo-looker-connector/pull/61) · [Installer checks](https://github.com/Hexcss/mongo-looker-connector/actions/runs/49112830813)
 
 The [operator guide](../../deploy/selfhost/README.md) covers a standalone Linux/amd64 installation with a bundled MongoDB 7 catalog. The [lifecycle test](../../tests/selfhost_smoke.py) uses a locally built v0.13.0 candidate, the published v0.12.0 image and a separate read-only MongoDB source over TLS.
 
 - [x] **Install from a release archive.** Check the checksum, use the same immutable image for both services and provision an empty workspace. The test changes the initial password, publishes a pipeline, restarts both services and compares the owner, Looker handoff, field restrictions and ordered rows. Sample data requires an explicit `--demo`. [Installer tests](../../deploy/selfhost/installation_test.py) · [Archive checks](../../deploy/selfhost/release_image_test.py)
 - [x] **Recover a locked-out owner.** The [host-only command](../../deploy/selfhost/README.md#recover-the-primary-owner) works after the bootstrap file is gone. It forces a new password and rejects the previous password and owner sessions. [Catalog tests](../../internal/control/mongo_maintenance_test.go) cover unrelated accounts, missing catalogs, wrong keys and interrupted key rotation.
 - [x] **Upgrade and roll back.** Interrupt the rollout after the gateway updates. Ordinary startup refuses the mixed versions. A retry and rollback preserve users, roles, connections, ordered pipelines, handoff and field grants. Revoked keys remain denied. A separate local rehearsal also backed up and upgraded the original v0.12.0 demo installer, then recovered its two orders and Looker link after rollback.
-- [ ] **Restore on an independent host.** Transfer the matching backup pair separately to a clean Linux/amd64 host. Follow the [restore guide](../../deploy/selfhost/README.md#restore-on-another-host), verify the new project and volume, confirm a wrong key blocks startup, review access, issue a replacement key and compare exact report results. Record recovery time and missing changes before reopening traffic.
+- [x] **Restore on an independent host.** Follow the [restore guide](../../deploy/selfhost/README.md#restore-on-another-host) on a fresh machine, compare exact report results with a replacement key and check that retired credentials cannot regain access.
+
+**Separate-host recovery · 13 December 2026.** The [candidate](https://github.com/Hexcss/mongo-looker-connector/commit/305f2287fbca681003bbdd17edd3cac66fcf8fa7) backed up the rotated catalog in 8.78 seconds. After a later publication and key revocation, the test removed the original stack and volume. The archive and private state traveled separately over SSH to a fresh Ubuntu 24.04 x86-64 VM. The test confirmed a different Docker host, an unused Compose project and a new metadata volume. It recreated the independent read-only TLS source from the same synthetic fixture.
+
+The restore started with a 184.94-second-old snapshot. A replacement grant returned `[["z",42],["b",5],["c",5]]` in 14.93 seconds from the start of restore. The restricted field stayed inaccessible and the saved Looker link matched. The one post-backup dataset was absent. The previous owner password, session and reporting keys were denied, including the key revoked after backup. MCP was disabled and its key revoked. Re-enabling the editor required a fresh password. With both services stopped, an incorrect catalog key blocked startup. Restoring the correct key brought back the same restricted results. Timings exclude machine setup, file transfer, source recreation and chart rendering.
 
 **Local recovery drill · 13 December 2026.** After removing the original test volume and moving its state offline, the test restored a 5.7-second-old snapshot to a new project on the same Docker host. The first verified query returned `[["z",42],["b",5],["c",5]]` after 8.4 seconds. The one dataset created after backup was absent as expected. Old sessions and reporting keys failed, the MCP key was revoked and re-enabling the editor did not restore its previous password. A separate restore from the original v0.12.0 demo backup returned the expected amounts of 42.50 and 18 in 8.3 seconds. These timings cover synthetic fixtures and exclude host provisioning, backup transfer and Looker Studio rendering.
 
