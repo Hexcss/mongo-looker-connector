@@ -47,18 +47,24 @@ def install_tools(work):
 
 def assess(target, report, image_id):
     """Fail closed on missing coverage, mismatched images and severe advisories."""
-    kind, marker = {
-        "gateway": ("gobinary", "stdlib"),
-        "catalog": ("ubuntu", "mongodb-org-server"),
-        "frontend": ("npm", "react"),
+    kind, required = {
+        "gateway": ("gobinary", {"stdlib"}),
+        "catalog": ("ubuntu", {
+            "mongodb-org-server", "mongodb-mongosh", "libc6", "libssl3", "libcurl4",
+            "libgssapi-krb5-2", "libkrb5-3", "libk5crypto3", "libkrb5support0",
+            "libgcc-s1", "libtinfo6", "libgnutls30", "jq", "libjq1", "tar", "gzip",
+        }),
+        "frontend": ("npm", {"react"}),
     }[target]
     if report["SchemaVersion"] != 2:
         raise ValueError("Unsupported Trivy report schema")
     if target != "frontend" and (not image_id or report["Metadata"]["ImageID"] != image_id):
         raise ValueError(f"{target} scan did not cover the expected image")
-    if not any(result["Type"] == kind and package["Name"] == marker and package.get("Version")
-               for result in report["Results"] for package in result.get("Packages", [])):
-        raise ValueError(f"Missing {target} package inventory")
+    # A reduced runtime must retain scanner coverage of its linked libraries.
+    packages = {p["Name"] for result in report["Results"] if result["Type"] == kind
+                for p in result.get("Packages", []) if p.get("Version")}
+    if missing := required - packages:
+        raise ValueError(f"Missing {target} package inventory for {sorted(missing)}")
     counts = Counter()
     fixed = 0
     for result in report["Results"]:
@@ -73,6 +79,16 @@ def assess(target, report, image_id):
     if blocked:
         raise ValueError(f"{target} HIGH or CRITICAL findings: {fixed} fixable, {blocked-fixed} without a fix")
     return dict(counts)
+
+
+def catalog_advisories(report):
+    """Report each affected package separately, even for a shared advisory."""
+    rows = [v for result in report["Results"] for v in result.get("Vulnerabilities", [])]
+    return {
+        "unique_advisories": len({v["VulnerabilityID"] for v in rows}),
+        "with_fixed_version": sum(bool(v.get("FixedVersion")) for v in rows),
+        "by_package": dict(sorted(Counter(v["PkgName"] for v in rows).items())),
+    }
 
 
 def scan(work, output, name, image_id):
@@ -133,6 +149,7 @@ def verify(archive, output, work):
         "archive_sha256": digest(candidate), "gateway_image": gateway, "catalog_image": database,
         "catalog_recipe_sha256": digest(catalog.RECIPE), "frontend_lock_sha256": digest(frontend / "package-lock.json"),
         "govulncheck": GOVULNCHECK, "trivy": TRIVY, "trivy_findings": findings,
+        "catalog_advisories": catalog_advisories(json.loads((output / "catalog.trivy.json").read_text())),
     }
     (output / "checks.json").write_text(json.dumps(result, indent=2) + "\n")
 

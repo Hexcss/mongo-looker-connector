@@ -102,6 +102,14 @@ The prerelease is for independent testing. Before promotion, verify the first au
 - [ ] Agree recovery targets for each profile. Include source recovery, off-site transfer, host preparation, routing, human alert acknowledgement and an actual refreshed chart in the acceptance timings.
 - [ ] Complete the new operator, independent viewer and organization project checks above. Record any limits on the proposed production workload.
 
+## v1.0.0-rc.2 Standalone catalog
+
+[RC2 verification and build identity](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.2) · [Scan scope and residual findings](../../deploy/security/README.md#catalog-findings) · [Upgrade procedure](../../deploy/selfhost/README.md#upgrade-and-roll-back)
+
+- [x] Rebuild the pinned MongoDB 7.0.50 image with checksummed security packages. Keep an inventory of each runtime binary's package and require core package coverage.
+- [x] Add an RC1 migration to the lifecycle suite. Exercise backup, restore, interruption, retry, rollback and re-upgrade while verifying the running image ID.
+- [ ] Recheck outstanding library advisories against the supported Ubuntu indexes for each release. Record remaining exposure before approving general availability.
+
 ## v1.0 Release decision
 
 - [ ] A new operator follows only the published instructions to install, connect a source, publish a scoped report, upgrade, recover and roll back. Repeat for each supported deployment profile. Link the evidence above and list any remaining exclusions.

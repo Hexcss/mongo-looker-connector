@@ -80,7 +80,7 @@ jobs:
           python3 -B -m unittest discover -s deploy/selfhost -p '*_test.py'
           work=$(mktemp -d)
           asset=mongo-looker-connector-linux-amd64.tar.gz
-          mkdir "$work/previous" "$work/split" "$work/current"
+          mkdir "$work/previous" "$work/split" "$work/rc" "$work/current"
           previous=39da1cff2bfe942b8454f9e3902ebc59dee7e27b # v0.16.1
           git fetch --depth=1 https://github.com/Hexcss/mongo-looker-connector.git "$previous"
           git archive "$previous" deploy/selfhost | tar -x -C "$work/previous"
@@ -97,6 +97,14 @@ jobs:
             --output "$work/split/$asset"
           echo "4e6240ffd67c41336b0742c31ba402f19918b37be563ffddb91527d5b3070073  $asset" > "$work/split/SHA256SUMS"
           (cd "$work/split" && sha256sum --check --strict SHA256SUMS)
+          rc=3d63baeb14729d50b108861297ea1d7b0fc44d0e # v1.0.0-rc.1
+          git fetch --depth=1 https://github.com/Hexcss/mongo-looker-connector.git "$rc"
+          git archive "$rc" deploy/selfhost deploy/security/catalog.Dockerfile | tar -x -C "$work/rc"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v1.0.0-rc.1/$asset" \
+            --output "$work/rc/$asset"
+          echo "3f5c0bf9f05a2dc5bfe172d39fa99f7a42d4c48eabcf21d5fc583aac33271e40  $asset" > "$work/rc/SHA256SUMS"
+          (cd "$work/rc" && sha256sum --check --strict SHA256SUMS)
           image="mongo-looker-connector:$(cat VERSION)"
           docker build --build-arg "REVISION=$GITHUB_SHA" -t "$image" .
           docker save "$image" | gzip -n > "$work/current/$asset"
@@ -105,7 +113,8 @@ jobs:
           python3 -B tests/providers/check.py native "$work/current/$asset"
           python3 -B tests/selfhost_smoke.py "$work/current/$asset" "$work/previous/$asset" \
             --previous-installer "$work/previous/deploy/selfhost" \
-            --split-previous "$work/split/$asset" --split-installer "$work/split/deploy/selfhost"
+            --split-previous "$work/split/$asset" --split-installer "$work/split/deploy/selfhost" \
+            --rc-previous "$work/rc/$asset" --rc-installer "$work/rc/deploy/selfhost"
           python3 -B tests/selfhost_disaster.py "$work/current/$asset"
           echo "ARCHIVE=$work/current/$asset" >> "$GITHUB_ENV"
       - name: Verify release dependencies and both runtime images
