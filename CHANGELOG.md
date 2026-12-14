@@ -1,5 +1,11 @@
 # Changelog
 
+## [v1.0.0-rc.2](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.2) (prerelease)
+
+- **Standalone installations require an [upgrade](deploy/selfhost/README.md#upgrade-and-roll-back) to replace the catalog image.** MongoDB remains at 7.0.50. The new image patches its Ubuntu dependencies and contains only the tools and libraries needed by the installer, database and cold backups.
+- Verify that the running catalog uses the replacement image even when the database version is unchanged. Keep it through a gateway rollback. Include RC1 in the automated restore and interrupted upgrade tests.
+- Require scanner coverage of the database, shell, core libraries and backup utilities. [Review the remaining findings](deploy/security/README.md#catalog-findings) and available fixes in the release inventory.
+
 ## [v1.0.0-rc.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.1) (prerelease)
 
 - Check Firestore reads, a disposable atomic write and authenticated proxy access before serving traffic. Cloud operators should run `terraform init` and allow 210 seconds for the initial grant wait. [Diagnose startup delays](docs/operations.md#firestore-startup).

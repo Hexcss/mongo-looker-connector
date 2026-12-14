@@ -27,6 +27,7 @@ SELFHOST = ROOT / 'deploy/selfhost'
 CURRENT = (ROOT / 'VERSION').read_text().strip()
 PREVIOUS = '0.16.1'
 SPLIT_PREVIOUS = '0.17.0'
+RC_PREVIOUS = '1.0.0-rc.1'
 MONGO = (ROOT / 'tests/local/Dockerfile').read_text().split()[1]
 OWNER = 'owner@example.invalid'
 HANDOFF = {'MLC_LOOKER_CONNECTOR_ID': 'fixture-connector', 'MLC_LOOKER_GATEWAY_ORIGIN': 'https://reports.example.invalid'}
@@ -161,6 +162,9 @@ class Installation:
         cid, = docker('ps', '-q', '--filter', 'label=com.docker.compose.project=' + self.project,
                       '--filter', 'label=com.docker.compose.service=' + name).splitlines()
         return cid
+
+    def catalog_image(self):
+        return docker('inspect', '--format', '{{.Image}}', self.service('mongo'))
 
     def login(self, password, expected=204):
         self.session = request(self.console, 'POST', '/session/login', {'email': OWNER, 'password': password}, expected)
@@ -367,25 +371,31 @@ def assert_closed(port):
         assert probe.connect_ex(('127.0.0.1', port)) != 0, 'Legacy public listener is still serving'
 
 
-def upgrade_and_rollback(legacy, previous, archive, source, copy):
+def upgrade_and_rollback(legacy, previous, archive, source, copy, patched_image):
     backup = legacy.state.parent / 'before-upgrade.tar.gz'
     private = legacy.state.parent / 'before-upgrade-state'
     legacy.run('backup', '--backup', backup, '--state-backup', private)
     assert backup.stat().st_size > 0 and (private / 'snapshot.json').is_file()
     legacy.verify(previous)
-    migration = legacy.combined and legacy.installer != SELFHOST
+    old_installer = legacy.installer != SELFHOST
+    migration = legacy.combined and old_installer
     legacy.installer = SELFHOST
-    if migration:
-        assert json.loads((private / 'snapshot.json').read_text())['server'] == 'db version v7.0.25'
+    if old_installer:
+        # RC1 and v0.17.0 used the same mongod patch as RC2 with older OS libraries.
+        assert legacy.catalog_image() != patched_image
+        server = 'db version v7.0.25' if migration else 'db version v7.0.50'
+        assert json.loads((private / 'snapshot.json').read_text())['server'] == server
         copy.run('restore', '--backup', backup, '--state-backup', private, *copy.ports, '--archive', archive)
+        assert copy.catalog_image() == patched_image
         copy.attach(source)
         copy.change_password('recovery-password')
         copy.query(legacy.active, 401)
         assert copy.query(copy.issue('replacement'))['rows'] == ROWS
         docker('network', 'disconnect', copy.project + '_default', source)
         copy.down()
-        legacy.console = legacy.private
-        print('PASS v0.16.1 paired backup restored onto the patched catalog', flush=True)
+        if migration:
+            legacy.console = legacy.private
+        print(f'PASS v{previous} paired backup restored onto the patched catalog', flush=True)
     # Interrupt the upgrade after Compose updates the gateway but before updating
     # the console. Real Docker handles the retry and rollback without this shim.
     shim = legacy.state.parent / 'docker'
@@ -407,24 +417,30 @@ os.execv(os.environ['REAL_DOCKER'], sys.argv)
     assert old != new
     legacy.run('up', fail=True)
     assert docker('inspect', '--format', '{{.Image}}', legacy.service('gateway')) == new
-    if migration:
+    assert legacy.catalog_image() == patched_image
+    if old_installer:
+        # Replacing the catalog stops both proxies. The shim starts the gateway alone.
         assert not docker('ps', '-q', '--filter', 'label=com.docker.compose.project=' + legacy.project,
                           '--filter', 'label=com.docker.compose.service=console')
+        assert_closed(legacy.console)
     else:
         assert docker('inspect', '--format', '{{.Image}}', legacy.service('console')) == old
-    if legacy.combined:
+    if old_installer or legacy.combined:
         assert_closed(legacy.reporting)
     else:
         assert docker('inspect', '--format', '{{.Image}}', legacy.service('reporting')) == old
         request(legacy.reporting, 'GET', '/api/v1/admin/me', expected=404, Cookie=legacy.session)
     legacy.run('upgrade', '--archive', archive)
     assert not (legacy.state / 'pending.json').exists()
+    assert legacy.catalog_image() == patched_image
     legacy.verify(CURRENT)
     legacy.run('rollback')
+    assert legacy.catalog_image() == patched_image
     legacy.verify(previous)
     if legacy.combined:
         assert_closed(legacy.reporting)
     legacy.run('upgrade', '--archive', archive)
+    assert legacy.catalog_image() == patched_image
     legacy.verify(CURRENT)
     print(f'PASS v{previous} backup, interrupted v{CURRENT} upgrade, retry and rollback with original users, '
           'roles, grants, pipeline and report', flush=True)
@@ -439,9 +455,13 @@ def main():
     parser.add_argument('--previous-installer', type=Path, help='Trusted v0.16.1 deploy/selfhost directory')
     parser.add_argument('--split-previous', type=Path, help=f'v{SPLIT_PREVIOUS} archive with adjacent SHA256SUMS')
     parser.add_argument('--split-installer', type=Path, help=f'Trusted v{SPLIT_PREVIOUS} deploy/selfhost directory')
+    parser.add_argument('--rc-previous', type=Path, help=f'v{RC_PREVIOUS} archive with adjacent SHA256SUMS')
+    parser.add_argument('--rc-installer', type=Path, help=f'Trusted v{RC_PREVIOUS} deploy/selfhost directory')
     args = parser.parse_args()
     if bool(args.split_previous) != bool(args.split_installer):
         parser.error('Supply --split-previous and --split-installer together.')
+    if bool(args.rc_previous) != bool(args.rc_installer):
+        parser.error('Supply --rc-previous and --rc-installer together.')
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='mlc-selfhost-') as tmp, ExitStack() as cleanup:
         root = Path(tmp)
@@ -450,15 +470,19 @@ def main():
         source, cert, uri = fixture(root / 'fixture', cleanup)
         live.install(args.candidate, source, cert, uri)
         live.verify(CURRENT)
+        patched_image = live.catalog_image()
         continuity(live, uri)
         docker('stop', live.service('console'), live.service('gateway'))
         live.run('up')
         live.verify(CURRENT)
         print('PASS release install, TLS read-only source, publication, field limits and restart with handoff', flush=True)
         recover_and_restore(live, restored, args.candidate, source)
+        assert restored.catalog_image() == patched_image
         releases = [(PREVIOUS, args.previous, args.previous_installer)]
         if args.split_previous:
             releases.append((SPLIT_PREVIOUS, args.split_previous, args.split_installer))
+        if args.rc_previous:
+            releases.append((RC_PREVIOUS, args.rc_previous, args.rc_installer))
         for previous, archive, installer in releases:
             directory = root / previous
             directory.mkdir()
@@ -467,7 +491,8 @@ def main():
                 legacy.installer = installer.resolve()
             legacy.install(archive, source, cert, uri, version=previous)
             legacy.verify(previous)
-            upgrade_and_rollback(legacy, previous, args.candidate, source, Installation(directory / 'copy', cleanup))
+            upgrade_and_rollback(legacy, previous, args.candidate, source, Installation(directory / 'copy', cleanup),
+                                 patched_image)
 
 
 if __name__ == '__main__':

@@ -189,7 +189,7 @@ def run(command):
     target = Target(os.environ["PROJECT_ID"], os.getenv("TF_VAR_region", "europe-west1"), os.environ["TF_VAR_image_uri"])
     version, revision = os.environ["EXPECTED_VERSION"], os.getenv("EXPECTED_REVISION")
     candidate = (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip()
-    require(version == candidate or (command == "check" and version in ("0.17.0", "0.16.1")),
+    require(version == candidate or (command == "check" and version in ("0.17.0", "0.16.1", "1.0.0-rc.1")),
             "Unexpected rehearsal version.")
 
     def gcloud(*args):
