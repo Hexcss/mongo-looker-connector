@@ -20,7 +20,7 @@ class InstallerTest(unittest.TestCase):
         self.state = self.root / 'private'
         self.config = dict(format=1, project=installation.project_for(self.state), demo=False,
                            gateway=8092, console=8093, reporting=8091, previous=None, settings={},
-                           release={'image': 'sha256:' + 'a' * 64, 'version': '1.0.0-rc.1'})
+                           release={'image': 'sha256:' + 'a' * 64, 'version': '1.0.0-rc.2'})
         self.args = SimpleNamespace(action='up', demo=False, owner=None, archive=None,
                                     console_port=None, gateway_port=None, reporting_port=None,
                                     backup=self.root / 'snapshot.tar.gz', state_backup=self.root / 'vault')
@@ -118,7 +118,7 @@ class InstallerTest(unittest.TestCase):
         self.provision()
         candidate = self.config['release']
         self.args.checksums = None
-        for version in ('0.12.0', '0.13.0', '0.14.0', '0.15.0', '0.16.0', '0.16.1', '0.17.0'):
+        for version in ('0.12.0', '0.13.0', '0.14.0', '0.15.0', '0.16.0', '0.16.1', '0.17.0', '1.0.0-rc.1'):
             with self.subTest(version=version), patch.object(init, 'load_release', return_value=(
                     candidate['image'], candidate['version'])), patch.object(installation.Stack, 'verify_image'), \
                     patch.object(installation.Stack, 'compose'), patch.object(installation.Stack, 'mongo'), \
@@ -135,9 +135,40 @@ class InstallerTest(unittest.TestCase):
                 self.args.archive = None
                 rolled_back = init.existing(self.state, self.args)
                 self.assertEqual(rolled_back.config, original)
-                self.assertEqual('reporting' in rolled_back.services, version == '0.17.0')
+                self.assertEqual('reporting' in rolled_back.services, version in ('0.17.0', '1.0.0-rc.1'))
                 self.assertFalse((self.state / 'pending.json').exists())
                 self.assertEqual(maintenance.call_count, 2)
+
+    def test_same_version_catalog_upgrade_requires_the_replacement_image(self):
+        stack = self.provision()
+        old, patched = ('sha256:' + letter * 64 for letter in 'ab')
+        # Both server builds report 7.0.50. Only the image ID distinguishes the security update.
+        for actual in (patched, old):
+            with self.subTest(actual=actual), patch.object(stack, 'has_volume', return_value=True), \
+                    patch.object(stack, 'compose', side_effect=[
+                        'db version v7.0.50', 'old', None, None, 'new']) as compose, \
+                    patch.object(installation.catalog, 'image_id', return_value=patched), \
+                    patch.object(installation, 'docker', side_effect=[old, actual]), \
+                    patch.object(snapshot, 'stop_database') as stop:
+                if actual == patched:
+                    stack.mongo(upgrade=True)
+                else:
+                    with self.assertRaisesRegex(SystemExit, 'catalog image'):
+                        stack.mongo(upgrade=True)
+                stop.assert_called_once_with(stack)
+                compose.assert_any_call('stop', 'reporting', 'console', 'gateway')
+                compose.assert_any_call('up', '--wait', '-d', '--no-deps', 'mongo')
+
+    def test_retry_reuses_running_patched_catalog(self):
+        stack = self.provision()
+        patched = 'sha256:' + 'b' * 64
+        with patch.object(stack, 'has_volume', return_value=True), \
+                patch.object(stack, 'compose', side_effect=['db version v7.0.50', 'new']), \
+                patch.object(installation.catalog, 'image_id', return_value=patched), \
+                patch.object(installation, 'docker', return_value=patched), \
+                patch.object(snapshot, 'stop_database') as stop:
+            stack.mongo(upgrade=True)
+            stop.assert_not_called()
 
     def test_backup_previous_release_and_restore_on_current(self):
         candidate = self.config['release']
