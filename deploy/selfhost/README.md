@@ -95,7 +95,9 @@ Route nonzero exits and missed runs to the on-call operator. Suppress expected d
 
 ### Upgrade and roll back
 
-Use the checkout matching the target archive and your **original state path**. The v1.0.0-rc.1 rehearsal covers upgrades from **v0.17.0** and **v0.16.1**. Keep candidate tests isolated. The installer also recognizes v0.16.0, v0.15.0, v0.14.0, v0.13.0 and v0.12.0. Rehearse any older path with a disposable copy before relying on it. The catalog format, existing grants and undated reporting keys carry over.
+Use the checkout matching the target archive and your **original state path**. The v1.0.0-rc.2 rehearsal covers upgrades from **v1.0.0-rc.1**, **v0.17.0** and **v0.16.1**. Keep candidate tests isolated. The installer also recognizes v0.16.0, v0.15.0, v0.14.0, v0.13.0 and v0.12.0. Rehearse any older path with a disposable copy before relying on it. The catalog format, existing grants and undated reporting keys carry over.
+
+**RC2 replaces the catalog image.** RC1 and v0.17.0 also report MongoDB 7.0.50. Running `up` preserves an existing container. Use `upgrade` with the RC2 checkout and archive to install the OS fixes. Allow a maintenance window for a clean database stop and restart. The installer checks the running image ID and keeps the patched catalog if you roll the gateway back.
 
 1. **Pause public forwarding first.** A pre-v0.17 installation uses one listener for reporting and administration. Take a backup with the old services running. On v0.12.0 the installer reads their image ID, ports and handoff settings during that first backup. Check that the backup completed before upgrading.
 2. The former console port becomes the reporting port, including custom ports. Private administration moves to 8093 or the next port clear of the two configured ports. To choose another private port on upgrade, append `--console-port PORT`. The v0.17 installer can also move an older combined listener to the private port during a backup restart. Follow the URL printed by the installer.
@@ -166,17 +168,20 @@ docker save "$image" | gzip -n > "$archive"
 (cd "$dir" && sha256sum mongo-looker-connector-linux-amd64.tar.gz > SHA256SUMS)
 ```
 
-For the full rehearsal, download the archive and trusted SHA256SUMS for [v0.16.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1) and [v0.17.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0) into separate directories. These tests use Docker, OpenSSL and Node 22. They create isolated local stacks with disposable credentials and remove them on exit. The v0.17.0 rollback keeps the reporting proxy running on its original port. Check both listeners before restoring any public traffic.
+For the full rehearsal, download the archive and trusted SHA256SUMS for [v0.16.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1), [v0.17.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0) and [v1.0.0-rc.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.1) into separate directories. These tests use Docker, OpenSSL and Node 22. They create isolated local stacks with disposable credentials and remove them on exit. A rollback to v0.17.0 or v1.0.0-rc.1 keeps the reporting proxy running on its original port. Check both listeners before restoring any public traffic.
 
 ```sh
 python3 -B -m unittest discover -s deploy/selfhost -p '*_test.py'
-mkdir "$dir/combined" "$dir/split"
+mkdir "$dir/combined" "$dir/split" "$dir/rc"
 git archive v0.16.1 deploy/selfhost | tar -x -C "$dir/combined"
 git archive v0.17.0 deploy/selfhost deploy/security/catalog.Dockerfile | tar -x -C "$dir/split"
+git archive v1.0.0-rc.1 deploy/selfhost deploy/security/catalog.Dockerfile | tar -x -C "$dir/rc"
 python3 -B tests/selfhost_smoke.py "$archive" "$HOME/releases/0.16.1/mongo-looker-connector-linux-amd64.tar.gz" \
   --previous-installer "$dir/combined/deploy/selfhost" \
   --split-previous "$HOME/releases/0.17.0/mongo-looker-connector-linux-amd64.tar.gz" \
-  --split-installer "$dir/split/deploy/selfhost"
+  --split-installer "$dir/split/deploy/selfhost" \
+  --rc-previous "$HOME/releases/1.0.0-rc.1/mongo-looker-connector-linux-amd64.tar.gz" \
+  --rc-installer "$dir/rc/deploy/selfhost"
 python3 -B tests/selfhost_disaster.py "$archive"
 ```
 

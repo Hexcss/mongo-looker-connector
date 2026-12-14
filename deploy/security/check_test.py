@@ -1,7 +1,7 @@
 """Release policy tests using the fields present in Trivy's JSON report."""
 import unittest
 
-from check import assess
+from check import assess, catalog_advisories
 
 
 class ScanPolicyTest(unittest.TestCase):
@@ -22,6 +22,18 @@ class ScanPolicyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             assess("gateway", self.report, self.image)
 
+    def test_catalog_requires_runtime_library_and_backup_coverage(self):
+        names = ("mongodb-org-server", "mongodb-mongosh", "libc6", "libssl3", "libcurl4",
+                 "libgssapi-krb5-2", "libkrb5-3", "libk5crypto3", "libkrb5support0",
+                 "libgcc-s1", "libtinfo6", "libgnutls30", "jq", "libjq1", "tar", "gzip")
+        result = {"Type": "ubuntu", "Packages": [{"Name": n, "Version": "1"} for n in names]}
+        self.report["Results"] = [result]
+        self.assertEqual(assess("catalog", self.report, self.image), {})
+        for package in result["Packages"]:
+            with self.subTest(package=package["Name"]), self.assertRaises(ValueError):
+                assess("catalog", dict(self.report, Results=[dict(result, Packages=[
+                    p for p in result["Packages"] if p != package])]), self.image)
+
     def test_block_high_even_without_a_fix_and_even_in_another_target(self):
         for severity in ("CRITICAL", "HIGH"):
             for fixed in ("2.0.0", ""):
@@ -30,6 +42,15 @@ class ScanPolicyTest(unittest.TestCase):
                 ]}]
                 with self.assertRaises(ValueError):
                     assess("gateway", self.report, self.image)
+
+    def test_catalog_advisories_distinguish_affected_packages_and_available_fixes(self):
+        report = {"Results": [{"Vulnerabilities": [
+            {"VulnerabilityID": "one", "PkgName": "a", "FixedVersion": "1"},
+            {"VulnerabilityID": "one", "PkgName": "b", "FixedVersion": "2"},
+            {"VulnerabilityID": "two", "PkgName": "b"},
+        ]}, {}]}
+        self.assertEqual(catalog_advisories(report), {
+            "unique_advisories": 2, "with_fixed_version": 2, "by_package": {"a": 1, "b": 2}})
 
     def test_malformed_findings_fail(self):
         self.report["Results"][0]["Vulnerabilities"] = [{"Severity": "typo"}]

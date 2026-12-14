@@ -20,9 +20,9 @@ from release_image import inspect_image
 
 HERE = Path(__file__).resolve().parent
 SETTINGS = ('MLC_LOOKER_CONNECTOR_ID', 'MLC_LOOKER_GATEWAY_ORIGIN', 'MLC_MCP_ORIGIN', 'MLC_TRUSTED_PROXY_IP')
-LEGACY, CURRENT = '0.12.0', '1.0.0-rc.1'
+LEGACY, CURRENT = '0.12.0', '1.0.0-rc.2'
 COMBINED = (LEGACY, '0.13.0', '0.14.0', '0.15.0', '0.16.0', '0.16.1')
-PREVIOUS = (*COMBINED, '0.17.0')
+PREVIOUS = (*COMBINED, '0.17.0', '1.0.0-rc.1')
 SUPPORTED = (*PREVIOUS, CURRENT)
 ORIGIN = re.compile(r'https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[1-9][0-9]{0,4})?')
 
@@ -219,11 +219,18 @@ class Stack:
             from snapshot import stop_database
             version = self.compose('exec', '-T', 'mongo', 'mongod', '--version', capture=True).splitlines()[0]
             require(version in (catalog.LEGACY_SERVER, catalog.SERVER), 'Unsupported catalog patch upgrade.')
-            cid = self.compose('ps', '-q', 'mongo', capture=True)
-            if docker('inspect', '-f', '{{.Image}}', cid) != catalog.image_id():
+
+            def running_image():
+                cid = self.compose('ps', '-q', 'mongo', capture=True)
+                return cid and docker('inspect', '-f', '{{.Image}}', cid)
+
+            # Security updates can change OS libraries without changing mongod --version.
+            expected = catalog.image_id()
+            if running_image() != expected:
                 self.compose('stop', 'reporting', 'console', 'gateway')
                 stop_database(self)
                 self.compose('up', '--wait', '-d', '--no-deps', 'mongo')
+                require(running_image() == expected, 'Unexpected catalog image after upgrade.')
             return
         self.compose('up', '--wait', '--no-recreate', '-d', 'mongo')
 

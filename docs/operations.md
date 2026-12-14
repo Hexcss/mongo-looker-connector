@@ -4,9 +4,9 @@
 
 ## Release compatibility
 
-| Component | v1.0.0-rc.1 verification boundary |
+| Component | v1.0.0-rc.2 verification boundary |
 | --- | --- |
-| Standalone | Linux/amd64, Docker BuildKit and Compose. [Migrate from v0.16.1 or v0.17.0](../deploy/selfhost/README.md#upgrade-and-roll-back) with a paired cold backup. MongoDB 7.0.25 moves forward to the pinned 7.0.50 catalog. Keep the patched catalog on application rollback. Only the split v0.17.0 rollback keeps the reporting listener. Older installers and backups require a separate rehearsal. |
+| Standalone | Linux/amd64, Docker BuildKit and Compose. [Migrate from v0.16.1, v0.17.0 or v1.0.0-rc.1](../deploy/selfhost/README.md#upgrade-and-roll-back) with a paired cold backup. MongoDB 7.0.25 moves forward to the pinned 7.0.50 catalog. Keep the patched catalog on application rollback. Rollback to v0.17.0 or RC1 keeps the reporting listener. Older installers and backups require a separate rehearsal. |
 | Google Cloud | Separate admin, reporting and gateway services with a Firestore catalog. Use the same image digest for all three services. Rehearse a compatible rollback without restoring old grants. The [production root](../deploy/terraform/production/README.md) needs its own live acceptance run. |
 | HTTP clients and agents | Keep the v0.16.1 [v1 API](api.md) revision checks, scoped grants and expiration rules. Preserve unknown response fields when forwarding. Draft links are relative when no admin origin is configured. Clients should resolve them only on the private console. |
 | Looker Studio | Retain the existing deployment IDs and credentials. The sandbox used generic version 5 and pinned version 8 with v0.16.1. No connector source changes in v0.17. Compare a fresh report request after each gateway upgrade. |
