@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.0-rc.3 (unreleased)
+
+- Refresh curl, the GCC runtime and Kerberos in the standalone MongoDB catalog. Use the [upgrade procedure](deploy/selfhost/README.md#upgrade-and-roll-back) to replace an existing catalog image. The gateway API and Firestore catalog are unchanged.
+- Test upgrades and restores from RC2. Require the [catalog scan](deploy/security/README.md#december-23-catalog-review) to include the RTMP, PCRE2 and Zstandard libraries.
+
 ## [v1.0.0-rc.2](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.2) (prerelease)
 
 - **Standalone installations require an [upgrade](deploy/selfhost/README.md#upgrade-and-roll-back) to replace the catalog image.** MongoDB remains at 7.0.50. The new image patches its Ubuntu dependencies and contains only the tools and libraries needed by the installer, database and cold backups.
