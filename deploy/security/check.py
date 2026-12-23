@@ -53,6 +53,7 @@ def assess(target, report, image_id):
             "mongodb-org-server", "mongodb-mongosh", "libc6", "libssl3", "libcurl4",
             "libgssapi-krb5-2", "libkrb5-3", "libk5crypto3", "libkrb5support0",
             "libgcc-s1", "libtinfo6", "libgnutls30", "jq", "libjq1", "tar", "gzip",
+            "librtmp1", "libpcre2-8-0", "libzstd1",
         }),
         "frontend": ("npm", {"react"}),
     }[target]

@@ -32,10 +32,10 @@ class RehearsalTest(unittest.TestCase):
     def test_outage_and_recovery_only_on_the_candidate(self):
         env = {"PROJECT_ID": self.target.project, "TF_VAR_region": self.target.region,
                "TF_VAR_image_uri": self.target.image, "OPERATOR_ACCOUNT": "operator@example.org"}
-        for version in ("1.0.0-rc.2", "0.17.0", "0.16.1", "1.0.0-rc.1", "1.0.0-rc.3"):
+        previous = ("0.17.0", "0.16.1", "1.0.0-rc.1", "1.0.0-rc.2")
+        for version in ("1.0.0-rc.3", *previous, "1.0.0-rc.4"):
             for command in ("check", "recover", "outage"):
-                allowed = version == "1.0.0-rc.2" or (
-                    command == "check" and version in ("0.17.0", "0.16.1", "1.0.0-rc.1"))
+                allowed = version == "1.0.0-rc.3" or (command == "check" and version in previous)
                 with self.subTest(version=version, command=command), patch.dict(os.environ, env, EXPECTED_VERSION=version), \
                         patch("rehearsal._gcloud", side_effect=drill.DrillError("reached service check")) as cloud:
                     with self.assertRaisesRegex(drill.DrillError, "reached service check" if allowed else "Unexpected rehearsal"):

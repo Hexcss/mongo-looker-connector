@@ -22,11 +22,11 @@ The checker requires a new output directory. It verifies and loads the archive t
 
 Any failed tool invocation blocks release. Review lower severities in the local reports. For an update, verify the upstream scanner release and SHA-256, review the [Go scanner version](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck@v1.11.0), and rerun the gates. Advisory databases change over time. Scans detect known issues within their package coverage and cannot certify a deployment.
 
-The catalog uses MongoDB 7.0.50 and [checksummed Ubuntu security updates](https://snapshot.ubuntu.com/ubuntu/20261214T000000Z/dists/jammy-security/main/binary-amd64/). It keeps the MongoDB server, shell and cold backup tools. It drops privileges with `setpriv` and omits the unused YAML reader, database utilities and router. Use only the installer configuration. Test installation, upgrade and recovery whenever changing this recipe.
+The catalog uses MongoDB 7.0.50 and [checksummed Ubuntu security updates](https://snapshot.ubuntu.com/ubuntu/20261223T000000Z/dists/jammy-security/main/binary-amd64/). It keeps the MongoDB server, shell and cold backup tools. It drops privileges with `setpriv` and omits the unused YAML reader, database utilities and router. Use only the installer configuration. Test installation, upgrade and recovery whenever changing this recipe.
 
 ## Catalog findings
 
-The RC2 comparison used the same Trivy version and vulnerability database on both catalog images. Each affected package and advisory pair counts once. One advisory can affect multiple packages.
+The December 14 RC2 comparison used the same Trivy version and vulnerability database on both catalog images. Each affected package and advisory pair counts once. One advisory can affect multiple packages.
 
 | Catalog | Medium | Low | Distinct advisories | Findings with a listed fix |
 | --- | ---: | ---: | ---: | ---: |
@@ -36,6 +36,35 @@ The RC2 comparison used the same Trivy version and vulnerability database on bot
 Updating retained packages resolved 84 findings. Omitting unneeded components removed 41 more. The remaining packages are `libgnutls30` (6), `libcurl4` (3), `libssl3` (3), `libc6` (2), `libgcc-s1` (2), `librtmp1` (2), `libpcre2-8-0` (1) and `libzstd1` (1). The runtime links these libraries directly or through other dependencies. A missing fixed version leaves the finding open.
 
 The [build](catalog.Dockerfile) copies the installer commands, the MongoDB binaries and their linked libraries into an empty filesystem. It maps each executable and library to its installed package and copies version metadata and notices. Only the supported installer entrypoint and cold backup flow are in scope. Use the [standalone upgrade](../selfhost/README.md#upgrade-and-roll-back) to replace an existing image. The Cloud Run gateway uses a separate Firestore catalog.
+
+### December 23 catalog review
+
+The RC2 release inventory recorded 20 findings on December 14, 2026. A fresh scan of that same catalog image on December 23 found 50. The following comparison uses Trivy 0.77.0 with the database updated at 01:45 UTC on December 23 for both images. The RC3 build is local and unreleased.
+
+| Catalog | Medium | Low | Distinct advisories | Findings with a listed fix |
+| --- | ---: | ---: | ---: | ---: |
+| [Published RC2](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.2) rescanned | 46 | 4 | 29 | 28 |
+| Patched RC3 candidate | 19 | 3 | 19 | 0 |
+
+Verified the RC2 archive checksum and matched its gateway and catalog IDs to the published inventory. The candidate uses the [December 23 Ubuntu snapshot](https://snapshot.ubuntu.com/ubuntu/20261223T000000Z/). Checked the signed Jammy security and updates indexes and the SHA-256 of all 17 package downloads. Both catalog inventories contain the same 52 package names. Six installed versions changed.
+
+| Updated runtime | Jammy version | Findings removed |
+| --- | --- | ---: |
+| `libcurl4` | `7.81.0-1ubuntu1.32` | 3 |
+| `libgcc-s1` | `12.3.0-1ubuntu1~22.04.5` | 1 |
+| `libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3`, `libkrb5support0` | `1.19.2-2ubuntu0.13` | 24 |
+
+Comparing package and advisory IDs confirmed removal of all 28 findings with listed fixes. Neither scan reported HIGH or CRITICAL findings. The gateway and frontend scans, Go source and binary checks and npm audit were clear within their coverage. The candidate recipe SHA-256 is `a1ddc1d390044fd4b9fdd5eb7e731107cb608cd4dbaf6411e5dde91e02966edd`.
+
+**Open for release review.** Trivy still reports 22 findings across 19 advisories. No fixed Jammy versions were listed. Keep them visible and recheck before promotion.
+
+| Area | Remaining package findings | Review before release |
+| --- | --- | --- |
+| Networking and TLS | GnuTLS 6, OpenSSL 3, RTMP 2 | Keep the catalog on the private Compose network. Review linked library use before changing network or TLS settings. |
+| Core runtime | glibc 4, GCC 1, PCRE2 1, Zstandard 1 | Check the exact binaries and loaded components when deciding applicability. Preserve library coverage in the inventory. |
+| Kerberos | One advisory across four libraries | The image contains linked libraries. The installer does not run a Kerberos password service. Retain the findings pending vendor disposition. |
+
+Library presence alone cannot establish exploitability. No findings were suppressed or accepted as exceptions. The standalone catalog image is separate from the Google Cloud Firestore catalog.
 
 For the next refresh, verify the Jammy security and updates `InRelease` signatures with Ubuntu's archive keyring, then compare the amd64 package indexes with the signed SHA-256 values. Update the snapshot date, package URLs and checksums from those indexes. Repeat the lifecycle suite and compare old and new scans using the same advisory database. Keep the remaining findings visible and review any new fixed versions.
 

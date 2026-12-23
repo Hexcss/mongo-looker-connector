@@ -97,13 +97,13 @@ jobs:
             --output "$work/split/$asset"
           echo "4e6240ffd67c41336b0742c31ba402f19918b37be563ffddb91527d5b3070073  $asset" > "$work/split/SHA256SUMS"
           (cd "$work/split" && sha256sum --check --strict SHA256SUMS)
-          rc=3d63baeb14729d50b108861297ea1d7b0fc44d0e # v1.0.0-rc.1
+          rc=81f07769ec47be528da74c15530cbe9bb8ed910a # v1.0.0-rc.2
           git fetch --depth=1 https://github.com/Hexcss/mongo-looker-connector.git "$rc"
           git archive "$rc" deploy/selfhost deploy/security/catalog.Dockerfile | tar -x -C "$work/rc"
           curl --fail --silent --show-error --location --retry 3 \
-            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v1.0.0-rc.1/$asset" \
+            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v1.0.0-rc.2/$asset" \
             --output "$work/rc/$asset"
-          echo "3f5c0bf9f05a2dc5bfe172d39fa99f7a42d4c48eabcf21d5fc583aac33271e40  $asset" > "$work/rc/SHA256SUMS"
+          echo "060e96d90e71ccf3bf0766c073a79bd95aea686f76cc3b7c8ab2179617c78ae9  $asset" > "$work/rc/SHA256SUMS"
           (cd "$work/rc" && sha256sum --check --strict SHA256SUMS)
           image="mongo-looker-connector:$(cat VERSION)"
           docker build --build-arg "REVISION=$GITHUB_SHA" -t "$image" .

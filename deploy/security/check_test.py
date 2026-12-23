@@ -25,7 +25,8 @@ class ScanPolicyTest(unittest.TestCase):
     def test_catalog_requires_runtime_library_and_backup_coverage(self):
         names = ("mongodb-org-server", "mongodb-mongosh", "libc6", "libssl3", "libcurl4",
                  "libgssapi-krb5-2", "libkrb5-3", "libk5crypto3", "libkrb5support0",
-                 "libgcc-s1", "libtinfo6", "libgnutls30", "jq", "libjq1", "tar", "gzip")
+                 "libgcc-s1", "libtinfo6", "libgnutls30", "jq", "libjq1", "tar", "gzip",
+                 "librtmp1", "libpcre2-8-0", "libzstd1")
         result = {"Type": "ubuntu", "Packages": [{"Name": n, "Version": "1"} for n in names]}
         self.report["Results"] = [result]
         self.assertEqual(assess("catalog", self.report, self.image), {})
