@@ -1,6 +1,6 @@
 # Production readiness checklist
 
-[Back to the roadmap](README.md) · [v0.13.0 baseline](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0)
+[Back to the roadmap](README.md) · [Current acceptance record](acceptance.md) · [v0.13.0 baseline](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0)
 
 **Proposed v1.0 scope** covers a single trusted workspace on Linux with Docker Compose and a MongoDB catalog, plus a Google Cloud deployment with a Firestore catalog. A catalog holds workspace configuration and grants. A report source is the database queried by a pipeline. Verify these separately. Keep Atlas, multi-instance operation and any other untested configuration outside the supported matrix until each has its own evidence.
 
@@ -111,6 +111,8 @@ The prerelease is for independent testing. Before promotion, verify the first au
 - [ ] Recheck outstanding library advisories against the supported Ubuntu indexes for each release. Record remaining exposure before approving general availability.
 
 ## v1.0 Release decision
+
+Use the [seven acceptance checks](acceptance.md) for both profiles. Complete the independent exercises on the build intended for promotion. Record the approved recovery objectives alongside the measured results.
 
 - [ ] A new operator follows only the published instructions to install, connect a source, publish a scoped report, upgrade, recover and roll back. Repeat for each supported deployment profile. Link the evidence above and list any remaining exclusions.
 - [ ] Publish the API and catalog compatibility policy, supported upgrade paths, connector versions, release checksums, dependency inventory, vulnerability reporting process and operator guidance on backups, access and data retention.
