@@ -25,7 +25,9 @@ For an automated check, omit `--interactive`. The same fixture runs on loopback 
 
 ### Independent Google Cloud installation
 
-Ask the database operator to provision an isolated, empty TLS MongoDB test source reachable from the test gateway. Populate only this disposable database with the [provider fixture](../tests/providers/seed.js), where `sales` refers to the `sales` database. The operator owns the setup credentials. Give the gateway a separate read-only identity for the orders and store its URI in Secret Manager. In the [independent Terraform root](../deploy/terraform/production/README.md), configure connection `demo` with the pinned secret version and `databases = { sales = ["orders"] }`. Test the connection after signing in through IAP. Never seed a live source.
+Ask the database operator to provision an isolated, empty TLS MongoDB test source reachable from the test gateway. Run the [provider fixture](../tests/providers/seed.js) once on that disposable source. In the same authenticated mongosh script, prepend `const sales = db.getSiblingDB("sales");` to the fixture. The operator owns the setup credentials. Never seed a live source.
+
+Give the gateway a separate read-only identity for the orders and store its URI in Secret Manager. In the [independent Terraform root](../deploy/terraform/production/README.md), configure connection `demo` with the pinned secret version and `databases = { sales = ["orders"] }`. Test the connection after signing in through IAP.
 
 ### Existing sandbox
 

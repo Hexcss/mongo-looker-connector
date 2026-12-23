@@ -6,26 +6,42 @@ The [standalone installer](../../deploy/selfhost/README.md) supports verified re
 
 ## Next milestone
 
-**v1.0 · Production acceptance.** Use [v1.0.0-rc.2](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.2) for independent testing. [Catalog security work](production.md#v100-rc2-standalone-catalog) covers the reduced runtime and the RC1 migration. The prerelease notes track the tested staging revision, deployment digest, startup and connection counts, recovery times and promotion PRs. [Earlier measurements and remaining approvals](rc1.md) cover the standalone and Google Cloud profiles separately. Repeat setup and recovery with a new operator, verify organization IAP and MFA, time the first correct chart after recovery and confirm human paging. The [four-viewer check](production.md#v016-provider-and-viewer-tests) still requires distinct Google accounts. [Release decision](production.md#v10-release-decision)
+**v1.0 · Production acceptance is open.** [RC2](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.2) is the published candidate. [PR #92](https://github.com/Hexcss/mongo-looker-connector/pull/92) prepares a patched standalone catalog for RC3. Use the [acceptance record](acceptance.md) to track the seven checks below. Keep the two deployment profiles separate.
 
-## Proposed path to v1.0
+| Required evidence | Current status |
+| --- | --- |
+| Independent installation and recovery | A new operator must follow the guides from installation through a private report, upgrade, rollback and recovery. |
+| Four authenticated Google viewers | Four tabs on one account and four reporting keys tested. Distinct accounts and the restricted viewer test remain open. |
+| Google Cloud organization | Production plans tested with mocks. Live IAP, enforced MFA, offboarding and three-service rollback remain open. |
+| Full disaster recovery | Component drills passed. Time off-site recovery through the first correct refreshed chart and access checks on each profile. |
+| Recovery objectives | Record baseline measurements, then obtain approval for maximum downtime and data loss per profile. |
+| Human acknowledgement | Automated signals verified. Record a responder acknowledging an actual test alert. |
+| Catalog security | [December review](acceptance.md#catalog-review) completed on the local candidate. Recheck outstanding advisories on the exact staging build. |
 
-The [production checklist](production.md) records the gaps and the evidence needed to close each one. The proposed scope is one trusted team per installation. [Editors](../administration.md#manage-team-roles) can currently work across configured sources. Teams that require isolation should use separate installations.
+The intended scope is one trusted team per installation. [Editors](../administration.md#manage-team-roles) can work across configured sources. Use separate installations for teams that require isolation. Follow the [production checklist](production.md#v10-release-decision) before promoting either profile.
 
-| Target | Operator outcome | Release test |
+## After v1.0
+
+These features are proposed for prioritization after production acceptance. No delivery version is assigned. Keep the existing [managed dataset](../datasets.md) and [reporting permission](../administration.md) checks in every workflow.
+
+| Priority | Feature | Outcome |
 | --- | --- | --- |
-| [v1.0 · Self-hosted release](production.md#v10-release-decision) | A new operator can install, operate and upgrade a supported configuration using the published guide. | Repeat the complete installation-to-report workflow and recovery checks on the release candidate. Publish supported versions, measured limits and remaining exclusions. |
+| 🔴 High | Query execution history | Investigate slow queries, errors, cache use and available scan counts by request ID. Keep query values and credentials private. |
+| 🔴 High | Query cost protection | Limit runtime and concurrent work per source. Explain when an expensive aggregation is stopped and protect other reports. |
+| 🔴 High | Granular source permissions and SSO | Map groups to source access. Apply the same permissions to discovery, preview, Explain, joins, publication and agent actions. |
+| 🔴 High | Automatic query drafts | Restore private, expiring drafts after sign-in. Keep them separate from [shared agent drafts](../mcp.md). |
+| 🟠 Medium | Dataset version history | Compare and restore earlier pipelines and schemas. Revalidate dependencies, grants and report impact before republishing. |
+| 🟠 Medium | Scheduled materialized datasets | Precompute expensive reports, display freshness and handle failed refreshes without exposing restricted fields. |
+| 🟠 Medium | Advanced filter pushdown | Run more [chart filters](../looker-studio.md#chart-filter-pushdown) at the source, show where filters run and compare totals against Looker Studio. |
+| 🟠 Medium | Dataset ownership and descriptions | Make datasets searchable by purpose and owner. Paginate datasets, grants and keys and show last use where available. |
+| 🟠 Medium | Private networking and static IPs | Offer Terraform options for private connectivity and fixed outbound addresses, with costs and teardown instructions. |
+| 🟡 Later | Period comparisons | Compare months and years and calculate rolling metrics with explicit calendar and time zone rules. |
+| 🟡 Later | Visual query plan | Surface bottlenecks in Explain, distinguish unavailable counters and suggest indexes for review. |
+| 🟡 Later | Data quality checks | Flag missing fields, unexpected nulls and schema drift before reports break. |
 
-### Features to prioritize with users
+**Related reporting work.** Expose multiple grouping fields, sums, averages and calculated metrics in the visual builder. Define reusable metrics with formats and aggregation rules. For example, [average order value](../looker-studio.md#sandbox-sales-data-source) uses `SUM(revenueEUR) / SUM(orders)` across groups.
 
-| Need | Proposed feature | When to move it forward |
-| --- | --- | --- |
-| Recover unfinished queries | Private, expiring drafts for human authors with explicit restore after sign-in. Keep them separate from [shared agent drafts](../mcp.md). | First editor improvement if people lose work at session expiry. |
-| Delegate access across teams | Per-source editor permissions, dataset ownership, group mapping and single sign-on. Enforce scopes on discovery, preview, Explain, joins, publication and agent actions. | Before sharing one installation across teams with different trust boundaries. |
-| Keep large catalogs usable | Search and paginate datasets, grants and keys. Show descriptions, owners and last successful use. | When operators can no longer identify which credentials to retire from the inventory. |
-| Reduce expensive chart reads | Prioritize additional filter operators from observed fallback cases. Compare results with Looker Studio and show where each filter runs. | When [current filter limits](../looker-studio.md#chart-filter-pushdown) prevent a chart from returning a complete result. |
-| Serve larger workloads | Measure connection reuse and combining identical in-flight reads before adding a shared cache. Preserve per-token isolation and immediate revocation. | When the [load tests](production.md#v016-provider-and-viewer-tests) identify the bottleneck. |
-| Connect restricted networks | Optional Terraform profiles for fixed outbound addresses or private connectivity, with cost and teardown guidance. | Before claiming support for a source that requires that network path. |
+**Larger workloads.** Measure connection reuse and combining identical in-flight reads before adding a shared cache. Use [capacity tests](../capacity.md) to check latency, per-token isolation and immediate revocation.
 
 ## Delivery history
 

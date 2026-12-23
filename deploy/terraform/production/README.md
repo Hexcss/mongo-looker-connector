@@ -45,6 +45,8 @@ The wrapper uses the explicit gcloud account for both provider and backend and s
 
 ### Create the first owner
 
+Include the owner's Google account in `workspace_members` directly or through an allowed group. The temporary `bootstrap_operator` grants do not add anyone to the IAP allowlist. Before creating the owner, check that this account can reach the workspace login through IAP with MFA enforced. Verify that a separate, excluded account cannot reach the login screen.
+
 Enabling bootstrap temporarily grants the specified operator direct gateway invocation and permission to mint the separate operator assertion. **This is full operator access.** Keep the window short. Pipe the trusted Terraform output to the bootstrap helper on a private host, without recording the output. The helper uses the selected bootstrap user's gcloud account and creates a new file with mode 0600. It refuses to overwrite an existing file. HTTP 409 means the owner already exists.
 
 ```bash
@@ -100,7 +102,7 @@ Cloud Scheduler calls the private readiness endpoint every five minutes. Confirm
 
 ### Rehearse alerting and full catalog recovery
 
-Use an isolated installation, a dedicated state bucket and synthetic data. Agree on maximum time to acknowledge an alert, maximum downtime and maximum acceptable data loss before testing. Assign the responder and record each transition in UTC.
+Use an isolated installation, a dedicated state bucket and synthetic data. Assign the responder and agree on a drill window before sending a test page. Record each transition in UTC. For an initial baseline, measure recovery and acknowledgement first. Before a formal acceptance run, agree on maximum time to acknowledge an alert, maximum downtime and maximum acceptable data loss. Record results in the [acceptance record](../../../docs/roadmap/acceptance.md#recovery-and-paging).
 
 1. **Prepare the recovery material.** Protect the last working Terraform inputs, image digest, connector settings, source inventory, ordered dataset definitions, schemas, membership and grant reviews, and independent audit history. Record the recovery point. Make one later dataset change and revoke one test key. Preserve the revocation independently. Back up source databases and Google reports separately.
 2. **Verify paging.** Coordinate a drill with the actual on-call recipient. Rehearse a source outage and a catalog outage separately on the isolated installation. Exercise the incomplete-audit policy with a labeled synthetic incident. Record detection, delivery, human acknowledgement and recovery for each policy. Confirm an unrelated report survives the source outage. Check the next scheduled readiness success. Investigate any missing or late page.
