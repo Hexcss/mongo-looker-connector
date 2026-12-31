@@ -24,6 +24,17 @@ try {
       const errors = [];
       page.on('pageerror', e => errors.push(e.message));
       page.on('console', e => { if(e.type() === 'error') errors.push(e.text()); });
+      // The form can be painted and filled before the deferred script arrives.
+      const {promise:hold, resolve:release} = Promise.withResolvers();
+      await page.route('**/assets/site.js', async route => {await hold; await route.continue();}, {times:1});
+      await page.goto(base+'/register',{waitUntil:'commit'});
+      await page.fill('#origin','https://reports.company.com');
+      const disabled = await page.isDisabled('#submit');
+      release();
+      await page.waitForLoadState('load');
+      assert.equal(disabled,true,'wait for registration handler before allowing submission');
+      assert.equal(await page.inputValue('#origin'),'https://reports.company.com');
+      assert.equal(await page.isEnabled('#submit'),true);
       for (const width of [1440,390,320,960]) {
         await page.setViewportSize({width,height:940});
         for (const slug of ['','register','setup','support','privacy','terms']) {

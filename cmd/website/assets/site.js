@@ -48,8 +48,9 @@ if ($('request')) {
   const preview = document.body.dataset.stage === 'preview';
   let action;
   function reset(next) {
+    // Keep an origin typed while the deferred script was downloading.
+    if (action !== undefined) form.reset();
     action = next;
-    form.reset();
     $('origin').readOnly = false;
     $('start').setAttribute('aria-pressed', next === 'prepare');
     $('resume').setAttribute('aria-pressed', next === 'status');
@@ -136,4 +137,5 @@ if ($('request')) {
       $('reference').readOnly = false;
     }
   };
+  $('submit').disabled = false;
 }
