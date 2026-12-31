@@ -3,6 +3,7 @@
 import argparse
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
+import errno
 import hashlib
 from http import client, cookies
 import json
@@ -114,16 +115,27 @@ def request(port, method, path, body=None, expected=200, cache=None, **headers):
         conn.close()
 
 
+def reserve_listener(reservations):
+    # Keep Docker listeners out of the runner's ephemeral client port range.
+    probe = reservations.enter_context(socket.socket())
+    for _ in range(100):
+        try:
+            probe.bind(('127.0.0.1', 20000 + secrets.randbelow(10000)))
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+        else:
+            return probe.getsockname()[1]
+    raise RuntimeError('No free loopback port for the standalone fixture.')
+
+
 class Installation:
     def __init__(self, state, cleanup):
         self.state = state
         self.project = 'mlc-' + hashlib.sha256(os.fsencode(state)).hexdigest()[:12]
-        with socket.socket() as gateway, socket.socket() as console, socket.socket() as reporting:
-            gateway.bind(('127.0.0.1', 0))
-            console.bind(('127.0.0.1', 0))
-            reporting.bind(('127.0.0.1', 0))
-            self.reporting = reporting.getsockname()[1]
-            self.gateway, self.console = gateway.getsockname()[1], console.getsockname()[1]
+        # Source and recovery stacks are both allocated before either one starts.
+        self.reservations = cleanup.enter_context(ExitStack())
+        self.gateway, self.console, self.reporting = (reserve_listener(self.reservations) for _ in range(3))
         self.ports = ['--gateway-port', str(self.gateway), '--console-port', str(self.console),
                       '--reporting-port', str(self.reporting)]
         self.installer = SELFHOST
@@ -139,6 +151,7 @@ class Installation:
     def run(self, action, *options, fail=False, **settings):
         env = {k: v for k, v in os.environ.items() if not k.startswith(('MLC_', 'COMPOSE_'))}
         cmd = [sys.executable, '-B', self.installer / 'init.py', action, '--state-dir', self.state, *options]
+        self.reservations.close()
         result = subprocess.run(cmd, env={**env, **settings}, capture_output=True, timeout=180, text=True)
         # Never include secret files or raw command output in CI logs, even for an expected failure.
         for name in ('initial-owner-password', 'recovery-password', 'control-password', 'root-password', 'encryption-key'):
@@ -152,6 +165,13 @@ class Installation:
                                 r'archive creation|database restart|service restart)\.$', result.stderr, re.MULTILINE)
             if phases:
                 stage += ', failed during ' + ', '.join(phases)
+            for pattern, reason in ((r'address already in use|port is already allocated', 'port conflict'),
+                                    (r'no space left on device', 'out of disk space'),
+                                    (r'address pools have been fully subnetted', 'network pool exhausted'),
+                                    (r'The service did not become ready', 'readiness timeout')):
+                if re.search(pattern, result.stderr, re.IGNORECASE):
+                    stage += ', ' + reason
+                    break
             raise RuntimeError(f'{self.state.name}: installer {action} exited {result.returncode} '
                                f'(expected failure: {fail}, last service: {stage})')
 

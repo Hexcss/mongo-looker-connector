@@ -78,6 +78,7 @@ jobs:
       - name: Exercise standalone installation, recovery and rollback
         run: |
           python3 -B -m unittest discover -s deploy/selfhost -p '*_test.py'
+          python3 -B tests/selfhost_smoke_test.py
           work=$(mktemp -d)
           asset=mongo-looker-connector-linux-amd64.tar.gz
           mkdir "$work/previous" "$work/split" "$work/rc" "$work/current"
