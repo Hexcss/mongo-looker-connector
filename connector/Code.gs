@@ -17,7 +17,8 @@ function registeredOrigin_(path) {
 }
 
 function originKey_(origin) {
-  return 'mlc.reportingKey:' + origin;
+  const approval = typeof MLC_REGISTRATIONS === 'undefined' ? '' : MLC_REGISTRATIONS[origin] + ':';
+  return 'mlc.reportingKey:' + approval + origin;
 }
 
 const english_ = (en, es) => en;
@@ -32,6 +33,7 @@ function authWarning_(stage, status, reason) {
   console.warn('reporting_auth stage=' + stage + ' status=' + status + ' reason=' + reason);
 }
 
+// BEGIN PRIVATE IAM
 function iamReason_(response) {
   const known = ['SERVICE_DISABLED', 'USER_PROJECT_DENIED', 'IAM_PERMISSION_DENIED',
     'ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'BILLING_DISABLED', 'CONSUMER_INVALID', 'RATE_LIMIT_EXCEEDED'];
@@ -45,6 +47,7 @@ function iamReason_(response) {
   }
   return 'HTTP_ERROR';
 }
+// END PRIVATE IAM
 
 function request_(stage, url, headers, data, text) {
   const options = {headers, escaping: false, followRedirects: false, muteHttpExceptions: true};
@@ -67,6 +70,7 @@ function gateway_(path, data, key, text = english_, origin = selectedGateway) {
     if (!origin || !MLC_GATEWAY_ORIGINS.includes(origin)) fail_(text('Select a registered gateway.', 'Selecciona una pasarela registrada.'));
     return request_('gateway', origin + '/api/v1/' + path, {'X-MLC-Token': key}, data, text);
   }
+  // BEGIN PRIVATE IAM
   if (!invocationIdToken) {
     const url = 'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/' + MLC_INVOKER + ':generateIdToken';
     // package.py validates and pins the complete service-account email in Installation.gs.
@@ -89,6 +93,7 @@ function gateway_(path, data, key, text = english_, origin = selectedGateway) {
     'X-Serverless-Authorization': 'Bearer ' + invocationIdToken,
     Authorization: 'Bearer ' + key
   }, data, text);
+  // END PRIVATE IAM
 }
 
 function requestText_(request) {
@@ -161,7 +166,11 @@ function read_(path, data, pipeline, {optionalSourceSchema = false, text = engli
 }
 
 function getAuthType() {
-  if (usesGatewayURL_()) return cc.newAuthTypeResponse().setAuthType(cc.AuthType.PATH_KEY).build();
+  if (usesGatewayURL_()) {
+    const auth = cc.newAuthTypeResponse().setAuthType(cc.AuthType.PATH_KEY);
+    if (typeof MLC_HELP_URL !== 'undefined') auth.setHelpUrl(MLC_HELP_URL);
+    return auth.build();
+  }
   return cc.newAuthTypeResponse().setAuthType(cc.AuthType.KEY)
     .setHelpUrl('https://github.com/Hexcss/mongo-looker-connector/blob/167f44fa033a023a149e401f98d9b25bf2ce1f94/docs/looker-studio.md#sign-in-with-a-reporting-token')
     .build();

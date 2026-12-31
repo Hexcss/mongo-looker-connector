@@ -3,7 +3,7 @@
 import argparse
 import json
 import re
-import shutil
+import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -11,6 +11,10 @@ parser = argparse.ArgumentParser(description=__doc__)
 mode = parser.add_mutually_exclusive_group(required=True)
 mode.add_argument("--gateway-origin", action="append", help="Registered public HTTPS gateway, repeatable")
 mode.add_argument("--gateway-url", help="Private Cloud Run origin for the IAM connector")
+mode.add_argument("--gallery-bucket", help="Private publisher registry bucket")
+mode.add_argument("--gallery-dir", type=Path, help="Local publisher registry directory")
+parser.add_argument("--site-origin", help="Website HTTPS origin for the gallery package")
+parser.add_argument("--publisher", help="Display name of the gallery publisher")
 parser.add_argument("--invoker", help="Reporting service account for the private IAM connector")
 parser.add_argument("--output", type=Path, required=True)
 args = parser.parse_args()
@@ -19,7 +23,19 @@ out = args.output
 if out.resolve() == src:
     parser.error("Use a separate installation directory.")
 manifest = json.loads((src / "appsscript.json").read_text())
-if args.gateway_origin:
+code = (src / "Code.gs").read_text()
+if args.gallery_bucket is not None or args.gallery_dir is not None:
+    import gallery
+    if args.invoker or out.exists():
+        parser.error("Use a new output directory and omit the IAM invoker for the gallery package.")
+    try:
+        entries = gallery.approved(args.gallery_bucket, args.gallery_dir)
+        installation, code = gallery.render(manifest, code, entries, args.site_origin, args.publisher)
+    except (ValueError, subprocess.SubprocessError, OSError) as exc:
+        parser.error(str(exc))
+elif args.site_origin or args.publisher:
+    parser.error("Use a gallery registry with --site-origin and --publisher.")
+elif args.gateway_origin:
     if args.invoker:
         parser.error("--invoker only applies to --gateway-url.")
     origins = []
@@ -53,4 +69,4 @@ else:
 out.mkdir(parents=True, exist_ok=True)
 (out / "appsscript.json").write_text(json.dumps(manifest, indent=2) + "\n")
 (out / "Installation.gs").write_text(installation)
-shutil.copyfile(src / "Code.gs", out / "Code.gs")
+(out / "Code.gs").write_text(code)

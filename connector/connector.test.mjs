@@ -502,3 +502,20 @@ test('rejects malformed or forged diagnostic fields and preserves legacy gateway
   assert.throws(()=>api.getSchema({configParams:custom}),e=>e.message.includes('Request ID '+id) &&
     !e.message.includes('private response text'));
 });
+
+test('gallery approval binds a key to one registration and links to the publisher instructions', () => {
+  const {api, calls, settings, properties} = connector([origin]);
+  settings.keys = {[origin]: key};
+  runInContext("const MLC_HELP_URL = 'https://product.example.org/setup'; const MLC_REGISTRATIONS = Object.freeze({" +
+    JSON.stringify(origin) + ":'new-approval'});", api);
+  properties.set('mlc.reportingKey:' + origin, key);
+  properties.set('mlc.reportingKey:previous:' + origin, key);
+  assert.equal(api.isAuthValid(), false);
+  assert.equal(calls.length, 0);
+  assert.equal(api.getAuthType().helpUrl, 'https://product.example.org/setup');
+  assert.equal(api.setCredentials({pathKey:{path:origin,key}}).errorCode, 'NONE');
+  assert.equal(api.isAuthValid(), true);
+  assert.equal(properties.get('mlc.reportingKey:new-approval:' + origin), key);
+  api.resetAuth();
+  assert.equal(properties.size, 0);
+});

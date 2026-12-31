@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}}{{if ne .Name "home"}} · MongoDB Reporting{{end}}</title>
+  <meta name="description" content="Connect MongoDB to Looker Studio with a self-hosted, read-only reporting gateway. Register a gateway, create a data source and build your first chart.">
+  <link rel="icon" href="/assets/mark.png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body class="{{.Name}}" data-stage="{{if .Effective}}public{{else}}preview{{end}}">
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
+<symbol id="graph" viewBox="0 0 24 24"><path d="M4 20V4m0 16h17M9 15v-4m5 4V5m5 10V8"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/><rect x="4" y="10" width="16" height="11" rx="2"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/></symbol>
+</defs></svg>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap bar">
+ <a class="brand" href="/"><img src="/assets/mark.png" alt="" width="34" height="34">MongoDB Reporting</a>
+ <button class="menu" aria-controls="nav" aria-expanded="false">Menu</button>
+ <nav id="nav" aria-label="Main">
+   <a href="/#how">How it works</a>
+   <a href="/setup" {{if eq .Name "setup"}}aria-current="page"{{end}}>Setup guide</a>
+   <a href="/support" {{if eq .Name "support"}}aria-current="page"{{end}}>Support</a>
+   <a href="/register" class="button dark" {{if eq .Name "register"}}aria-current="page"{{end}}>Register a gateway {{template "arrow"}}</a>
+ </nav>
+</div></header>
+<main id="main">{{template "body" .}}</main>
+<footer><div class="wrap">
+ <div class="bar"><a class="brand" href="/"><img src="/assets/mark.png" alt="" width="28" height="28">MongoDB Reporting</a>
+ <nav aria-label="Footer"><a href="/setup">Setup guide</a><a href="/support">Support</a><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a><a href="https://github.com/Hexcss/mongo-looker-connector">GitHub {{template "external"}}</a></nav></div>
+ <div class="fineprint">Published by {{.Publisher}}. An independent open-source project. MongoDB and Looker Studio are trademarks of their respective owners. {{if not .Effective}}Public preview · Policies under review.{{end}}</div>
+</div></footer>
+</body></html>
+{{define "arrow"}}<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>{{end}}
+{{define "external"}}<svg class="icon" aria-hidden="true"><use href="#external"/></svg>{{end}}
+{{define "support"}}{{if .Support}}<a href="mailto:{{.Support}}">{{.Support}}</a>{{else}}<a href="https://github.com/Hexcss/mongo-looker-connector/issues">Project support</a>{{end}}{{end}}
+{{define "notice"}}{{if .Effective}}<p class="meta">Effective {{.Effective}} · Published by {{.Publisher}}</p>{{else}}<p class="notice">Draft for review by {{.Publisher}}. Live registration is closed.</p>{{end}}{{end}}
