@@ -6,17 +6,17 @@ The [standalone installer](../../deploy/selfhost/README.md) supports verified re
 
 ## Next milestone
 
-**v1.0 · Production acceptance is open.** [RC2](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.2) is the published candidate. [PR #92](https://github.com/Hexcss/mongo-looker-connector/pull/92) prepares a patched standalone catalog for RC3. Use the [acceptance record](acceptance.md) to track the seven checks below. Keep the two deployment profiles separate.
+**v1.0 · Production acceptance is open.** Use [v1.0.0-rc.3](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.3) for independent testing. The [catalog update](https://github.com/Hexcss/mongo-looker-connector/pull/92) requires a [standalone upgrade](../../deploy/selfhost/README.md#upgrade-and-roll-back). The prerelease notes record the tested build, sandbox results and promotion PRs. Keep each profile's [acceptance evidence](acceptance.md) separate. [Public gallery approval](../connector-review.md) is a separate process.
 
 | Required evidence | Current status |
 | --- | --- |
-| Independent installation and recovery | A new operator must follow the guides from installation through a private report, upgrade, rollback and recovery. |
+| Independent installation and recovery | An [AI agent in a fresh session](../agent-install.md) or an independent person follows the published guides through a private report, upgrade, rollback and recovery. |
 | Four authenticated Google viewers | Four tabs on one account and four reporting keys tested. Distinct accounts and the restricted viewer test remain open. |
 | Google Cloud organization | Production plans tested with mocks. Live IAP, enforced MFA, offboarding and three-service rollback remain open. |
 | Full disaster recovery | Component drills passed. Time off-site recovery through the first correct refreshed chart and access checks on each profile. |
 | Recovery objectives | Record baseline measurements, then obtain approval for maximum downtime and data loss per profile. |
 | Human acknowledgement | Automated signals verified. Record a responder acknowledging an actual test alert. |
-| Catalog security | [December review](acceptance.md#catalog-review) completed on the local candidate. Recheck outstanding advisories on the exact staging build. |
+| Catalog security | [Review outstanding advisories](../../deploy/security/README.md#december-31-catalog-review) and repeat the scan on the exact stable staging build. |
 
 The intended scope is one trusted team per installation. [Editors](../administration.md#manage-team-roles) can work across configured sources. Use separate installations for teams that require isolation. Follow the [production checklist](production.md#v10-release-decision) before promoting either profile.
 

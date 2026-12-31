@@ -1,8 +1,8 @@
 # v1.0 acceptance record
 
-[Roadmap](README.md) · [Production checklist](production.md#v10-release-decision) · [Published RC2](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.2) · [RC3 security changes](https://github.com/Hexcss/mongo-looker-connector/pull/92)
+[Roadmap](README.md) · [Production checklist](production.md#v10-release-decision) · [RC3 release evidence](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.3) · [RC3 security changes](https://github.com/Hexcss/mongo-looker-connector/pull/92)
 
-**December 23, 2026 · Hold stable promotion.** The standalone candidate and the Google Cloud sandbox have different builds and catalogs. Keep evidence for each profile separate. A local candidate run can identify issues before staging. Repeat the required checks against the exact release artifacts.
+**Stable promotion is pending.** The [December 31 catalog review](../../deploy/security/README.md#december-31-catalog-review) supersedes the earlier local scan. The measurements below are the December 23 baseline. Keep evidence for each profile separate. A local candidate run can identify issues before staging. Repeat the required checks against the exact release artifacts.
 
 ## What we verified
 
@@ -21,7 +21,7 @@ The local candidate removed all 28 findings with listed fixes. **19 medium and t
 
 ## Independent operator
 
-Have an operator unfamiliar with the setup follow the published instructions without coaching for each profile. Record the version, digest, provider, unexpected steps and outcome. Keep identities, account links, secrets and raw logs out of the public record.
+For each profile, use an [AI agent with a clean context](../agent-install.md) or an independent person following the published instructions without coaching. A separate human installer is optional. Record which steps needed a human and distinguish owner approvals from undocumented help. Record the version, digest, provider, unexpected steps and outcome. Keep identities, account links, secrets and raw logs out of the public record.
 
 1. Follow the [standalone](../../deploy/selfhost/README.md) or [organization cloud](../../deploy/terraform/production/README.md) guide on a clean installation. Use an isolated, independently recoverable TLS source with the [two synthetic orders](../setup-check.md#independent-google-cloud-installation). The interactive helper removes its temporary state when it exits.
 2. Use a dedicated test identity for [first-time Google consent and publication](../setup-check.md#package-and-deploy). With a scoped key and real reporting HTTPS, check 59 overall and 42 for November 1. Update the connector on the same deployment ID. Confirm a fresh gateway request and correct visible chart after refresh.

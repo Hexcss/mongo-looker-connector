@@ -1,9 +1,10 @@
 # Changelog
 
-## v1.0.0-rc.3 (unreleased)
+## [v1.0.0-rc.3](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.3) (prerelease)
 
-- Refresh curl, the GCC runtime and Kerberos in the standalone MongoDB catalog. Use the [upgrade procedure](deploy/selfhost/README.md#upgrade-and-roll-back) to replace an existing catalog image. The gateway API and Firestore catalog are unchanged.
-- Test upgrades and restores from RC2. Require the [catalog scan](deploy/security/README.md#december-23-catalog-review) to include the RTMP, PCRE2 and Zstandard libraries.
+- Refresh glibc, curl, the GCC runtime and Kerberos in the standalone MongoDB catalog. Use the [upgrade procedure](deploy/selfhost/README.md#upgrade-and-roll-back) to replace an existing catalog image. The gateway API and Firestore catalog are unchanged.
+- Test upgrades and restores from RC2. Require the [catalog scan](deploy/security/README.md#december-31-catalog-review) to include the RTMP, PCRE2 and Zstandard libraries.
+- Add an [agent installation guide](docs/agent-install.md) and separate [public gallery requirements](docs/connector-review.md) from private connector setup.
 
 ## [v1.0.0-rc.2](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.2) (prerelease)
 
