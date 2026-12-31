@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/option"
 	"google.golang.org/api/storage/v1"
 )
 
@@ -100,14 +101,14 @@ type bucket struct {
 	name   string
 }
 
-func Open(ctx context.Context, name, dir string) (Store, error) {
+func Open(ctx context.Context, name, dir string, opts ...option.ClientOption) (Store, error) {
 	if (dir == "") == (name == "") {
 		return nil, errors.New("choose one registry bucket or private directory")
 	}
 	if dir != "" {
 		return Local(dir)
 	}
-	client, err := storage.NewService(ctx)
+	client, err := storage.NewService(ctx, opts...)
 	if err != nil {
 		return nil, errors.New("configure Google application default credentials for the registry bucket")
 	}

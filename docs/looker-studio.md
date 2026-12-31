@@ -4,7 +4,7 @@ Use **MongoDB Reporting** to build a chart from a collection, a custom aggregati
 
 ## Use a gateway URL and reporting key
 
-If you use the publisher’s shared deployment, your administrator must first [register the reporting origin](connector-review.md#register-a-gateway). During the [website preview](https://mongo.hexcss.com/register), use the existing private deployment or package your own copy as described below. Keep all keys out of the website.
+The [gateway registry](https://mongo.hexcss.com/register) is open. An administrator can [register the reporting origin](connector-review.md#register-a-gateway) for publisher review. Until the shared connector is deployed with that origin, use the existing private deployment or package your own copy as described below. Keep all keys out of the website.
 
 In the [administration console](administration.md#sign-in-to-the-hosted-console), open **Pipeline workspace**, select a collection and build the aggregation. **Run preview** shows rows and inferred field types. Choose **Open in Looker Studio**, give the dataset a unique ID and select **Save and open**. The link carries the dataset ID and gateway origin. Its pipeline stays in the gateway.
 

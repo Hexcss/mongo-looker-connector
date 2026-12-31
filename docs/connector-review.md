@@ -1,11 +1,11 @@
 # Publishing MongoDB Reporting
 
-The [website](https://mongo.hexcss.com/) explains the product, [setup](https://mongo.hexcss.com/setup), [support](https://mongo.hexcss.com/support) and [gateway registration](https://mongo.hexcss.com/register). Its preview is a draft. [Direct installations](looker-studio.md) can continue using their existing deployments. [Google calls a public gallery listing a Partner Connector](https://developers.google.com/data-studio/connector/publish-connector). OAuth verification, gallery review and [v1.0 acceptance](roadmap/acceptance.md) are separate decisions.
+The [website](https://mongo.hexcss.com/) explains the product, [setup](https://mongo.hexcss.com/setup), [support](https://mongo.hexcss.com/support) and [gateway registration](https://mongo.hexcss.com/register). Registration is open under the [privacy policy](https://mongo.hexcss.com/privacy) and [terms](https://mongo.hexcss.com/terms) effective December 31, 2026. The shared deployment is still in preparation. [Direct installations](looker-studio.md) can continue using their existing deployments. [Google calls a public gallery listing a Partner Connector](https://developers.google.com/data-studio/connector/publish-connector). OAuth verification, gallery review and [v1.0 acceptance](roadmap/acceptance.md) are separate decisions.
 
 ## Register a gateway
 
 1. Deploy an HTTPS reporting service on a hostname whose DNS you manage. Use port 443, a fully qualified ASCII domain and no path, query, credentials or trailing dot. Reserve a dedicated reporting hostname. Keep administration, the database and the website separate. Provider-owned hostnames without TXT control can use a [private package](looker-studio.md#use-a-gateway-url-and-reporting-key).
-2. Once the [publisher opens registration](../deploy/terraform/website/README.md#enabling-registration), enter the reporting origin on the registration page. Save the private request reference. Add exactly the generated TXT record at `_mlc.<reporting-host>`. The proof is bound to the origin and random request ID. It contains no reporting token. Leave the record in place.
+2. Enter the reporting origin on the [registration page](https://mongo.hexcss.com/register). Save the private request reference. Add exactly the generated TXT record at `_mlc.<reporting-host>`. The proof is bound to the origin and random request ID. It contains no reporting token. Leave the record in place.
 3. Choose **Verify and request registration**. The server checks TXT and address records through DNS. It never fetches a user-supplied URL. Only a verified request is written. Check status with the URL and reference, or resume the same proof after a refresh. DNS control alone does not establish that a service is suitable for reporting.
 4. The publisher reviews the operator, TLS, domain ownership, intended reporting service and registration scope using a trusted channel. Confirm the hostname cannot be claimed by an unrelated tenant and that the deployment isolates administrative access. Use only a consented, synthetic fixture for functional checks. Never request customer secrets or place private records in GitHub issues.
 5. The publisher approves the exact request and origin, rebuilds the connector and updates the versioned deployment. **Approved** means approved for packaging. Tell the operator when the deployed version is ready. Registering a gateway never issues access to a dataset.
@@ -13,6 +13,15 @@ The [website](https://mongo.hexcss.com/) explains the product, [setup](https://m
 ### Publisher commands
 
 Run these commands in a trusted checkout using the publisher's scoped Google application default credentials. Use the private bucket output from the [website root](../deploy/terraform/website/README.md). For an isolated installation, use `-dir "$PRIVATE_DIR"` on the registry command and `--gallery-dir "$PRIVATE_DIR"` on the packager. Set `REGISTRY_DIR` on the local site to the same mode-0700 directory. Protect request references and inventory output.
+
+If the active application default credentials belong to a different account, set `MLC_REGISTRY_AUTH=gcloud` explicitly. The private CLI and the packager's export then use the selected operator. They stop if the CLI cannot obtain a short-lived access token. This option has no effect on the website service account.
+
+```sh
+export MLC_REGISTRY_AUTH=gcloud
+export OPERATOR_ACCOUNT=operator@example.org PROJECT_ID=example-publisher
+```
+
+In a private terminal, choose the exact request and origin reviewed above. Set `PUBLISHER` to the display name on the public site.
 
 ```sh
 go run ./cmd/registry -bucket "$BUCKET" list
@@ -57,7 +66,8 @@ Consult [Apps Script OAuth client verification](https://developers.google.com/ap
 
 ### Publisher actions
 
-- [ ] Approve the actual data-handling practices, retention, privacy policy and terms. Confirm the support mailbox and developer notification recipients. Set the effective date only after approval. Recheck that the public pages are accessible without authentication and no longer marked as drafts.
+- [x] Publisher approved the policy and terms. Verified the effective date, public contact, unauthenticated pages, DNS verification and pending status on the live site.
+- [ ] Confirm developer notification recipients and the production HTTPS frontend before submission. The [sandbox review hostname](../deploy/terraform/review-host/README.md) is for synthetic tests.
 - [ ] Confirm the domain owner's Search Console access and their owner or editor access to the script. Select an editable **standard** Google Cloud project for the public connector. Associate a **separate** Apps Script project with its project number. Do not repoint the sandbox scripts. Set the branding, contacts, audience and exact scope above. Do not add the private connector's IAM scope.
 - [ ] Prepare an isolated approved reporting hostname, a small synthetic dataset, short-lived test keys and an authorized fresh Google test account. Use the gallery package from this checkout. Deploy a fixed version named `Production` only when feature complete. Enable manifest visibility. Compare the downloaded files with the reviewed build.
 - [ ] Record the consent walkthrough below and provide review access as requested by Google. Submit through Google Auth Platform's Verification Center. Retest on a fresh account after approval and confirm there is no unverified-app warning.
