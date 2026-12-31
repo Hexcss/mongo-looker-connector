@@ -22,7 +22,7 @@ The checker requires a new output directory. It verifies and loads the archive t
 
 Any failed tool invocation blocks release. Review lower severities in the local reports. For an update, verify the upstream scanner release and SHA-256, review the [Go scanner version](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck@v1.11.0), and rerun the gates. Advisory databases change over time. Scans detect known issues within their package coverage and cannot certify a deployment.
 
-The catalog uses MongoDB 7.0.50 and [checksummed Ubuntu security updates](https://snapshot.ubuntu.com/ubuntu/20261223T000000Z/dists/jammy-security/main/binary-amd64/). It keeps the MongoDB server, shell and cold backup tools. It drops privileges with `setpriv` and omits the unused YAML reader, database utilities and router. Use only the installer configuration. Test installation, upgrade and recovery whenever changing this recipe.
+The catalog uses MongoDB 7.0.50 and [checksummed Ubuntu security updates](https://snapshot.ubuntu.com/ubuntu/20261231T000000Z/dists/jammy-security/main/binary-amd64/). It keeps the MongoDB server, shell and cold backup tools. It drops privileges with `setpriv` and omits the unused YAML reader, database utilities and router. Use only the installer configuration. Test installation, upgrade and recovery whenever changing this recipe.
 
 ## Catalog findings
 
@@ -39,7 +39,7 @@ The [build](catalog.Dockerfile) copies the installer commands, the MongoDB binar
 
 ### December 23 catalog review
 
-The RC2 release inventory recorded 20 findings on December 14, 2026. A fresh scan of that same catalog image on December 23 found 50. The following comparison uses Trivy 0.77.0 with the database updated at 01:45 UTC on December 23 for both images. The RC3 build is local and unreleased.
+The RC2 release inventory recorded 20 findings on December 14, 2026. A fresh scan of that same catalog image on December 23 found 50. The following comparison uses Trivy 0.77.0 with the database updated at 01:45 UTC on December 23 for both images. The December 23 build was an intermediate local candidate.
 
 | Catalog | Medium | Low | Distinct advisories | Findings with a listed fix |
 | --- | ---: | ---: | ---: | ---: |
@@ -67,6 +67,20 @@ Comparing package and advisory IDs confirmed removal of all 28 findings with lis
 Library presence alone cannot establish exploitability. No findings were suppressed or accepted as exceptions. The standalone catalog image is separate from the Google Cloud Firestore catalog.
 
 For the next refresh, verify the Jammy security and updates `InRelease` signatures with Ubuntu's archive keyring, then compare the amd64 package indexes with the signed SHA-256 values. Update the snapshot date, package URLs and checksums from those indexes. Repeat the lifecycle suite and compare old and new scans using the same advisory database. Keep the remaining findings visible and review any new fixed versions.
+
+### December 31 catalog review
+
+Trivy 0.77.0 with the December 31, 2026 database (07:08 UTC) compared the published RC2 image, the earlier RC3 build and the updated recipe. These are package and advisory pairs. Repeat the checks against the final archive for each release.
+
+| Standalone catalog | Medium | Low | Distinct advisories | Findings with a listed fix |
+| --- | ---: | ---: | ---: | ---: |
+| RC2 rescanned | 47 | 5 | 31 | 32 |
+| December 23 candidate rescanned | 20 | 4 | 21 | 4 |
+| December 31 candidate | 17 | 3 | 17 | 0 |
+
+The signed [Jammy security](https://snapshot.ubuntu.com/ubuntu/20261231T000000Z/dists/jammy-security/) and [updates](https://snapshot.ubuntu.com/ubuntu/20261231T000000Z/dists/jammy-updates/) indexes agreed on all 17 package checksums. The new pins update `libc6` and `libc-bin` to `2.35-0ubuntu3.20` and `libcurl4` to `7.81.0-1ubuntu1.33`. The catalog recipe SHA-256 is `6c8b99844afe67cc6fbdb46fd1f9150f0f1a4b48bb8c1041e8649c621172cd78`.
+
+The comparison by package and advisory ID found no new findings after the upgrade and confirmed removal of all 32 with listed fixes since RC2. The remaining counts match the December 23 review except that glibc now has two findings. Keep these open, check the vendor indexes before stable release and record the next scan independently.
 
 ## Evidence
 
