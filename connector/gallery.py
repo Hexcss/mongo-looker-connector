@@ -28,6 +28,11 @@ def render(manifest, source, entries, site, publisher):
             raise ValueError("Invalid or duplicate approval.")
         # Distinguish re-registrations without publishing the private request reference.
         registrations[origin] = hashlib.sha256((origin + "\n" + entry["id"]).encode()).hexdigest()
+    return render_package(manifest, source, registrations, site, publisher)
+
+
+def render_package(manifest, source, registrations, site, publisher):
+    """Render from the public identifiers, also used to verify an exported script."""
     manifest["urlFetchWhitelist"] = [url + "/api/v1/" for url in registrations]
     manifest["oauthScopes"] = ["https://www.googleapis.com/auth/script.external_request"]
     manifest["dataStudio"].update(

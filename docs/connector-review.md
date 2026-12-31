@@ -1,19 +1,72 @@
-# Publishing MongoDB Reporting in the connector gallery
+# Publishing MongoDB Reporting
 
-[Direct installations](looker-studio.md) can use a versioned Community Connector today. Google calls a public gallery listing a [Partner Connector](https://developers.google.com/data-studio/connector/publish-connector). Publishing this repository or a gateway release does not submit an application. Track gallery review separately from [v1.0 acceptance](roadmap/acceptance.md).
+The [website](https://mongo.hexcss.com/) explains the product, [setup](https://mongo.hexcss.com/setup), [support](https://mongo.hexcss.com/support) and [gateway registration](https://mongo.hexcss.com/register). Its preview is a draft. [Direct installations](looker-studio.md) can continue using their existing deployments. [Google calls a public gallery listing a Partner Connector](https://developers.google.com/data-studio/connector/publish-connector). OAuth verification, gallery review and [v1.0 acceptance](roadmap/acceptance.md) are separate decisions.
 
-## Distribution decision
+## Register a gateway
 
-Use the [generic package](../connector/package.py) for review. It uses `PATH_KEY`, one external-request scope and an explicit HTTPS allowlist for registered reporting origins. The private IAM package is for installations with Google Cloud permissions. Keep the existing sandbox projects and customer deployments separate from the public review version.
+1. Deploy an HTTPS reporting service on a hostname whose DNS you manage. Use port 443, a fully qualified ASCII domain and no path, query, credentials or trailing dot. Reserve a dedicated reporting hostname. Keep administration, the database and the website separate. Provider-owned hostnames without TXT control can use a [private package](looker-studio.md#use-a-gateway-url-and-reporting-key).
+2. Once the [publisher opens registration](../deploy/terraform/website/README.md#enabling-registration), enter the reporting origin on the registration page. Save the private request reference. Add exactly the generated TXT record at `_mlc.<reporting-host>`. The proof is bound to the origin and random request ID. It contains no reporting token. Leave the record in place.
+3. Choose **Verify and request registration**. The server checks TXT and address records through DNS. It never fetches a user-supplied URL. Only a verified request is written. Check status with the URL and reference, or resume the same proof after a refresh. DNS control alone does not establish that a service is suitable for reporting.
+4. The publisher reviews the operator, TLS, domain ownership, intended reporting service and registration scope using a trusted channel. Confirm the hostname cannot be claimed by an unrelated tenant and that the deployment isolates administrative access. Use only a consented, synthetic fixture for functional checks. Never request customer secrets or place private records in GitHub issues.
+5. The publisher approves the exact request and origin, rebuilds the connector and updates the versioned deployment. **Approved** means approved for packaging. Tell the operator when the deployed version is ready. Registering a gateway never issues access to a dataset.
 
-A gallery user cannot enter an arbitrary new self-hosted URL in the current package. Decide how users obtain a registered origin and a scoped key. A supported hosted origin or a documented process to register installations can use the existing design. Adding an origin requires an updated deployment. Google has a review exception for variable endpoints. That exception alone would not change the connector's origin validation. Preserve credential isolation and validate the design before supporting other destinations.
+### Publisher commands
 
-## Submission checklist
+Run these commands in a trusted checkout using the publisher's scoped Google application default credentials. Use the private bucket output from the [website root](../deploy/terraform/website/README.md). For an isolated installation, use `-dir "$PRIVATE_DIR"` on the registry command and `--gallery-dir "$PRIVATE_DIR"` on the packager. Set `REGISTRY_DIR` on the local site to the same mode-0700 directory. Protect request references and inventory output.
 
-Review [Google's requirements and submission form](https://developers.google.com/data-studio/connector/pscc-requirements) again before submitting.
+```sh
+go run ./cmd/registry -bucket "$BUCKET" list
+go run ./cmd/registry -bucket "$BUCKET" approve "$REQUEST_ID" "$REPORTING_ORIGIN"
+python3 -B connector/package.py --gallery-bucket "$BUCKET" \
+  --site-origin https://mongo.hexcss.com --publisher "$PUBLISHER" \
+  --output "$NEW_PRIVATE_OUTPUT"
+python3 -B connector/review.py --site-origin https://mongo.hexcss.com --package "$NEW_PRIVATE_OUTPUT"
+```
 
-- [ ] Choose a maintained, feature-complete production build. Publish setup, prerequisites, key issuance, access or sign-up instructions and support on a dedicated website. Host the terms of use and privacy policy on the same verified domain as the connector page. Explain stored user properties, gateway destinations, data handling and revocation. Assign a support owner.
-- [ ] Update the packaged manifest. The [current manifest](../connector/appsscript.json) lacks `dataStudio.sources`, `privacyPolicyUrl` and `termsOfServiceUrl`. Include [`MONGODB`](https://github.com/googledatastudio/ds-data-registry/blob/master/sources/mongodb.json) and verify all other advertised sources against the registry. Point `addOnUrl` to the dedicated page. Verify the hosted support page. The current static logo is 40 × 40 pixels. Google recommends at least 48 × 48. Review the English copy and authentication and fee metadata.
-- [ ] Associate the production script with an editable standard Google Cloud project. Verify domain ownership and [complete OAuth client verification](https://developers.google.com/apps-script/guides/client-verification) with all actual scopes, including external requests. Google requires this for gallery review even when the data credential is a reporting key. Test first consent with a fresh account and check for an unverified-app warning.
-- [ ] Create a versioned Apps Script deployment named `Production`. Show the manifest in the editor. Verify the exact deployed version, configuration errors, invalid or expired credentials, field restrictions and a complete report using an isolated synthetic source. Include a shared template if the offered connector has a fixed schema. Our general connector discovers fields dynamically.
-- [ ] With publisher authorization, give **viewer** access to the production script to `data-studio-contrib-qa@googlegroups.com` and `data-studio-contrib@google.com`. Review the gallery submitter terms, submit the Partner Connector form and track the decision. Keep private gateway secrets and real customer data out of review materials.
+The packaging command rechecks DNS, rejects duplicate or lost approvals and writes exactly three files to a **new** directory. Review the diff against the last deployment including every allowed origin. The public variant has a single external-request scope, per-origin `/api/v1/` prefixes, no Google IAM token code and no live registry dependency. It uses `PATH_KEY` and stores reporting credentials by user, origin and approval. The existing pinned and directly packaged variants remain separate. The website and its bucket never receive reporting keys or query results.
+
+### Withdraw a gateway
+
+Revoke the reporting keys on the gateway immediately. Do this before moving or giving up the hostname. Then record the publisher decision.
+
+```sh
+go run ./cmd/registry -bucket "$BUCKET" revoke "$REQUEST_ID" "$REPORTING_ORIGIN"
+```
+
+Rebuild and publish the reduced allowlist, or archive the deployment if no gateways remain. Retire any other exposed deployments containing the origin. **Changing a registry record or removing a DNS proof does not update a running Apps Script version.** Check existing data sources fail closed and unaffected origins still work. Remove the TXT record. Revocation takes precedence over any approval and cannot be reversed. Rejoining requires a fresh proof and new authorization. Keep decisions for audit and apply the approved retention policy to private records and backup copies.
+
+## Google OAuth verification
+
+Consult [Apps Script OAuth client verification](https://developers.google.com/apps-script/guides/client-verification), [brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification) and the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy). Use the same public identity everywhere.
+
+| Google Auth Platform field | Proposed value |
+| --- | --- |
+| App name | MongoDB Reporting |
+| Audience | External |
+| Authorized domain | `hexcss.com` |
+| Home page | [mongo.hexcss.com](https://mongo.hexcss.com/) |
+| Privacy | [Privacy policy](https://mongo.hexcss.com/privacy) |
+| Terms | [Terms of use](https://mongo.hexcss.com/terms) |
+| Support | [Support](https://mongo.hexcss.com/support) and the publisher's monitored support email |
+| Logo | [128 × 128 static PNG](https://mongo.hexcss.com/assets/mark.png) |
+| Data access | `https://www.googleapis.com/auth/script.external_request` |
+
+**Scope explanation for reviewers**
+
+> MongoDB Reporting connects a Looker Studio data source to an HTTPS reporting gateway selected by its administrator. Apps Script uses UrlFetchApp to validate a scoped reporting key, list permitted sources, read field definitions and retrieve filtered rows for reports. Requests go directly to approved reporting API prefixes. Redirects are disabled. The key stays associated with its gateway in the authorizing user's Apps Script properties. Google account tokens are never sent to the gateway. Without external requests the connector cannot retrieve a schema or report data.
+
+### Publisher actions
+
+- [ ] Approve the actual data-handling practices, retention, privacy policy and terms. Confirm the support mailbox and developer notification recipients. Set the effective date only after approval. Recheck that the public pages are accessible without authentication and no longer marked as drafts.
+- [ ] Confirm the domain owner's Search Console access and their owner or editor access to the script. Select an editable **standard** Google Cloud project for the public connector. Associate a **separate** Apps Script project with its project number. Do not repoint the sandbox scripts. Set the branding, contacts, audience and exact scope above. Do not add the private connector's IAM scope.
+- [ ] Prepare an isolated approved reporting hostname, a small synthetic dataset, short-lived test keys and an authorized fresh Google test account. Use the gallery package from this checkout. Deploy a fixed version named `Production` only when feature complete. Enable manifest visibility. Compare the downloaded files with the reviewed build.
+- [ ] Record the consent walkthrough below and provide review access as requested by Google. Submit through Google Auth Platform's Verification Center. Retest on a fresh account after approval and confirm there is no unverified-app warning.
+
+### Reviewer walkthrough
+
+Show the domain, privacy and support pages, then the correct Cloud project, app identity and declared scope. Start in a new Google account. Open the production connector, show the full consent screen and explain why it needs to reach the approved gateway. Hide keys, personal identifiers and customer data from recordings. Demonstrate the credential form, select a permitted dataset, show field discovery and render the synthetic chart. Change one filter and compare totals. Show an invalid input error, denial of a restricted field, key revocation, credential reset and the removal instructions. Use the [first chart fixture](setup-check.md) when available. Share review credentials separately through the approved private channel and retire them after review.
+
+## Google gallery review
+
+- [ ] Recheck [Google's requirements and submission form](https://developers.google.com/data-studio/connector/pscc-requirements). Confirm OAuth verification has completed, the product is supported and the production deployment is ready. Validate the [registered MONGODB source ID](https://github.com/googledatastudio/ds-data-registry/blob/master/sources/mongodb.json), external URL prefixes, English metadata, support and signup instructions. The general connector discovers schemas dynamically. A fixed-schema variant needs a shared template.
+- [ ] After authorization, give **viewer** access to the production script to `data-studio-contrib-qa@googlegroups.com` and `data-studio-contrib@google.com`. Review the submitter terms and send the Partner Connector form. Track the decision and any requested changes separately from the gateway release.

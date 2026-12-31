@@ -1,10 +1,14 @@
 # Mongo Looker Connector
 
+[Website](https://mongo.hexcss.com/) · [Setup guide](https://mongo.hexcss.com/setup) · [Register a gateway](https://mongo.hexcss.com/register) · [Support](https://mongo.hexcss.com/support)
+
 **Query MongoDB where it lives.** This self-hosted Go gateway gives reporting tools a tabular view of the collections you choose. Your company owns the deployment, database credentials, and data. Each report runs directly against its source.
 
 [Administration console](docs/administration.md) · [Managed datasets](docs/datasets.md) · [Quickstart](#run-your-first-query) · [HTTP API](docs/api.md) · [Query reference](docs/query.md) · [Terraform deployment](deploy/terraform/README.md) · [Roadmap](docs/roadmap/README.md)
 
 ## Build a report from the workspace
+
+The shared connector is in preparation. The registration preview shows how to verify your public reporting hostname. Existing [private deployments](docs/looker-studio.md) continue working without a registry. Publishers can follow the [OAuth and gallery review guide](docs/connector-review.md).
 
 ![Pipeline workspace showing a filter, sort and limit with sample orders](docs/images/pipeline-workspace.png)
 
