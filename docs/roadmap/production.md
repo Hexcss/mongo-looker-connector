@@ -1,6 +1,6 @@
 # Production readiness checklist
 
-[Back to the roadmap](README.md) · [v0.13.0 baseline](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0)
+[Back to the roadmap](README.md) · [Current acceptance record](acceptance.md) · [v0.13.0 baseline](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.13.0)
 
 **Proposed v1.0 scope** covers a single trusted workspace on Linux with Docker Compose and a MongoDB catalog, plus a Google Cloud deployment with a Firestore catalog. A catalog holds workspace configuration and grants. A report source is the database queried by a pipeline. Verify these separately. Keep Atlas, multi-instance operation and any other untested configuration outside the supported matrix until each has its own evidence.
 
@@ -67,7 +67,7 @@ The [v0.14.0 release record](https://github.com/Hexcss/mongo-looker-connector/re
 - [x] **Check the saved pipeline handoff.** Verify the HTTPS origin, package, deployment ID, scoped fields and filters. Open the saved pipeline without retyping the query in Looker Studio.
 - [x] **Define the capacity test.** Set targets in advance. Separate initial navigation, first selections and repeat selections. Record sample counts, median, p95, timeouts, cache outcomes, connection counts and resource usage. Keep the bounded burst on the private rehearsal stack.
 - [ ] **Test distinct viewers.** Use a private report copy with viewer credentials, four authorized Google accounts and separate keys. Repeat the concurrent regional selections. Verify 10,000 orders and €1,524,015.36 overall, then [408 orders and €62,215.17](../looker-studio.md#sandbox-sales-data-source) for North, web, November 1–15. Restrict one viewer and verify a fresh gateway request denies the field while other viewers retain access.
-- [ ] **Repeat first-time authorization.** Have a new operator configure HTTPS, package the connector, authorize Google, enter a scoped key, build a chart, update the existing connector deployment and refresh the chart. The existing sandbox authorization covers a returning operator.
+- [ ] **Repeat first-time authorization.** Use the [independent installation guide](../agent-install.md) to configure HTTPS, package the connector, complete first-time Google consent with the account holder, test a scoped key, build a chart, update the deployment and refresh. The existing sandbox authorization covers a returning operator.
 
 ## v0.16.1 Access and reporting fixes
 
@@ -86,7 +86,7 @@ Repeat the access and delivery checks with the production identity provider, dat
 - [x] [Standalone lifecycle](../../tests/selfhost_smoke.py) covers a private admin port, reporting-only requests, recovery with retired keys denied, interrupted upgrade, public shutdown on rollback and re-upgrade from the previous release. Restore both the previous 7.0.25 catalog snapshot and a new 7.0.50 snapshot in disposable volumes.
 - [x] [Release checks](../../deploy/security/README.md) verify Go, npm, the frontend, the archived gateway and the reduced catalog image. Publish three CycloneDX inventories with the exact archive checksum and security summary. Inspect lower-severity findings on each build.
 - [x] [First chart](../setup-check.md) uses isolated orders and exact date totals. [Production recovery](../../deploy/terraform/production/README.md) covers a temporary, matching operator and a revision-checked owner reset with automated contract tests.
-- [ ] Before approving either profile, have another operator follow the guide, complete Google consent and exercise a real HTTPS report. Repeat the four-account test above, measure sustained demand and record the deployment limits.
+- [ ] Before approving either profile, test a fresh agent-led or human-led installation, complete Google consent and exercise a real HTTPS report. Repeat the four-account test above, measure sustained demand and record the deployment limits.
 - [ ] Before approving Cloud, run the **production** root in a separate project. Test IAP and enforced MFA, bootstrap closure, owner lockout, offboarding and three-service rollback. A sandbox IAM deployment and a two-service private rehearsal do not cover those conditions.
 - [ ] Set maximum acceptable downtime and data loss for each profile. Time full isolated recovery through the first correct chart, verify old sessions and keys stay denied and confirm an on-call person receives and acknowledges an alert. Rehearse catalog loss independently of a single-connection repair.
 
@@ -100,7 +100,7 @@ The prerelease is for independent testing. Before promotion, verify the first au
 - [x] Rehearse losing the standalone catalog and private state on a disposable host installation. Restore to a new volume and compare scoped connector results and revoked credentials.
 - [x] Rebuild a reviewed report in a separate empty Firestore catalog on the private sandbox. Check the old password, session, reporting keys and grant approval.
 - [ ] Agree recovery targets for each profile. Include source recovery, off-site transfer, host preparation, routing, human alert acknowledgement and an actual refreshed chart in the acceptance timings.
-- [ ] Complete the new operator, independent viewer and organization project checks above. Record any limits on the proposed production workload.
+- [ ] Complete the independent installation, viewer and organization project checks above. Record any limits on the proposed production workload.
 
 ## v1.0.0-rc.2 Standalone catalog
 
@@ -110,8 +110,16 @@ The prerelease is for independent testing. Before promotion, verify the first au
 - [x] Add an RC1 migration to the lifecycle suite. Exercise backup, restore, interruption, retry, rollback and re-upgrade while verifying the running image ID.
 - [ ] Recheck outstanding library advisories against the supported Ubuntu indexes for each release. Record remaining exposure before approving general availability.
 
+## v1.0.0-rc.3 Catalog updates and installation guidance
+
+[Release evidence](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.3) · [Catalog checks](../../deploy/security/README.md#december-31-catalog-review) · [Independent installation](../agent-install.md)
+
+The RC3 lifecycle suite exercises paired restores, interrupted upgrades and rollback from RC2, v0.17.0 and v0.16.1. Record actual deployment, scan and recovery outcomes in the prerelease notes. These checks cover the candidate. Keep the independent installation, first consent, four viewers, organization controls, full recovery, approved targets and human paging open for stable v1.0.
+
 ## v1.0 Release decision
 
-- [ ] A new operator follows only the published instructions to install, connect a source, publish a scoped report, upgrade, recover and roll back. Repeat for each supported deployment profile. Link the evidence above and list any remaining exclusions.
+Use the [seven acceptance checks](acceptance.md) for both profiles. Complete the independent exercises on the build intended for promotion. Record the approved recovery objectives alongside the measured results.
+
+- [ ] An AI agent in a fresh session or an independent person follows only the published instructions to install, connect a source, publish a scoped report, upgrade, recover and roll back. Repeat for each supported deployment profile. Link the evidence above and list any remaining exclusions.
 - [ ] Publish the API and catalog compatibility policy, supported upgrade paths, connector versions, release checksums, dependency inventory, vulnerability reporting process and operator guidance on backups, access and data retention.
 - [ ] Follow the [release workflow](../../AGENTS.md#branches-and-commits). Run CI, dependency and image scans, authenticated sandbox checks and Terraform drift checks. Verify the release tree against staging and record the tested commit and deployed image digest. Hold the release for incorrect totals, unauthorized data access, unrecoverable state or a failed required check.

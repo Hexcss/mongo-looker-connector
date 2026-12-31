@@ -27,7 +27,7 @@ SELFHOST = ROOT / 'deploy/selfhost'
 CURRENT = (ROOT / 'VERSION').read_text().strip()
 PREVIOUS = '0.16.1'
 SPLIT_PREVIOUS = '0.17.0'
-RC_PREVIOUS = '1.0.0-rc.1'
+RC_PREVIOUS = '1.0.0-rc.2'
 MONGO = (ROOT / 'tests/local/Dockerfile').read_text().split()[1]
 OWNER = 'owner@example.invalid'
 HANDOFF = {'MLC_LOOKER_CONNECTOR_ID': 'fixture-connector', 'MLC_LOOKER_GATEWAY_ORIGIN': 'https://reports.example.invalid'}
@@ -381,7 +381,7 @@ def upgrade_and_rollback(legacy, previous, archive, source, copy, patched_image)
     migration = legacy.combined and old_installer
     legacy.installer = SELFHOST
     if old_installer:
-        # RC1 and v0.17.0 used the same mongod patch as RC2 with older OS libraries.
+        # RC2 and v0.17.0 used the same mongod patch as RC3 with older OS libraries.
         assert legacy.catalog_image() != patched_image
         server = 'db version v7.0.25' if migration else 'db version v7.0.50'
         assert json.loads((private / 'snapshot.json').read_text())['server'] == server
