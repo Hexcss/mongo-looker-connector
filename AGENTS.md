@@ -13,6 +13,10 @@ In repositories indexed by CodeGraph (a `.codegraph/` directory exists at the re
 If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is the user's decision.
 <!-- CODEGRAPH_END -->
 
+## Installing a release
+
+Follow [the installation guide for agents](docs/agent-install.md) for a new deployment or independent acceptance run. Match the checkout to the release. Keep private state and credentials out of chat, logs and Git. Record first-time consent, identities, paging and recovery only when observed.
+
 ## Branches and commits
 
 1. Branch from current `develop`. Use `feat/` for features, `fix/` for corrections, `chore/` for tooling or docs, `opti/` for performance, and `sec/` for security changes.

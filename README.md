@@ -16,6 +16,8 @@ The sandbox includes 10,000 synthetic orders, 20,000 line items, 500 customers a
 
 ### Start a new workspace
 
+An AI agent can follow the [installation and recovery guide](docs/agent-install.md) from a fresh checkout. The guide separates automated checks from account-owner actions.
+
 On Linux/amd64, use a verified Docker archive and its adjacent `SHA256SUMS`. See the [installation guide](deploy/selfhost/README.md) for BuildKit prerequisites, a local demo and the upgrade from v0.16.1. **Pause public forwarding before upgrading.** Only the reporting proxy should be reachable through public HTTPS.
 
 ```sh

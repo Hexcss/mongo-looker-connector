@@ -20,9 +20,9 @@ from release_image import inspect_image
 
 HERE = Path(__file__).resolve().parent
 SETTINGS = ('MLC_LOOKER_CONNECTOR_ID', 'MLC_LOOKER_GATEWAY_ORIGIN', 'MLC_MCP_ORIGIN', 'MLC_TRUSTED_PROXY_IP')
-LEGACY, CURRENT = '0.12.0', '1.0.0-rc.2'
+LEGACY, CURRENT = '0.12.0', '1.0.0-rc.3'
 COMBINED = (LEGACY, '0.13.0', '0.14.0', '0.15.0', '0.16.0', '0.16.1')
-PREVIOUS = (*COMBINED, '0.17.0', '1.0.0-rc.1')
+PREVIOUS = (*COMBINED, '0.17.0', '1.0.0-rc.1', '1.0.0-rc.2')
 SUPPORTED = (*PREVIOUS, CURRENT)
 ORIGIN = re.compile(r'https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[1-9][0-9]{0,4})?')
 
