@@ -27,7 +27,7 @@ SELFHOST = ROOT / 'deploy/selfhost'
 CURRENT = (ROOT / 'VERSION').read_text().strip()
 PREVIOUS = '0.16.1'
 SPLIT_PREVIOUS = '0.17.0'
-RC_PREVIOUS = '1.0.0-rc.2'
+RC_PREVIOUS = '1.0.0-rc.3'
 MONGO = (ROOT / 'tests/local/Dockerfile').read_text().split()[1]
 OWNER = 'owner@example.invalid'
 HANDOFF = {'MLC_LOOKER_CONNECTOR_ID': 'fixture-connector', 'MLC_LOOKER_GATEWAY_ORIGIN': 'https://reports.example.invalid'}
@@ -379,10 +379,11 @@ def upgrade_and_rollback(legacy, previous, archive, source, copy, patched_image)
     legacy.verify(previous)
     old_installer = legacy.installer != SELFHOST
     migration = legacy.combined and old_installer
+    recipe = Path('security/catalog.Dockerfile')
+    replace_catalog = migration or (legacy.installer.parent / recipe).read_bytes() != (SELFHOST.parent / recipe).read_bytes()
     legacy.installer = SELFHOST
     if old_installer:
-        # RC2 and v0.17.0 used the same mongod patch as RC3 with older OS libraries.
-        assert legacy.catalog_image() != patched_image
+        assert (legacy.catalog_image() != patched_image) == replace_catalog
         server = 'db version v7.0.25' if migration else 'db version v7.0.50'
         assert json.loads((private / 'snapshot.json').read_text())['server'] == server
         copy.run('restore', '--backup', backup, '--state-backup', private, *copy.ports, '--archive', archive)
@@ -418,14 +419,14 @@ os.execv(os.environ['REAL_DOCKER'], sys.argv)
     legacy.run('up', fail=True)
     assert docker('inspect', '--format', '{{.Image}}', legacy.service('gateway')) == new
     assert legacy.catalog_image() == patched_image
-    if old_installer:
+    if replace_catalog:
         # Replacing the catalog stops both proxies. The shim starts the gateway alone.
         assert not docker('ps', '-q', '--filter', 'label=com.docker.compose.project=' + legacy.project,
                           '--filter', 'label=com.docker.compose.service=console')
         assert_closed(legacy.console)
     else:
         assert docker('inspect', '--format', '{{.Image}}', legacy.service('console')) == old
-    if old_installer or legacy.combined:
+    if replace_catalog or legacy.combined:
         assert_closed(legacy.reporting)
     else:
         assert docker('inspect', '--format', '{{.Image}}', legacy.service('reporting')) == old

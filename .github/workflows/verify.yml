@@ -97,13 +97,13 @@ jobs:
             --output "$work/split/$asset"
           echo "4e6240ffd67c41336b0742c31ba402f19918b37be563ffddb91527d5b3070073  $asset" > "$work/split/SHA256SUMS"
           (cd "$work/split" && sha256sum --check --strict SHA256SUMS)
-          rc=81f07769ec47be528da74c15530cbe9bb8ed910a # v1.0.0-rc.2
+          rc=fa92ad875a8b551004a9e2d1bc7e3c41b878a20b # v1.0.0-rc.3
           git fetch --depth=1 https://github.com/Hexcss/mongo-looker-connector.git "$rc"
           git archive "$rc" deploy/selfhost deploy/security/catalog.Dockerfile | tar -x -C "$work/rc"
           curl --fail --silent --show-error --location --retry 3 \
-            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v1.0.0-rc.2/$asset" \
+            "https://github.com/Hexcss/mongo-looker-connector/releases/download/v1.0.0-rc.3/$asset" \
             --output "$work/rc/$asset"
-          echo "060e96d90e71ccf3bf0766c073a79bd95aea686f76cc3b7c8ab2179617c78ae9  $asset" > "$work/rc/SHA256SUMS"
+          echo "5155c12beab1108fae9e92cd4fd5cfca0ed9486c772f98658fac1be9f8f205f7  $asset" > "$work/rc/SHA256SUMS"
           (cd "$work/rc" && sha256sum --check --strict SHA256SUMS)
           image="mongo-looker-connector:$(cat VERSION)"
           docker build --build-arg "REVISION=$GITHUB_SHA" -t "$image" .
@@ -152,12 +152,16 @@ jobs:
           terraform -chdir=deploy/terraform/gateway test -test-directory=plan-tests -no-color
           terraform -chdir=deploy/terraform/modules/operations test -no-color
           terraform -chdir=deploy/terraform/rehearsal test -test-directory=plan-tests -no-color
+          terraform -chdir=deploy/terraform/website test -test-directory=plan-tests -no-color
           terraform -chdir=deploy/terraform/production test -test-directory=plan-tests -no-color
           python3 -B -m unittest discover -s deploy/terraform/production -p '*_test.py'
       - name: Verify the loopback console launcher
         run: python3 -B -m unittest discover -s deploy/sandbox -p '*_test.py'
       - name: Test the Looker Studio connector
-        run: node --test connector/connector.test.mjs
+        run: |
+          node --test connector/connector.test.mjs
+          python3 -B connector/gallery_test.py
+          python3 -B connector/review_test.py
       - name: Rebuild and exercise the browser console
         working-directory: frontend
         run: |
@@ -166,3 +170,5 @@ jobs:
           test -z "$(git status --porcelain -- ../internal/console/static)"
           npx --no-install playwright install --with-deps chromium
           npm test
+          go build -o "$RUNNER_TEMP/website" ../cmd/website
+          node tests/website.mjs "$RUNNER_TEMP/website"
