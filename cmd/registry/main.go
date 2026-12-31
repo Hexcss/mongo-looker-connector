@@ -8,13 +8,37 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/Hexcss/mongo-looker-connector/internal/registry"
+	"golang.org/x/oauth2"
+	"google.golang.org/api/option"
 )
 
+func openStore(ctx context.Context, bucket, dir string) (registry.Store, error) {
+	mode := os.Getenv("MLC_REGISTRY_AUTH")
+	if bucket == "" || dir != "" || mode == "" {
+		return registry.Open(ctx, bucket, dir)
+	}
+	account, project := os.Getenv("OPERATOR_ACCOUNT"), os.Getenv("PROJECT_ID")
+	if mode != "gcloud" || account == "" || project == "" {
+		return nil, fmt.Errorf("set MLC_REGISTRY_AUTH=gcloud with OPERATOR_ACCOUNT and PROJECT_ID, or unset it for application default credentials")
+	}
+	// Only the private CLI can select a gcloud account. Never persist its token.
+	raw, err := exec.CommandContext(ctx, "gcloud", "auth", "print-access-token",
+		"--account="+account, "--project="+project, "--quiet").Output()
+	token := strings.TrimSpace(string(raw))
+	if err != nil || len(strings.Fields(token)) != 1 {
+		return nil, fmt.Errorf("could not authenticate the selected publisher with gcloud")
+	}
+	src := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})
+	return registry.Open(ctx, bucket, dir, option.WithTokenSource(src))
+}
+
 func run() error {
-	bucket := flag.String("bucket", "", "private registry bucket (Google application default credentials)")
+	bucket := flag.String("bucket", "", "private registry bucket (default credentials or MLC_REGISTRY_AUTH=gcloud)")
 	dir := flag.String("dir", "", "private local directory")
 	flag.Parse()
 	args := flag.Args()
@@ -23,7 +47,7 @@ func run() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	store, err := registry.Open(ctx, *bucket, *dir)
+	store, err := openStore(ctx, *bucket, *dir)
 	if err != nil {
 		return err
 	}

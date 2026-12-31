@@ -9,6 +9,10 @@ variables {
   publisher   = "Example"
   support     = "support@example.org"
   image_uri   = "europe-west1-docker.pkg.dev/example-publisher/releases/website@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  # Ignore settings exported in an enrollment operator's shell.
+  publish_dns  = false
+  policy_date  = ""
+  connector_id = ""
 }
 
 run "no_registration_permissions_or_dns_by_default" {

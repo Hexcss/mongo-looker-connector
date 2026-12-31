@@ -8,7 +8,7 @@
 
 ## Build a report from the workspace
 
-The shared connector is in preparation. The registration preview shows how to verify your public reporting hostname. Existing [private deployments](docs/looker-studio.md) continue working without a registry. Publishers can follow the [OAuth and gallery review guide](docs/connector-review.md).
+The shared connector is in preparation. Gateway administrators can [verify a reporting hostname and request registration](https://mongo.hexcss.com/register). Publication requires a separate publisher review. Existing [private deployments](docs/looker-studio.md) continue working without a registry. Publishers can follow the [OAuth and gallery review guide](docs/connector-review.md).
 
 ![Pipeline workspace showing a filter, sort and limit with sample orders](docs/images/pipeline-workspace.png)
 

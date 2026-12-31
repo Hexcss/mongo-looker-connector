@@ -2,9 +2,10 @@
 
 ## 1.0.0-rc.4 (unreleased)
 
-- Add a [publisher website](https://mongo.hexcss.com/) with setup, support, policy drafts and a DNS registration preview. Host it independently of reporting and administration.
+- Launch the [publisher website](https://mongo.hexcss.com/) with setup, support, approved policies and live DNS registration. Host it independently of reporting and administration.
+- Add an isolated Terraform root for the sandbox reporting hostname and support an explicit gcloud operator when reviewing and packaging registrations.
 - Review gateway requests before including them in the [gallery package](docs/connector-review.md). Check DNS again at build time and require fresh credentials for a new registration. Keep direct gateway and private IAM deployments independent.
-- Prepare an external-request-only manifest and a checker for the public website and Apps Script files. Google approval and live enrollment are pending.
+- Prepare an external-request-only manifest and a checker for the public website and Apps Script files. Google approval is pending.
 - Test upgrades from RC3 and remove disposable Docker networks between standalone migration tests.
 
 ## [v1.0.0-rc.3](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.3) (prerelease)
