@@ -170,19 +170,19 @@ docker save "$image" | gzip -n > "$archive"
 (cd "$dir" && sha256sum mongo-looker-connector-linux-amd64.tar.gz > SHA256SUMS)
 ```
 
-For the full rehearsal, download the archive and trusted SHA256SUMS for [v0.16.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1), [v0.17.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0) and [v1.0.0-rc.2](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.2) into separate directories. These tests use Docker, OpenSSL and Node 22. They create isolated local stacks with disposable credentials and remove them on exit. A rollback to v0.17.0 or v1.0.0-rc.2 keeps the reporting proxy running on its original port. Check both listeners before restoring any public traffic.
+For the full rehearsal, download the archive and trusted SHA256SUMS for [v0.16.1](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.16.1), [v0.17.0](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v0.17.0) and [v1.0.0-rc.3](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.3) into separate directories. These tests use Docker, OpenSSL and Node 22. They create isolated local stacks with disposable credentials and remove them on exit. A rollback to v0.17.0 or v1.0.0-rc.3 keeps the reporting proxy running on its original port. Check both listeners before restoring any public traffic.
 
 ```sh
 python3 -B -m unittest discover -s deploy/selfhost -p '*_test.py'
 mkdir "$dir/combined" "$dir/split" "$dir/rc"
 git archive v0.16.1 deploy/selfhost | tar -x -C "$dir/combined"
 git archive v0.17.0 deploy/selfhost deploy/security/catalog.Dockerfile | tar -x -C "$dir/split"
-git archive v1.0.0-rc.2 deploy/selfhost deploy/security/catalog.Dockerfile | tar -x -C "$dir/rc"
+git archive v1.0.0-rc.3 deploy/selfhost deploy/security/catalog.Dockerfile | tar -x -C "$dir/rc"
 python3 -B tests/selfhost_smoke.py "$archive" "$HOME/releases/0.16.1/mongo-looker-connector-linux-amd64.tar.gz" \
   --previous-installer "$dir/combined/deploy/selfhost" \
   --split-previous "$HOME/releases/0.17.0/mongo-looker-connector-linux-amd64.tar.gz" \
   --split-installer "$dir/split/deploy/selfhost" \
-  --rc-previous "$HOME/releases/1.0.0-rc.2/mongo-looker-connector-linux-amd64.tar.gz" \
+  --rc-previous "$HOME/releases/1.0.0-rc.3/mongo-looker-connector-linux-amd64.tar.gz" \
   --rc-installer "$dir/rc/deploy/selfhost"
 python3 -B tests/selfhost_disaster.py "$archive"
 ```

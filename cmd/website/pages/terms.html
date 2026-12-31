@@ -1,0 +1,16 @@
+{{define "body"}}
+<div class="wrap inner legal"><p class="kicker"><i></i>MongoDB Reporting</p><h1>Terms of use<span>.</span></h1>
+ {{template "notice" .}}
+ <article class="prose">
+ <p>These terms cover the website, gateway registration and shared MongoDB Reporting connector provided by {{.Publisher}}. Review the <a href="/privacy">privacy policy</a> before using the service.</p>
+ <h2>Using the service</h2>
+ <p>The shared connector is free to use. You are responsible for your Google account, database, gateway, network and hosting costs. Third-party products are governed by their own terms. The source code is available under the <a href="https://github.com/Hexcss/mongo-looker-connector/blob/develop/LICENSE">Apache License 2.0</a>.</p>
+ <h2>Your responsibilities</h2>
+ <p>Use only data and systems you are authorized to access. Protect your reporting keys, restrict database permissions and check report sharing settings. Follow applicable laws and your organization’s data policies. Do not impersonate another operator, attempt unauthorized access or interfere with the service.</p>
+ <h2>Gateway registration</h2>
+ <p>Only register a hostname you control and are authorized to publish. The hostname can be visible in the connector. Keep the DNS proof and HTTPS service current. Before transferring or retiring the hostname, revoke its keys and request removal. Registration is subject to review. We may reject or withdraw a registration to protect users and service availability.</p>
+ <h2>Availability and changes</h2>
+ <p>We may update, suspend or retire the connector. Check the accuracy and freshness of results before relying on them. To the extent allowed by applicable law, the service is provided as available without warranties of continuous operation or fitness for a particular purpose. These terms do not limit any rights you have under applicable law.</p>
+ <h2>Questions</h2><p>Contact {{template "support" .}} about these terms or to stop using the shared service. See <a href="/support">support</a> for instructions on revoking access.</p>
+ </article>
+</div>{{end}}

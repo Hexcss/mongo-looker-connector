@@ -1,0 +1,33 @@
+{{define "body"}}
+<div class="wrap inner">
+ <p class="kicker"><i></i>Setup guide</p>
+ <h1>Connect your first report<span>.</span></h1>
+ <p class="lede">You’ll need a Google account with Looker Studio access, a reporting URL and a reporting key issued by your gateway administrator.</p>
+ <div class="columns docs"><article class="prose">
+ <h2 id="authors">For report authors</h2>
+ <ol>
+  <li><strong>Choose your dataset.</strong> In the gateway workspace, select a collection or pipeline, run a preview and choose <strong>Open in Looker Studio</strong>. You can also use a connector link from your administrator.</li>
+  <li><strong>Authorize Google access.</strong> Confirm the publisher and application name. The connector needs permission to make external web requests so it can fetch the schema and report rows from your gateway.</li>
+  <li><strong>Enter your credentials.</strong> In the Google connector’s <strong>Path</strong> field, enter the exact HTTPS reporting origin. Paste the reporting key in <strong>Key</strong>. Only enter these details in the connector’s credential form. Your database password stays with your administrator.</li>
+  <li><strong>Connect the data source.</strong> Select an authorized dataset, or choose a permitted collection and enter an optional read-only JSON aggregation. Check the fields, select <strong>Connect</strong> and create a report.</li>
+ </ol>
+ {{if .Connector}}<a class="button green" href="https://lookerstudio.google.com/datasources/create?connectorId={{.Connector}}">Open in Looker Studio {{template "external"}}</a>{{else}}<p class="notice">The gallery listing is in preparation. Use the versioned connector link from your gateway administrator.</p>{{end}}
+ <h2>Example aggregation</h2><p>For an orders collection with a text region and numeric amount, group sales by region. Use the region as the dimension and revenue as the metric.</p>
+ <pre><code>[
+  {"$group": {
+    "_id": "$region",
+    "revenue": {"$sum": "$amount"}
+  }},
+  {"$sort": {"revenue": -1}}
+]</code></pre>
+ <h2 id="admins">For administrators</h2>
+ <p>Install the <a href="https://github.com/Hexcss/mongo-looker-connector/blob/develop/deploy/selfhost/README.md">standalone gateway</a> or use the <a href="https://github.com/Hexcss/mongo-looker-connector/tree/develop/deploy/terraform/production">Google Cloud Terraform deployment</a>. A coding agent can follow the <a href="https://github.com/Hexcss/mongo-looker-connector/blob/develop/docs/agent-install.md">agent guide</a>. The connector is free. Infrastructure and MongoDB services may incur costs.</p>
+ <p>Expose just the reporting service over HTTPS. Configure the private workspace with the matching origin and deployment ID. Add a read-only database user, publish a dataset and issue a key limited to the required fields. Share the key privately.</p>
+ <p>For the shared deployment, <a href="/register">register your reporting hostname</a> and wait for confirmation of publication. No separate publisher account is required.</p>
+ <h2 id="private">Private deployments</h2>
+ <p>To manage the allowed URLs yourself, package and deploy your own copy of the connector. A private deployment can use a provider-owned URL and requires no registration here.</p>
+ <a href="https://github.com/Hexcss/mongo-looker-connector/blob/develop/docs/looker-studio.md" class="textlink">Read the deployment guide {{template "external"}}</a>
+ </article>
+ <aside class="guide"><h2>On this page</h2><nav><a href="#authors">For report authors</a><a href="#admins">For administrators</a><a href="#private">Private deployments</a></nav>
+ <p>Need help with authorization or an existing report?</p><a class="textlink" href="/support">Troubleshooting {{template "arrow"}}</a></aside></div>
+</div>{{end}}

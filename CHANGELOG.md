@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-rc.4 (unreleased)
+
+- Add a [publisher website](https://mongo.hexcss.com/) with setup, support, policy drafts and a DNS registration preview. Host it independently of reporting and administration.
+- Review gateway requests before including them in the [gallery package](docs/connector-review.md). Check DNS again at build time and require fresh credentials for a new registration. Keep direct gateway and private IAM deployments independent.
+- Prepare an external-request-only manifest and a checker for the public website and Apps Script files. Google approval and live enrollment are pending.
+- Test upgrades from RC3 and remove disposable Docker networks between standalone migration tests.
+
 ## [v1.0.0-rc.3](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.3) (prerelease)
 
 - Refresh glibc, curl, the GCC runtime and Kerberos in the standalone MongoDB catalog. Use the [upgrade procedure](deploy/selfhost/README.md#upgrade-and-roll-back) to replace an existing catalog image. The gateway API and Firestore catalog are unchanged.

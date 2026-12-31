@@ -1,0 +1,17 @@
+{{define "body"}}
+<div class="wrap inner">
+ <p class="kicker"><i></i>Support</p><h1>How can we help<span>?</span></h1>
+ <p class="lede">Find the next step for your data source, gateway or registration.</p>
+ <div class="columns docs">
+  <article class="prose">
+  <h2>Common questions</h2>
+  <details open><summary>Where do I get a reporting key?</summary><p>Ask your workspace owner for a scoped key and the reporting URL. Owners can issue or rotate a key under <strong>Access tokens</strong>. Never share it in a ticket or paste it into this website.</p></details>
+  <details><summary>Why was my gateway rejected?</summary><p>Check that the URL matches the reporting origin exactly, with no path after the hostname. Shared connectors only accept gateways included in the deployed version. Verify the <a href="/register">request status</a> or contact the publisher. A private connector has its own allowlist.</p></details>
+  <details><summary>My DNS record hasn’t been detected</summary><p>Some DNS providers append your domain to the record name. Check the full name and TXT value, confirm a public A or AAAA record exists and wait for DNS caches to refresh. Keep the verification tab open or use your request reference.</p></details>
+  <details><summary>How do I disconnect or delete access?</summary><p>Revoke the key in the gateway first. In Looker Studio revoke the connector’s authorization to reset its stored credentials. Remove the app from <a href="https://myaccount.google.com/connections">your Google connections</a> and delete any reports or data sources you no longer need. Contact the publisher for registration removal.</p></details>
+  <details><summary>Why is a chart empty or slow?</summary><p>Check date ranges and filters, then preview the same query in the workspace. Use Explain to see indexes and scanned documents. For a permission error, ask the owner to check granted sources, fields and key expiration.</p></details>
+  </article>
+  <aside class="guide"><h2>Contact support</h2><p>For the shared connector or a privacy request, contact {{.Publisher}}.</p><p>{{template "support" .}}</p><p>Include the time, error message and a redacted request ID. Leave out passwords, tokens, private URLs and report data.</p>
+   <a class="textlink" href="https://github.com/Hexcss/mongo-looker-connector/security/policy">Report a security issue {{template "external"}}</a></aside>
+ </div>
+</div>{{end}}

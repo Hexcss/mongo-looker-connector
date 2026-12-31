@@ -1,0 +1,20 @@
+{{define "body"}}
+<div class="wrap inner legal"><p class="kicker"><i></i>MongoDB Reporting</p><h1>Privacy policy<span>.</span></h1>
+ {{template "notice" .}}
+ <article class="prose">
+ <p>This policy describes the shared MongoDB Reporting connector and its website, operated by {{.Publisher}}. Organizations running their own gateway or connector control their own deployments. Ask your administrator about their policies.</p>
+ {{if not .Effective}}<p>During the preview, the form generates example DNS instructions from the URL you enter. It doesn’t perform DNS verification or save a registration. The sections below describe the proposed service.</p>{{end}}
+ <h2>Data used by the connector</h2>
+ <p>Looker Studio passes the connector your data source configuration, selected fields, filters, date ranges and, if entered, a custom pipeline. Apps Script uses its external-request permission to ask the registered gateway for available sources, schemas and report results over HTTPS. It sends a reporting key only to its matching gateway. Authorization checks can contact other gateways you have authorized using their own keys.</p>
+ <p>The connector stores the reporting origin and key in Apps Script user properties for that Google user. These persist across sessions. The connector does not request access to your Gmail, Drive or contacts. The shared website does not receive report queries, result rows, reporting keys or MongoDB passwords.</p>
+ <p>The gateway queries its configured MongoDB sources and returns selected fields and rows through Apps Script to Looker Studio. Your gateway can temporarily cache results and log request metadata. Google processes configurations, reports and authorization data under its own terms. Report visibility also depends on the sharing and credential settings chosen in Looker Studio.</p>
+ <h2>Registration and support</h2>
+ <p>To register a gateway, we process its public HTTPS origin and a random request reference. We check the public DNS record with our DNS resolver. We keep verified requests and their approval or withdrawal decisions in private storage to maintain the allowlist. Approved hostnames appear in connector deployments. Prior versions and public DNS records can retain a hostname after removal.</p>
+ <p>This site uses no advertising or analytics cookies. Hosting providers may process network addresses, request paths, times and errors for operation and security. Support messages include your contact information and the details you choose to send. Please keep credentials and report content out of messages.</p>
+ <h2>Use, access and retention</h2>
+ <p>We use this information to provide reporting, verify gateways, prevent misuse and respond to support requests. We do not sell Google user data, use it for advertising or train AI models on it. We share it with the providers described above to operate the service, or as required by law. Our use and transfer of information received from Google APIs will comply with the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements.</p>
+ <p>Reporting credentials persist until reset or replaced. Gateway permissions can be revoked independently. We retain registration decisions for the life of the registration and as needed to prevent reinstating withdrawn access. We keep support records for resolution and necessary follow-up. Hosting logs are subject to configured provider retention. Operators of self-hosted gateways decide how long to keep their own data and backups.</p>
+ <h2>Your choices</h2>
+ <p>To stop access, revoke the gateway key, reset connector credentials and remove Google authorization. See <a href="/support">disconnect instructions</a>. Contact {{template "support" .}} to request registration withdrawal, access, correction or deletion of information the publisher controls. We may ask you to verify control of the hostname before making a change.</p>
+ </article>
+</div>{{end}}

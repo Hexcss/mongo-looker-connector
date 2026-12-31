@@ -6,6 +6,8 @@ The [standalone installer](../../deploy/selfhost/README.md) supports verified re
 
 ## Next milestone
 
+**v1.0.0-rc.4 · In development.** The [public preview](https://mongo.hexcss.com/) has separate [Terraform infrastructure](../../deploy/terraform/website/README.md). [Gateway registration](../connector-review.md#register-a-gateway) requires DNS control and a publisher decision. The [gallery packager](../../connector/gallery.py) builds a static allowlist and binds keys to an approval. Policy sign-off, live enrollment, an approved review fixture, a dedicated Apps Script deployment, fresh-account testing and Google's two reviews are pending. Existing installations remain on their chosen connector versions.
+
 **v1.0 · Production acceptance is open.** Use [v1.0.0-rc.3](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.3) for independent testing. The [catalog update](https://github.com/Hexcss/mongo-looker-connector/pull/92) requires a [standalone upgrade](../../deploy/selfhost/README.md#upgrade-and-roll-back). The prerelease notes record the tested build, sandbox results and promotion PRs. Keep each profile's [acceptance evidence](acceptance.md) separate. [Public gallery approval](../connector-review.md) is a separate process.
 
 | Required evidence | Current status |

@@ -1,0 +1,41 @@
+{{define "body"}}
+<div class="wrap inner">
+ <p class="kicker"><i></i>For gateway administrators</p>
+ <h1>Register a gateway<span>.</span></h1>
+ <p class="lede">Verify control of a reporting hostname and request inclusion in the shared Looker Studio connector.</p>
+ <div class="columns">
+  <div class="panel">
+   <div class="tabs"><button class="tab" id="start" aria-pressed="true">New registration</button><button class="tab" id="resume" aria-pressed="false" {{if not .Effective}}hidden{{end}}>Check request</button></div>
+   {{if not .Effective}}<p class="notice">Preview only. You can try the steps with a sample hostname. Live requests and DNS checks are disabled.</p>{{end}}
+   <form id="request">
+    <label for="origin">Reporting gateway URL</label>
+    <input required type="url" autocomplete="off" autocapitalize="off" spellcheck="false" id="origin" placeholder="https://reports.company.com" maxlength="256" aria-describedby="hint">
+    <small id="hint">Use only the public HTTPS origin. Keep keys, database URLs and admin addresses private.</small>
+    <div id="lookup" hidden>
+      <label for="reference">Request reference</label>
+      <input id="reference" maxlength="32" pattern="[0-9a-f]{32}" autocomplete="off" spellcheck="false" autocapitalize="off">
+      <small>If your record hasn’t been verified yet, you’ll see the DNS instructions again.</small>
+    </div>
+    <div hidden id="instructions">
+     <h2>Verify your domain</h2>
+     <p id="proof-hint">Add this TXT record with your DNS provider. Keep the record in place while your gateway is registered.</p>
+     <label for="dns-name">Record name</label><div class="copy"><input readonly id="dns-name"><button type="button" aria-label="Copy record name" data-copy="dns-name"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
+     <label for="dns-value">TXT value</label><div class="copy"><textarea readonly id="dns-value" rows="3"></textarea><button type="button" aria-label="Copy TXT value" data-copy="dns-value"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
+     <label for="ref">Request reference</label><div class="copy"><input readonly id="ref"><button type="button" aria-label="Copy request reference" data-copy="ref"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg></button></div>
+     <small>Save this reference to check your request later.</small>
+     <label class="agree" id="consent"><input type="checkbox" id="confirm"><span>I control this hostname and understand that approved origins appear in the connector. I’ve read the <a href="/privacy">privacy policy</a> and <a href="/terms">terms of use</a>.</span></label>
+    </div>
+    <p id="error" role="alert"></p>
+    <p id="result" role="status"></p>
+    <div class="actions"><button type="submit" class="button green" id="submit" disabled>Generate DNS record</button><button type="button" class="textlink" id="edit" hidden>Start over</button></div>
+    <noscript>Enable JavaScript to generate a DNS record or check an existing request.</noscript>
+   </form>
+  </div>
+  <aside class="guide"><h2>Before you begin</h2>
+   <ol><li><strong>Use a domain you manage.</strong> You’ll need permission to add a TXT record. For a provider-owned hostname, connect a custom domain or use a <a href="/setup#private">private deployment</a>.</li>
+   <li><strong>Expose only reporting.</strong> Your administration console and database should stay private. The publisher checks DNS and never needs your key.</li>
+   <li><strong>Wait for publication.</strong> After verification, the publisher reviews the request and updates the connector. Approval alone doesn’t activate the new URL.</li></ol>
+   <a class="textlink" href="/support">Get help {{template "arrow"}}</a>
+  </aside>
+ </div>
+</div>{{end}}

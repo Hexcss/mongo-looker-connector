@@ -1,5 +1,7 @@
 # Google Cloud sandbox
 
+Deploy the public website and registration service from the independent [publisher root](website/README.md). The sandbox gateway has no dependency on this website.
+
 This guide deploys the fixture databases and workspace. To sign in to an existing installation, use the [sandbox launcher](../sandbox/README.md). For an installation independent of the sandbox, use the [production Terraform root](production/README.md).
 
 The sandbox runs the gateway as an IAM-authenticated Cloud Run service in `europe-west1`. Its service account reads two dedicated Firestore Enterprise databases through their MongoDB-compatible endpoints. The `demo` connection exposes orders, shipping zones and benchmark collections in `mlc-sandbox`. The `sales-lab` connection joins sales records to `mlc-reference.regions`.

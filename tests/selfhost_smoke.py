@@ -3,6 +3,7 @@
 import argparse
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
+import errno
 import hashlib
 from http import client, cookies
 import json
@@ -27,7 +28,7 @@ SELFHOST = ROOT / 'deploy/selfhost'
 CURRENT = (ROOT / 'VERSION').read_text().strip()
 PREVIOUS = '0.16.1'
 SPLIT_PREVIOUS = '0.17.0'
-RC_PREVIOUS = '1.0.0-rc.2'
+RC_PREVIOUS = '1.0.0-rc.3'
 MONGO = (ROOT / 'tests/local/Dockerfile').read_text().split()[1]
 OWNER = 'owner@example.invalid'
 HANDOFF = {'MLC_LOOKER_CONNECTOR_ID': 'fixture-connector', 'MLC_LOOKER_GATEWAY_ORIGIN': 'https://reports.example.invalid'}
@@ -114,16 +115,27 @@ def request(port, method, path, body=None, expected=200, cache=None, **headers):
         conn.close()
 
 
+def reserve_listener(reservations):
+    # Keep Docker listeners out of the runner's ephemeral client port range.
+    probe = reservations.enter_context(socket.socket())
+    for _ in range(100):
+        try:
+            probe.bind(('127.0.0.1', 20000 + secrets.randbelow(10000)))
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+        else:
+            return probe.getsockname()[1]
+    raise RuntimeError('No free loopback port for the standalone fixture.')
+
+
 class Installation:
     def __init__(self, state, cleanup):
         self.state = state
         self.project = 'mlc-' + hashlib.sha256(os.fsencode(state)).hexdigest()[:12]
-        with socket.socket() as gateway, socket.socket() as console, socket.socket() as reporting:
-            gateway.bind(('127.0.0.1', 0))
-            console.bind(('127.0.0.1', 0))
-            reporting.bind(('127.0.0.1', 0))
-            self.reporting = reporting.getsockname()[1]
-            self.gateway, self.console = gateway.getsockname()[1], console.getsockname()[1]
+        # Source and recovery stacks are both allocated before either one starts.
+        self.reservations = cleanup.enter_context(ExitStack())
+        self.gateway, self.console, self.reporting = (reserve_listener(self.reservations) for _ in range(3))
         self.ports = ['--gateway-port', str(self.gateway), '--console-port', str(self.console),
                       '--reporting-port', str(self.reporting)]
         self.installer = SELFHOST
@@ -139,6 +151,7 @@ class Installation:
     def run(self, action, *options, fail=False, **settings):
         env = {k: v for k, v in os.environ.items() if not k.startswith(('MLC_', 'COMPOSE_'))}
         cmd = [sys.executable, '-B', self.installer / 'init.py', action, '--state-dir', self.state, *options]
+        self.reservations.close()
         result = subprocess.run(cmd, env={**env, **settings}, capture_output=True, timeout=180, text=True)
         # Never include secret files or raw command output in CI logs, even for an expected failure.
         for name in ('initial-owner-password', 'recovery-password', 'control-password', 'root-password', 'encryption-key'):
@@ -152,6 +165,13 @@ class Installation:
                                 r'archive creation|database restart|service restart)\.$', result.stderr, re.MULTILINE)
             if phases:
                 stage += ', failed during ' + ', '.join(phases)
+            for pattern, reason in ((r'address already in use|port is already allocated', 'port conflict'),
+                                    (r'no space left on device', 'out of disk space'),
+                                    (r'address pools have been fully subnetted', 'network pool exhausted'),
+                                    (r'The service did not become ready', 'readiness timeout')):
+                if re.search(pattern, result.stderr, re.IGNORECASE):
+                    stage += ', ' + reason
+                    break
             raise RuntimeError(f'{self.state.name}: installer {action} exited {result.returncode} '
                                f'(expected failure: {fail}, last service: {stage})')
 
@@ -379,10 +399,11 @@ def upgrade_and_rollback(legacy, previous, archive, source, copy, patched_image)
     legacy.verify(previous)
     old_installer = legacy.installer != SELFHOST
     migration = legacy.combined and old_installer
+    recipe = Path('security/catalog.Dockerfile')
+    replace_catalog = migration or (legacy.installer.parent / recipe).read_bytes() != (SELFHOST.parent / recipe).read_bytes()
     legacy.installer = SELFHOST
     if old_installer:
-        # RC2 and v0.17.0 used the same mongod patch as RC3 with older OS libraries.
-        assert legacy.catalog_image() != patched_image
+        assert (legacy.catalog_image() != patched_image) == replace_catalog
         server = 'db version v7.0.25' if migration else 'db version v7.0.50'
         assert json.loads((private / 'snapshot.json').read_text())['server'] == server
         copy.run('restore', '--backup', backup, '--state-backup', private, *copy.ports, '--archive', archive)
@@ -418,14 +439,14 @@ os.execv(os.environ['REAL_DOCKER'], sys.argv)
     legacy.run('up', fail=True)
     assert docker('inspect', '--format', '{{.Image}}', legacy.service('gateway')) == new
     assert legacy.catalog_image() == patched_image
-    if old_installer:
+    if replace_catalog:
         # Replacing the catalog stops both proxies. The shim starts the gateway alone.
         assert not docker('ps', '-q', '--filter', 'label=com.docker.compose.project=' + legacy.project,
                           '--filter', 'label=com.docker.compose.service=console')
         assert_closed(legacy.console)
     else:
         assert docker('inspect', '--format', '{{.Image}}', legacy.service('console')) == old
-    if old_installer or legacy.combined:
+    if replace_catalog or legacy.combined:
         assert_closed(legacy.reporting)
     else:
         assert docker('inspect', '--format', '{{.Image}}', legacy.service('reporting')) == old
