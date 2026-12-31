@@ -154,6 +154,7 @@ jobs:
           terraform -chdir=deploy/terraform/modules/operations test -no-color
           terraform -chdir=deploy/terraform/rehearsal test -test-directory=plan-tests -no-color
           terraform -chdir=deploy/terraform/website test -test-directory=plan-tests -no-color
+          terraform -chdir=deploy/terraform/review-host test -test-directory=plan-tests -no-color
           terraform -chdir=deploy/terraform/production test -test-directory=plan-tests -no-color
           python3 -B -m unittest discover -s deploy/terraform/production -p '*_test.py'
       - name: Verify the loopback console launcher
