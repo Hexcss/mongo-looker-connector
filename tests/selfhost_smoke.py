@@ -486,13 +486,20 @@ def main():
         for previous, archive, installer in releases:
             directory = root / previous
             directory.mkdir()
-            legacy = Installation(directory / 'legacy', cleanup)
-            if installer:
-                legacy.installer = installer.resolve()
-            legacy.install(archive, source, cert, uri, version=previous)
-            legacy.verify(previous)
-            upgrade_and_rollback(legacy, previous, args.candidate, source, Installation(directory / 'copy', cleanup),
-                                 patched_image)
+            with ExitStack() as migration:
+                legacy = Installation(directory / 'legacy', migration)
+                copy = Installation(directory / 'copy', migration)
+                # Stop the source first, even on failure. An attached source prevents
+                # Compose from removing the network when it tears down the stack.
+                db, ca, address = fixture(directory / 'fixture', migration)
+                if installer:
+                    legacy.installer = installer.resolve()
+                legacy.install(archive, db, ca, address, version=previous)
+                legacy.verify(previous)
+                upgrade_and_rollback(legacy, previous, args.candidate, db, copy, patched_image)
+            for stack in (legacy, copy):
+                assert not docker('network', 'ls', '-q', '--filter', 'label=com.docker.compose.project=' + stack.project), \
+                    f'v{previous} left a migration network behind'
 
 
 if __name__ == '__main__':
