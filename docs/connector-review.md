@@ -62,7 +62,9 @@ Consult [Apps Script OAuth client verification](https://developers.google.com/ap
 
 ### Data access submission draft
 
-Use the [Verification Center](https://console.cloud.google.com/auth/verification) for the dedicated connector project. The installed gallery manifest requests only the scope above. The private IAM package is a different deployment. Google requires [published branding](https://support.google.com/cloud/answer/15549049?hl=en) before the data access form becomes available.
+Use the [Verification Center](https://console.cloud.google.com/auth/verification) for the dedicated connector project. The installed gallery manifest requests only the scope above. The private IAM package is a different deployment. The [verified branding](https://support.google.com/cloud/answer/15549049?hl=en) is live. Data access review has not been submitted.
+
+Choose **Prepare for verification** and edit the data access section. The current form requires a YouTube URL before it will save the justification. Keep the text below available outside the browser. The justification and additional information fields each allow 1,000 characters.
 
 **Scope justification**
 
@@ -83,9 +85,10 @@ Provide the [setup guide](https://mongo.hexcss.com/setup), [privacy policy](http
 - [x] Give the designated tester Viewer access to the restricted script. Test first-use consent, a versioned `Test` deployment, credential replacement and [filtered charts in Data Studio](#data-studio-test).
 - [x] On January 1, 2027, the publisher approved [changing the external OAuth audience](https://support.google.com/cloud/answer/13461325?hl=en) from **Testing** to **In production**. Google Auth Platform confirmed the change. Script sharing remains restricted. The gallery application has not been submitted.
 - [x] Check the saved brand and contact details, public pages, logo and the registered gateway. A fresh gallery build matched all three version 2 file checksums and retained the single external-request scope.
-- [ ] Start [brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification) with publisher approval. Check any domain or branding findings. After approval, choose **Publish branding** within seven days. The production audience alone does not display the new brand.
+- [x] On January 1, 2027, Google completed [brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification). The publisher authorized publication. Google Auth Platform confirmed that users see the verified brand and enabled **Prepare for verification**.
+- [x] Record an English walkthrough of the registered gateway, scoped dataset, schema refresh, report results, applied filters and revocation. Verify that the refreshed report matches the expected totals and that revocation returns HTTP 401 and prompts for new credentials.
 - [ ] Confirm production HTTPS hosting and repeat first-use consent in a clean browser profile with a tester who has no existing grant. The [sandbox review hostname](../deploy/terraform/review-host/README.md) serves synthetic tests. Keep the [Production deployment](https://developers.google.com/data-studio/connector/deploy) separate from `Test`.
-- [ ] Record the [reviewer walkthrough](#reviewer-walkthrough). Open **Prepare for verification** in Verification Center. Check the single sensitive scope and enter the [draft](#data-access-submission-draft) with the video link.
+- [ ] Complete the [reviewer walkthrough](#reviewer-walkthrough) with first-use Google consent. With publisher approval, upload the video to YouTube and check reviewer access. Save the [draft](#data-access-submission-draft) with the video link.
 - [ ] Review the scope justification, video and access instructions with the publisher before submission. Track Google's decision and retest on a fresh account after approval.
 
 ### Gallery sandbox check
@@ -121,10 +124,10 @@ The result row counts refer to the gateway response before grouping. The viewer 
 
 ### Reviewer walkthrough
 
-Follow [Google's demo video requirements](https://support.google.com/cloud/answer/13804565?hl=en). Record only synthetic data. Keep keys, account details and private links out of the recording.
+Follow [Google's demo video requirements](https://support.google.com/cloud/answer/13804565?hl=en). Record only synthetic data. Keep keys, account details and private links out of the recording. The January 1 draft starts with an existing Google grant. Revoking a gateway key prompts for a replacement key but leaves Google consent intact.
 
 1. Show the public website, privacy and support pages, app name, logo and matching OAuth client. Use a fresh tester session with consent in English.
-2. Open the deployment under review. Show the complete Google consent flow and requested permission. Explain that Apps Script needs HTTPS access to validate the key, discover authorized fields and retrieve chart data. No Google account token is sent to MongoDB.
+2. Open the restricted deployment under review. Show the complete Google consent flow, including the unverified-app warning when displayed and the permission to connect to an external service. Explain that Apps Script needs HTTPS access to validate the key, discover authorized fields and retrieve chart data. No Google account token is sent to MongoDB.
 3. Show the gateway and key form. Mask the entire credential entry. Select the permitted dataset, show the six fields and demonstrate both chart selections above. Explain why the reporting key cannot access other fields.
 4. Demonstrate an invalid origin, a denied field, revocation, credential reset and removal instructions. Check the finished recording for secrets and verify reviewer access to the video. Provide any temporary review credentials separately through an approved private channel and revoke them after review.
 
