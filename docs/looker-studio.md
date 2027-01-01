@@ -26,8 +26,14 @@ Deploy the three generated files as a versioned Community Connector. Set the res
 ## Sign in with a reporting token
 
 1. Ask your gateway administrator for the connector link and a reporting token for the data you need. Administrators issue these under **Access tokens** in the [administration console](administration.md).
-2. Open the connector link and authorize the Google account your organization uses for reporting.
+2. Open the connector link and authorize the Google account your organization uses for reporting. If you have several accounts, use a [single-account session](#google-consent-popup).
 3. Paste the reporting token into **Key** (**Clave** in Spanish) and submit. On the setup screen, select a published dataset or a MongoDB connection.
+
+## Google consent popup
+
+[Apps Script does not support multiple signed-in accounts](https://developers.google.com/apps-script/guides/support/troubleshooting#issues-multiple). Open the original connector link in a fresh private window and sign in only with the reporting account. Use the link from your administrator or **Copy connector link** when the shared connector is listed. For a saved dataset, choose **Open in Looker Studio** once in **Datasets**, then copy the link from the same workspace control to retain your selection.
+
+If Google says it cannot open the file after **Continue**, close just the popup. Check the account and authorization status in the original data source. **Authorized** means Google granted access. Continue with the connector's credentials there. If **Authorize** remains, retry from the original link in a single-account session. Never copy or share the popup address.
 
 ## Replace a shared key
 

@@ -43,6 +43,26 @@ if ($('region')) {
   updateReport();
 }
 
+if ($('connector')) {
+  $('connector-url').value = $('connector').href;
+  $('copy-connector').hidden = false;
+}
+
+for (const button of document.querySelectorAll('[data-copy]')) {
+  button.onclick = async () => {
+    const field = $(button.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(field.value);
+      $('result').textContent = 'Copied ' + field.labels[0].textContent.toLowerCase() + '.';
+    } catch {
+      field.hidden = false;
+      field.focus();
+      field.select();
+      $('result').textContent = 'Copy the selected text with your keyboard.';
+    }
+  };
+}
+
 if ($('request')) {
   const form = $('request');
   const preview = document.body.dataset.stage === 'preview';
@@ -65,18 +85,6 @@ if ($('request')) {
   reset('prepare');
   for (const id of ['start', 'edit', 'resume']) {
     $(id).onclick = () => {reset(id === 'resume' ? 'status' : 'prepare'); $('origin').focus();};
-  }
-  for (const button of form.querySelectorAll('[data-copy]')) {
-    button.onclick = async () => {
-      const field = $(button.dataset.copy);
-      try {
-        await navigator.clipboard.writeText(field.value);
-        $('result').textContent = 'Copied ' + field.labels[0].textContent.toLowerCase() + '.';
-      } catch {
-        field.select();
-        $('result').textContent = 'Copy the selected text with your keyboard.';
-      }
-    };
   }
   form.onsubmit = async event => {
     event.preventDefault();

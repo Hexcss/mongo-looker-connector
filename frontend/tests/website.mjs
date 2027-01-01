@@ -9,7 +9,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 const require = createRequire(import.meta.url);
 const port = '18094';
 const base = 'http://127.0.0.1:' + port;
-const server = spawn(process.argv[2], [], {env:{PORT:port}, stdio:'inherit'});
+const server = spawn(process.argv[2], [], {env:{PORT:port,SITE_CONNECTOR_ID:'Example-deployment_001'}, stdio:'inherit'});
 try {
   for (let attempt=0;attempt<80;attempt++) {
     if (server.exitCode !== null) throw Error('Could not start preview');
@@ -35,6 +35,24 @@ try {
       assert.equal(disabled,true,'wait for registration handler before allowing submission');
       assert.equal(await page.inputValue('#origin'),'https://reports.company.com');
       assert.equal(await page.isEnabled('#submit'),true);
+      // Copy the original connector link for another browser profile, even if the
+      // user arrived at setup with an account selector or a stale callback query.
+      await page.goto(base+'/setup?authuser=1&code=stale');
+      const cleanLink = 'https://lookerstudio.google.com/datasources/create?connectorId=Example-deployment_001';
+      assert.equal(await page.getByRole('link',{name:'Open in Looker Studio'}).getAttribute('href'),cleanLink);
+      const copy = page.getByRole('button',{name:'Copy connector link'});
+      assert.ok(await copy.isVisible(),'offer a private-window handoff before opening Google');
+      await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{value:{
+        async writeText(link) { window.copiedLink = link; }
+      }, configurable:true}));
+      await copy.click();
+      assert.equal(await page.evaluate(() => window.copiedLink),cleanLink);
+      await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{value:undefined}));
+      await copy.click();
+      const manualLink = page.getByRole('textbox',{name:'Connector link'});
+      assert.equal(await manualLink.evaluate(field => field.value.slice(field.selectionStart,field.selectionEnd)),cleanLink);
+      await page.click('a[href="/support#google-consent"]');
+      assert.ok(await page.locator('#google-consent').isVisible(),'show recovery steps at the support link');
       for (const width of [1440,390,320,960]) {
         await page.setViewportSize({width,height:940});
         for (const slug of ['','register','setup','support','privacy','terms']) {
@@ -69,7 +87,7 @@ try {
         assert.equal(await page.inputValue('#origin'),'');
       }
       assert.deepEqual(errors,[]);
-      console.log(engine.name(), 'registration, chart, six routes, accessibility and four viewport checks passed');
+      console.log(engine.name(), 'connector link, consent help, registration, chart, six routes, accessibility and four viewport checks passed');
     } finally {await browser.close();}
   }
 } finally {

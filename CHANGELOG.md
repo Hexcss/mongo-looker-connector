@@ -9,6 +9,7 @@
 - Provision a [dedicated Google Cloud project](deploy/terraform/connector/README.md) for the gallery connector and verify the packaged Apps Script against the registered sandbox gateway with a short-lived sales key.
 - Let publishers [delegate project access management](deploy/terraform/connector/README.md#delegate-project-access-management) through Terraform while preserving existing grants and deployments.
 - Answer Data Studio's debug permission check explicitly. Reporting users continue to see actionable errors without stack traces.
+- Add a copyable link for private-window setup when the shared connector is listed and explain [how to resume after a Google consent popup error](docs/looker-studio.md#google-consent-popup).
 - Test upgrades from RC3 and remove disposable Docker networks between standalone migration tests.
 
 ## [v1.0.0-rc.3](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.3) (prerelease)

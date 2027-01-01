@@ -113,7 +113,7 @@ The packaged connector and gateway agreed on all rows. The scoped key exposed si
 
 On January 1, 2027, a new external tester completed first-use onboarding and Google consent for the restricted `Test` deployment. The consent popup ended on an Apps Script file-open error. Reloading the original data source showed authorization had succeeded. The tester entered a dataset-scoped key and created a private report.
 
-After brand publication, the tester's previous MongoDB Reporting grant was removed with permission. The English consent screen requested only **Connect to an external service**. The popup showed the same file-open error after **Continue**. Closing it revealed **Authorized** and the separate gateway credential form. Both remained visible after reloading the source. The cause is unknown. A callback without an error in a single-account profile remains unverified.
+After brand publication, the tester's previous MongoDB Reporting grant was removed with permission. The English consent screen requested only **Connect to an external service**. The popup showed the same file-open error after **Continue**. Closing it revealed **Authorized** and the separate gateway credential form. Both remained visible after reloading the source. That browser had two signed-in Google accounts and the launch selected the second. [Google documents a multi-account limitation](https://developers.google.com/apps-script/guides/support/troubleshooting#issues-multiple). A clean [single-account retest](#single-account-consent-check) remains pending.
 
 Version 1 rendered both charts. Its execution list showed a failed call to the optional [debug hook](https://developers.google.com/data-studio/connector/debug). [Version 2 source](https://github.com/Hexcss/mongo-looker-connector/commit/ca14bfe) returns `false` explicitly. The immutable script files matched the reviewed build after normalizing the manifest's final newline. The existing report requested credentials again after revocation. With a replacement key, a manual refresh retrieved the same totals. Both `isAdminUser` and `getSchema` completed and Data Studio reported no field changes.
 
@@ -125,6 +125,13 @@ To reproduce the two tables, select the published `november-sales-overview` data
 | North, web, November 1–15 | 15 | 408 | €62,215.17 |
 
 The result row counts refer to the gateway response before grouping. The viewer and downloaded PDF matched all three channel totals and the filtered total. The last temporary key was revoked and the gateway returned HTTP 401. Live refresh requires a new key. The test covered one Google viewer while the app was in **Testing**.
+
+### Single-account consent check
+
+1. Use a fresh private session with only the designated Google tester signed in. Verify the account list. With permission, remove only that account's existing **MongoDB Reporting** grant in [Google Connections](https://myaccount.google.com/connections).
+2. Open the restricted versioned deployment's original data source creation URL with only `connectorId`. Avoid account selectors and links from the consent popup. A source already showing **Authorized** does not exercise fresh consent.
+3. Confirm the application and publisher. Choose **Authorize** and check for **Connect to an external service** as the only requested permission. Stop for unexpected scopes.
+4. After **Continue**, record separately whether the popup closed without an error and whether Studio showed **Authorized**, **Path** and **Key** without intervention. Only both together pass this check. A successful grant after manual recovery still leaves the popup issue open. No reporting key or chart refresh is needed. Keep account identifiers and callback URLs out of the evidence.
 
 ### Reviewer walkthrough
 
