@@ -6,6 +6,7 @@
 - Add an isolated Terraform root for the sandbox reporting hostname and support an explicit gcloud operator when reviewing and packaging registrations.
 - Review gateway requests before including them in the [gallery package](docs/connector-review.md). Check DNS again at build time and require fresh credentials for a new registration. Keep direct gateway and private IAM deployments independent.
 - Prepare an external-request-only manifest and a checker for the public website and Apps Script files. Google approval is pending.
+- Provision a [dedicated Google Cloud project](deploy/terraform/connector/README.md) for the gallery connector and verify the packaged Apps Script against the registered sandbox gateway with a short-lived sales key.
 - Test upgrades from RC3 and remove disposable Docker networks between standalone migration tests.
 
 ## [v1.0.0-rc.3](https://github.com/Hexcss/mongo-looker-connector/releases/tag/v1.0.0-rc.3) (prerelease)

@@ -1,6 +1,6 @@
 # Google Cloud sandbox
 
-Deploy the public website and registration service from the independent [publisher root](website/README.md). An optional [review hostname](review-host/README.md) gives the sandbox reporting proxy a DNS name the publisher controls. The sandbox gateway has no dependency on this website.
+Deploy the public website and registration service from the independent [publisher root](website/README.md). An optional [review hostname](review-host/README.md) gives the sandbox reporting proxy a DNS name the publisher controls. The [gallery connector project](connector/README.md) isolates the publisher's OAuth setup. The sandbox gateway has no dependency on these publisher resources.
 
 This guide deploys the fixture databases and workspace. To sign in to an existing installation, use the [sandbox launcher](../sandbox/README.md). For an installation independent of the sandbox, use the [production Terraform root](production/README.md).
 

@@ -67,10 +67,33 @@ Consult [Apps Script OAuth client verification](https://developers.google.com/ap
 ### Publisher actions
 
 - [x] Publisher approved the policy and terms. Verified the effective date, public contact, unauthenticated pages, DNS verification and pending status on the live site.
+- [x] Deploy a [dedicated standard project](../deploy/terraform/connector/README.md), verify the publisher's project and Search Console access, and save the separate Apps Script project with its manifest visible. Compare the saved files with the reviewed package.
+- [x] Run the [gallery sandbox check](#gallery-sandbox-check) against the approved reporting hostname. Use a short-lived synthetic dataset key.
 - [ ] Confirm developer notification recipients and the production HTTPS frontend before submission. The [sandbox review hostname](../deploy/terraform/review-host/README.md) is for synthetic tests.
-- [ ] Confirm the domain owner's Search Console access and their owner or editor access to the script. Select an editable **standard** Google Cloud project for the public connector. Associate a **separate** Apps Script project with its project number. Do not repoint the sandbox scripts. Set the branding, contacts, audience and exact scope above. Do not add the private connector's IAM scope.
-- [ ] Prepare an isolated approved reporting hostname, a small synthetic dataset, short-lived test keys and an authorized fresh Google test account. Use the gallery package from this checkout. Deploy a fixed version named `Production` only when feature complete. Enable manifest visibility. Compare the downloaded files with the reviewed build.
+- [ ] Complete Google's policy acknowledgement, configure the brand, contacts, test audience and single scope above, and associate only the new script with the standard project. Confirm that Google Auth Platform accepts the domain. Do not add the private connector's IAM scope.
+- [ ] Deploy a fixed version for testing. Compare the version's exported files with the reviewed build. Grant only the designated Google tester access, complete first-use onboarding, test consent and render a filtered chart in Data Studio. Create the `Production` deployment only when feature complete.
 - [ ] Record the consent walkthrough below and provide review access as requested by Google. Submit through Google Auth Platform's Verification Center. Retest on a fresh account after approval and confirm there is no unverified-app warning.
+
+### Gallery sandbox check
+
+Use the [review hostname](../deploy/terraform/review-host/README.md) and existing [November sales fixture](setup-check.md). Set the sandbox `PROJECT_ID`, `OPERATOR_ACCOUNT` and `TF_VAR_region`. Run from the repository root with Python, Node and the Google Cloud CLI. Use the trusted build directory or a private copy of the three exported files.
+
+```sh
+export TF_VAR_reporting_hostname=reports.example.org
+python3 -B deploy/sandbox/gallery_smoke.py \
+  --site-origin https://mongo.hexcss.com --package "$NEW_PRIVATE_OUTPUT"
+```
+
+The check validates the files and live site, then checks the exact API allowlist and Cloud Run domain mapping before issuing a ten-minute key. Node runs the packaged Apps Script entry points with local substitutes for Google services and live HTTPS requests to the reporting proxy. It checks an invalid gateway path, Spanish configuration, field grants, every sales row, filter pushdown and credential reset. The gateway key is revoked on exit and the successful run checks for HTTP 401. Test Google consent, data source creation and chart rendering separately in a browser.
+
+**January 1, 2027 verification.** The publisher owns the standard project, billing is disabled, the Apps Script API is enabled and the Terraform plan showed no drift. Search Console reported delegated ownership of `hexcss.com`. It did not find a separate direct-verification TXT token for the account. The [two types of owner](https://support.google.com/webmasters/answer/7687615) have the same Search Console permissions. Check [brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification) in the OAuth project before submission.
+
+The three reloaded editor files matched the gallery build from [73a2630](https://github.com/Hexcss/mongo-looker-connector/commit/73a2630). The script and gateway tests agreed on all rows. The scoped key exposed six fields, denied `_id` and failed after revocation. The fresh account reached the Data Studio onboarding form. Connector consent and a rendered chart remain unverified.
+
+| Synthetic sales selection | Result rows | Orders | Revenue |
+| --- | ---: | ---: | ---: |
+| November 2026 | 360 | 10,000 | €1,524,015.36 |
+| North, web, November 1–15 | 15 | 408 | €62,215.17 |
 
 ### Reviewer walkthrough
 
