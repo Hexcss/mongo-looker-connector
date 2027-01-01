@@ -90,10 +90,11 @@ Provide the [setup guide](https://mongo.hexcss.com/setup), [privacy policy](http
 - [x] Record [Google consent in English](#reviewer-walkthrough) after removing only the test account's connector grant. Check the warning, permission details and restored **Authorized** status in Data Studio.
 - [x] Repeat [fresh consent with one Google account](#single-account-consent-check). Confirm the popup closes automatically and the original source shows the gateway credential form without a reload.
 - [x] Record the [single-account walkthrough](#reviewer-walkthrough) in English. Verify the tester's identity is masked and the reporting key stays off camera.
+- [x] The publisher approved the full 2:24 walkthrough on January 1, 2027. Submission is conditional on Google accepting Drive for the initial review.
 - [ ] Confirm production HTTPS hosting. The [sandbox review hostname](../deploy/terraform/review-host/README.md) serves synthetic tests. Keep the [Production deployment](https://developers.google.com/data-studio/connector/deploy) separate from `Test`.
 - [x] Ask Google whether an initial submission can use a Drive link. Verification Center acknowledged the question through its feedback form on January 1, 2027. This did not open a support case or submit the application.
 - [ ] Confirm an accepted video delivery method. [Google's demo instructions](https://support.google.com/cloud/answer/13804565?hl=en) mention Drive for replies to reviewers. The initial form still requires a YouTube URL. Check reviewer access before saving the [draft](#data-access-submission-draft) with the video link.
-- [ ] Review the scope justification, video and access instructions with the publisher before submission. Track Google's decision and retest on a fresh account after approval.
+- [ ] Confirm the scope justification and access instructions match the deployment before submission. Track Google's decision and retest on a fresh account after approval.
 
 ### Gallery sandbox check
 
@@ -143,7 +144,7 @@ The test ended at the credential form. No reporting key was submitted. The same 
 
 The January 1 review cut runs **2 minutes 24 seconds**. The new recording starts Google consent at 00:18, shows the full English form at 00:48 and returns to **Authorized** at 01:00 without a reload. The public gateway URL is visible. The tester's identity is masked and key entry is omitted. The dataset, schema, charts and key revocation use the same tester's earlier sandbox footage.
 
-The local export check decoded all 3,450 frames, verified the masks and checked the six chapters and 41 English subtitle cues. A separate 49-second excerpt covers consent. Both videos remain private for publisher review. Neither has been uploaded or submitted.
+The local export check decoded all 3,450 frames, verified the masks and checked the six chapters and 41 English subtitle cues. The full walkthrough is the approved submission video. A separate 49-second excerpt covers consent. Both files remain private and local.
 
 Follow [Google's demo video requirements](https://support.google.com/cloud/answer/13804565?hl=en). Record only synthetic data. Keep credentials, account identifiers and private links out of the recording.
 
