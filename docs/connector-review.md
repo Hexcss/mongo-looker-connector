@@ -89,6 +89,7 @@ Provide the [setup guide](https://mongo.hexcss.com/setup), [privacy policy](http
 - [x] Record an English walkthrough of the registered gateway, scoped dataset, schema refresh, report results, applied filters and revocation. Verify that the refreshed report matches the expected totals and that revocation returns HTTP 401 and prompts for new credentials.
 - [x] Record [Google consent in English](#reviewer-walkthrough) after removing only the test account's connector grant. Check the warning, permission details and restored **Authorized** status in Data Studio.
 - [x] Repeat [fresh consent with one Google account](#single-account-consent-check). Confirm the popup closes automatically and the original source shows the gateway credential form without a reload.
+- [x] Record the [single-account walkthrough](#reviewer-walkthrough) in English. Verify the tester's identity is masked and the reporting key stays off camera.
 - [ ] Confirm production HTTPS hosting. The [sandbox review hostname](../deploy/terraform/review-host/README.md) serves synthetic tests. Keep the [Production deployment](https://developers.google.com/data-studio/connector/deploy) separate from `Test`.
 - [x] Ask Google whether an initial submission can use a Drive link. Verification Center acknowledged the question through its feedback form on January 1, 2027. This did not open a support case or submit the application.
 - [ ] Confirm an accepted video delivery method. [Google's demo instructions](https://support.google.com/cloud/answer/13804565?hl=en) mention Drive for replies to reviewers. The initial form still requires a YouTube URL. Check reviewer access before saving the [draft](#data-access-submission-draft) with the video link.
@@ -131,7 +132,7 @@ The result row counts refer to the gateway response before grouping. The viewer 
 
 **Passed January 1, 2027 at 12:38 UTC.** After signing out both accounts, only the tester signed back in. Google showed the publisher as signed out and confirmed removal of the tester's MongoDB Reporting grant. The restricted `Test` link contained only `connectorId`. Data Studio first showed **Autorizar**. Google displayed the unverified-app warning and requested only **Connect to an external service**. After **Continue**, the popup closed automatically without the file-open error. The original source showed **Autorizado**, **Ruta** and **Clave** without a reload.
 
-The test ended at the credential form. No reporting key was submitted. The same deployment worked with one signed-in account and no account selector. This run changed both conditions, so it cannot isolate the cause of the earlier failure. The existing video shows the earlier two-account run.
+The test ended at the credential form. No reporting key was submitted. The same deployment worked with one signed-in account and no account selector. This run changed both conditions, so it cannot isolate the cause of the earlier failure. A second fresh grant in English reproduced the automatic return on camera.
 
 1. Use a fresh private session or sign out of all Google accounts and sign back in only as the designated tester. Verify the account list. With permission, remove only that account's existing **MongoDB Reporting** grant in [Google Connections](https://myaccount.google.com/connections).
 2. Open the restricted versioned deployment's original data source creation URL with only `connectorId`. Avoid account selectors and links from the consent popup. A source already showing **Authorized** does not exercise fresh consent.
@@ -140,7 +141,11 @@ The test ended at the credential form. No reporting key was submitted. The same 
 
 ### Reviewer walkthrough
 
-Follow [Google's demo video requirements](https://support.google.com/cloud/answer/13804565?hl=en). Record only synthetic data. Keep keys, account details and private links out of the recording. The January 1 local video includes the English consent flow, explains the popup error and shows the restored grant. The report sequence uses the earlier sandbox recording. Revoking a gateway key prompts for a replacement key but leaves Google consent intact.
+The January 1 review cut runs **2 minutes 24 seconds**. The new recording starts Google consent at 00:18, shows the full English form at 00:48 and returns to **Authorized** at 01:00 without a reload. The public gateway URL is visible. The tester's identity is masked and key entry is omitted. The dataset, schema, charts and key revocation use the same tester's earlier sandbox footage.
+
+The local export check decoded all 3,450 frames, verified the masks and checked the six chapters and 41 English subtitle cues. A separate 49-second excerpt covers consent. Both videos remain private for publisher review. Neither has been uploaded or submitted.
+
+Follow [Google's demo video requirements](https://support.google.com/cloud/answer/13804565?hl=en). Record only synthetic data. Keep credentials, account identifiers and private links out of the recording.
 
 1. Show the public website, privacy and support pages, app name, logo and matching OAuth client. Use a fresh tester session with consent in English.
 2. Open the restricted deployment under review. Show the complete Google consent flow, including the unverified-app warning when displayed and the permission to connect to an external service. Explain that Apps Script needs HTTPS access to validate the key, discover authorized fields and retrieve chart data. No Google account token is sent to MongoDB.
