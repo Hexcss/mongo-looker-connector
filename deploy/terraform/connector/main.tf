@@ -29,6 +29,28 @@ variable "connector_project_id" {
   }
 }
 
+variable "project_iam_admins" {
+  description = "Optional Google Account emails keyed by stable, non-identifying labels. Grants project IAM administration on the connector only."
+  type        = map(string)
+  default     = {}
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition = alltrue([
+      for label, email in var.project_iam_admins :
+      can(regex("^[a-z][a-z0-9_-]*$", label)) &&
+      can(regex("^[^@:\\s]+@[^@:\\s]+[.][^@:\\s]+$", email))
+    ])
+    error_message = "Use simple lowercase labels and individual Google Account email addresses without IAM prefixes."
+  }
+
+  validation {
+    condition     = length(distinct([for email in var.project_iam_admins : try(lower(email), null)])) == length(var.project_iam_admins)
+    error_message = "Each account must have a single stable label."
+  }
+}
+
 # Changing this project would invalidate consent for existing users.
 resource "google_project" "connector" {
   project_id      = var.connector_project_id
@@ -42,6 +64,14 @@ resource "google_project" "connector" {
       error_message = "Choose a new project ID separate from the publisher's infrastructure."
     }
   }
+}
+
+# Manage each grant independently so other project members keep their roles.
+resource "google_project_iam_member" "admin" {
+  for_each = nonsensitive(toset(keys(var.project_iam_admins)))
+  project  = google_project.connector.project_id
+  role     = "roles/resourcemanager.projectIamAdmin"
+  member   = "user:${lower(var.project_iam_admins[each.key])}"
 }
 
 resource "google_project_service" "script" {

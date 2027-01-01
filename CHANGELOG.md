@@ -7,6 +7,7 @@
 - Review gateway requests before including them in the [gallery package](docs/connector-review.md). Check DNS again at build time and require fresh credentials for a new registration. Keep direct gateway and private IAM deployments independent.
 - Prepare an external-request-only manifest and a checker for the public website and Apps Script files. Google approval is pending.
 - Provision a [dedicated Google Cloud project](deploy/terraform/connector/README.md) for the gallery connector and verify the packaged Apps Script against the registered sandbox gateway with a short-lived sales key.
+- Let publishers [delegate project access management](deploy/terraform/connector/README.md#delegate-project-access-management) through Terraform while preserving existing grants and deployments.
 - Answer Data Studio's debug permission check explicitly. Reporting users continue to see actionable errors without stack traces.
 - Test upgrades from RC3 and remove disposable Docker networks between standalone migration tests.
 

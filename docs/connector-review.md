@@ -89,7 +89,8 @@ Provide the [setup guide](https://mongo.hexcss.com/setup), [privacy policy](http
 - [x] Record an English walkthrough of the registered gateway, scoped dataset, schema refresh, report results, applied filters and revocation. Verify that the refreshed report matches the expected totals and that revocation returns HTTP 401 and prompts for new credentials.
 - [x] Record [Google consent in English](#reviewer-walkthrough) after removing only the test account's connector grant. Check the warning, permission details and restored **Authorized** status in Data Studio.
 - [ ] Recheck the [callback error](#data-studio-test) with a single Google account in a clean browser profile. Confirm production HTTPS hosting. The [sandbox review hostname](../deploy/terraform/review-host/README.md) serves synthetic tests. Keep the [Production deployment](https://developers.google.com/data-studio/connector/deploy) separate from `Test`.
-- [ ] With publisher approval, upload the video to YouTube and check reviewer access. Save the [draft](#data-access-submission-draft) with the video link.
+- [x] Ask Google whether an initial submission can use a Drive link. Verification Center acknowledged the question through its feedback form on January 1, 2027. This did not open a support case or submit the application.
+- [ ] Confirm an accepted video delivery method. [Google's demo instructions](https://support.google.com/cloud/answer/13804565?hl=en) mention Drive for replies to reviewers. The initial form still requires a YouTube URL. Check reviewer access before saving the [draft](#data-access-submission-draft) with the video link.
 - [ ] Review the scope justification, video and access instructions with the publisher before submission. Track Google's decision and retest on a fresh account after approval.
 
 ### Gallery sandbox check
