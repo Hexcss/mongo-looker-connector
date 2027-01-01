@@ -86,6 +86,15 @@ function connector(origins) {
   return {api: context, calls, settings, properties, warnings};
 }
 
+test('Data Studio debug checks never grant admin access or contact a gateway', () => {
+  for (const origins of [undefined, [origin]]) {
+    const {api, calls, properties} = connector(origins);
+    assert.equal(api.isAdminUser(), false);
+    assert.equal(calls.length, 0);
+    assert.equal(properties.size, 0);
+  }
+});
+
 test('per-user KEY auth validates, stores, rechecks revocation and resets', () => {
   const {api, calls, settings, properties} = connector();
   const auth = api.getAuthType();

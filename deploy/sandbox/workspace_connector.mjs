@@ -56,6 +56,7 @@ try {
     runInContext(source, api);
     assert.equal(api.getAuthType().type, 'PATH_KEY');
     if (input.gallery) {
+      assert.equal(api.isAdminUser(), false);
       assert.equal(api.isAuthValid(), false);
       assert.equal(api.setCredentials({ pathKey: { path: origin + '/wrong', key } }).errorCode, 'INVALID_CREDENTIALS');
       assert.equal(properties.size, 0);
