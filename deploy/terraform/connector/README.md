@@ -29,7 +29,7 @@ On the first run expect two additions and no changes or deletions. Review the ta
 
 ## Connect Apps Script
 
-1. In Google Auth Platform, check the selected project and publisher account. Configure the [reviewed branding and data access](../../../docs/connector-review.md#google-oauth-verification). Choose **External** and keep the app in **Testing**. The publisher must approve Google's user data policy.
+1. In Google Auth Platform, check the selected project and publisher account. Configure the [reviewed branding and data access](../../../docs/connector-review.md#google-oauth-verification). For a new installation, start with **External** and **Testing**. Leave an existing production audience in place. The publisher must approve Google's user data policy.
 2. Use a new Apps Script project for the gallery. Enable manifest visibility, copy the three reviewed files and verify them after reloading. In Project settings, use the number printed above. Switching projects revokes previous authorizations and Google does not allow switching back to a managed default project. Keep the existing sandbox projects unchanged.
 3. Use a versioned test deployment. Add the designated test address to the OAuth test audience. [Unpublished connectors require read access](https://developers.google.com/data-studio/connector/share) to the script. With authorization, give the tester Viewer access only and keep general access restricted. Test accounts need no Cloud IAM role.
-4. Follow the [review checklist](../../../docs/connector-review.md#publisher-actions). Track linking, consent, rendering, submission and approval separately. A clean Terraform plan verifies just the project and API.
+4. Follow the [review checklist](../../../docs/connector-review.md#publisher-actions). The external audience change, brand verification, brand publication, data access review and gallery listing each have separate controls. A clean Terraform plan verifies just the project and API.
