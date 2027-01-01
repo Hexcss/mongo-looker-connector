@@ -48,7 +48,7 @@ Rebuild and publish the reduced allowlist, or archive the deployment if no gatew
 
 Consult [Apps Script OAuth client verification](https://developers.google.com/apps-script/guides/client-verification), [brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification) and the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy). Use the same public identity everywhere.
 
-| Google Auth Platform field | Proposed value |
+| Google Auth Platform field | Configured value |
 | --- | --- |
 | App name | MongoDB Reporting |
 | Audience | External |
@@ -69,10 +69,11 @@ Consult [Apps Script OAuth client verification](https://developers.google.com/ap
 - [x] Publisher approved the policy and terms. Verified the effective date, public contact, unauthenticated pages, DNS verification and pending status on the live site.
 - [x] Deploy a [dedicated standard project](../deploy/terraform/connector/README.md), verify the publisher's project and Search Console access, and save the separate Apps Script project with its manifest visible. Compare the saved files with the reviewed package.
 - [x] Run the [gallery sandbox check](#gallery-sandbox-check) against the approved reporting hostname. Use a short-lived synthetic dataset key.
-- [ ] Confirm developer notification recipients and the production HTTPS frontend before submission. The [sandbox review hostname](../deploy/terraform/review-host/README.md) is for synthetic tests.
-- [ ] Complete Google's policy acknowledgement, configure the brand, contacts, test audience and single scope above, and associate only the new script with the standard project. Confirm that Google Auth Platform accepts the domain. Do not add the private connector's IAM scope.
-- [ ] Deploy a fixed version for testing. Compare the version's exported files with the reviewed build. Grant only the designated Google tester access, complete first-use onboarding, test consent and render a filtered chart in Data Studio. Create the `Production` deployment only when feature complete.
-- [ ] Record the consent walkthrough below and provide review access as requested by Google. Submit through Google Auth Platform's Verification Center. Retest on a fresh account after approval and confirm there is no unverified-app warning.
+- [x] Acknowledge Google's user data policy, configure the brand, support and developer contacts, test audience and single scope above. Link only the new script to the standard project. Google Auth Platform lists the Apps Script client and classifies `script.external_request` as sensitive.
+- [x] Give the designated tester Viewer access to the restricted script. Test first-use consent, a versioned `Test` deployment, credential replacement and [filtered charts in Data Studio](#data-studio-test).
+- [ ] Confirm production HTTPS hosting and repeat first-use consent in a clean browser profile. The [sandbox review hostname](../deploy/terraform/review-host/README.md) serves synthetic tests. Keep the [Production deployment](https://developers.google.com/data-studio/connector/deploy) separate from `Test`.
+- [ ] With publisher approval, [change the OAuth audience status](https://support.google.com/cloud/answer/13461325?hl=en) from **Testing** to **In production**. This expands OAuth eligibility beyond the test list. Keep script access restricted. Check the domain and branding in Verification Center.
+- [ ] Record the [reviewer walkthrough](#reviewer-walkthrough). Review the scope justification, video and access instructions with the publisher before submission. Track Google's decision and retest on a fresh account after approval.
 
 ### Gallery sandbox check
 
@@ -88,16 +89,31 @@ The check validates the files and live site, then checks the exact API allowlist
 
 **January 1, 2027 verification.** The publisher owns the standard project, billing is disabled, the Apps Script API is enabled and the Terraform plan showed no drift. Search Console reported delegated ownership of `hexcss.com`. It did not find a separate direct-verification TXT token for the account. The [two types of owner](https://support.google.com/webmasters/answer/7687615) have the same Search Console permissions. Check [brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification) in the OAuth project before submission.
 
-The three reloaded editor files matched the gallery build from [73a2630](https://github.com/Hexcss/mongo-looker-connector/commit/73a2630). The script and gateway tests agreed on all rows. The scoped key exposed six fields, denied `_id` and failed after revocation. The fresh account reached the Data Studio onboarding form. Connector consent and a rendered chart remain unverified.
+The packaged connector and gateway agreed on all rows. The scoped key exposed six fields, denied `_id` and returned HTTP 401 after revocation.
+
+### Data Studio test
+
+On January 1, 2027, a new external tester completed first-use onboarding and Google consent for the restricted `Test` deployment. The consent popup ended on an Apps Script file-open error. Reloading the original data source showed authorization had succeeded. The tester entered a dataset-scoped key and created a private report. Repeat the callback in a single-account profile before recording the demo. The cause of the popup error is unknown.
+
+Version 1 rendered both charts. Its execution list showed a failed call to the optional [debug hook](https://developers.google.com/data-studio/connector/debug). [Version 2 source](https://github.com/Hexcss/mongo-looker-connector/commit/ca14bfe) returns `false` explicitly. The immutable script files matched the reviewed build after normalizing the manifest's final newline. The existing report requested credentials again after revocation. With a replacement key, a manual refresh retrieved the same totals. Both `isAdminUser` and `getSchema` completed and Data Studio reported no field changes.
+
+To reproduce the two tables, select the published `november-sales-overview` dataset. Use `firstOrderAt` as the UTC date field and group by `channel`. Set `orders` and `revenueEUR` to **Sum** (**Total** in Spanish). The new source initially had no aggregation for either. Set fixed November 2026 dates since the default rolling 28 days can miss the fixture entirely. For the second table, include `region = North` **and** `channel = web`. Enter literal values if the suggestions are empty.
 
 | Synthetic sales selection | Result rows | Orders | Revenue |
 | --- | ---: | ---: | ---: |
 | November 2026 | 360 | 10,000 | €1,524,015.36 |
 | North, web, November 1–15 | 15 | 408 | €62,215.17 |
 
+The result row counts refer to the gateway response before grouping. The viewer and downloaded PDF matched all three channel totals and the filtered total. The last temporary key was revoked and the gateway returned HTTP 401. Live refresh requires a new key. The test covered one Google viewer. The OAuth project remains in **Testing** and Verification Center does not offer submission in that state.
+
 ### Reviewer walkthrough
 
-Show the domain, privacy and support pages, then the correct Cloud project, app identity and declared scope. Start in a new Google account. Open the production connector, show the full consent screen and explain why it needs to reach the approved gateway. Hide keys, personal identifiers and customer data from recordings. Demonstrate the credential form, select a permitted dataset, show field discovery and render the synthetic chart. Change one filter and compare totals. Show an invalid input error, denial of a restricted field, key revocation, credential reset and the removal instructions. Use the [first chart fixture](setup-check.md) when available. Share review credentials separately through the approved private channel and retire them after review.
+Follow [Google's demo video requirements](https://support.google.com/cloud/answer/13804565?hl=en). Record only synthetic data. Keep keys, account details and private links out of the recording.
+
+1. Show the public website, privacy and support pages, app name, logo and matching OAuth client. Use a fresh tester session with consent in English.
+2. Open the deployment under review. Show the complete Google consent flow and requested permission. Explain that Apps Script needs HTTPS access to validate the key, discover authorized fields and retrieve chart data. No Google account token is sent to MongoDB.
+3. Show the gateway and key form. Mask the entire credential entry. Select the permitted dataset, show the six fields and demonstrate both chart selections above. Explain why the reporting key cannot access other fields.
+4. Demonstrate an invalid origin, a denied field, revocation, credential reset and removal instructions. Check the finished recording for secrets and verify reviewer access to the video. Provide any temporary review credentials separately through an approved private channel and revoke them after review.
 
 ## Google gallery review
 
