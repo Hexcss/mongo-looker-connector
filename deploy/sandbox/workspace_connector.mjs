@@ -19,7 +19,7 @@ try {
     let key = input.key;
     const params = JSON.parse(connectorConfig);
     const script = process.env.VERIFY_CONNECTOR_SOURCE || new URL('../../connector/Code.gs', import.meta.url);
-    const source = readFileSync(script, 'utf8');
+    const source = input.gallery?.source ?? readFileSync(script, 'utf8');
     const properties = new Map();
     const cc = {
       getConfig: () => new Config(),
@@ -47,15 +47,60 @@ try {
     }
     const api = createContext({ DataStudioApp: { createCommunityConnector: () => cc },
       PropertiesService: { getUserProperties: () => ({
-        getProperty: name => properties.get(name), setProperty: (name, value) => properties.set(name, value)
-      }) }, UrlFetchApp: { fetch: fetchGateway }, console: { warn() {} }, MLC_GATEWAY_ORIGINS: [origin] });
+        getProperty: name => properties.get(name), setProperty: (name, value) => properties.set(name, value),
+        getKeys: () => [...properties.keys()], deleteProperty: name => properties.delete(name)
+      }) }, UrlFetchApp: { fetch: fetchGateway }, console: { warn() {} } });
     phase = 'PATH_KEY authorization';
+    if (input.gallery) runInContext(input.gallery.settings, api);
+    else api.MLC_GATEWAY_ORIGINS = [origin];
     runInContext(source, api);
     assert.equal(api.getAuthType().type, 'PATH_KEY');
+    if (input.gallery) {
+      assert.equal(api.isAdminUser(), false);
+      assert.equal(api.isAuthValid(), false);
+      assert.equal(api.setCredentials({ pathKey: { path: origin + '/wrong', key } }).errorCode, 'INVALID_CREDENTIALS');
+      assert.equal(properties.size, 0);
+    }
     assert.equal(api.setCredentials({ pathKey: { path: origin, key } }).errorCode, 'NONE');
     assert.ok(api.isAuthValid());
 
-    if (input.secondConfig) {
+    if (input.gallery) {
+      phase = 'gallery configuration';
+      const request = { configParams: params, languageCode: 'es',
+        dateRange: { startDate: '2026-11-01', endDate: '2026-11-30' } };
+      const config = api.getConfig(request);
+      assert.equal(config.stepped, false);
+      assert.equal(config.dateRequired, true);
+      assert.equal(config.questions.find(q => q.id === 'collection')?.name, 'Conjunto de datos publicado');
+      for (const [id, value] of Object.entries(params)) {
+        assert.ok(config.questions.find(q => q.id === id)?.choices.includes(value));
+      }
+      phase = 'published sales fields';
+      const schema = api.getSchema(request).schema;
+      assert.deepEqual(Object.fromEntries(schema.map(f => [f.name, f.semantics.semanticType])), input.gallery.schema);
+      assert.throws(() => api.getData({ ...request, fields: [{ name: '_id' }] }), /Connector rejected/);
+      const fields = Object.keys(input.gallery.schema).map(name => ({ name }));
+      const dimensionsFilters = [['region', 'North'], ['channel', 'web']].map(([fieldName, value]) =>
+        [{ type: 'INCLUDE', operator: 'EQUALS', fieldName, values: [value] }]);
+      for (const filtered of [false, true]) {
+        phase = filtered ? 'filtered chart' : 'full chart';
+        const selection = filtered ? {
+          dimensionsFilters, dateRange: { ...request.dateRange, endDate: '2026-11-15' }
+        } : {};
+        const data = api.getData({ ...request, fields, ...selection });
+        if (filtered) assert.equal(data.filtersApplied, true);
+        const rows = Array.from(data.rows, row => Array.from(row.values));
+        const expected = input.gallery.rows.filter(r => !filtered ||
+          (r[0].slice(0, 8) <= '20261115' && r[1] === 'North' && r[3] === 'web'));
+        assert.ok(expected.length > 0);
+        assert.deepEqual(rows, expected.map(r => [...r.slice(0, -1), r.at(-1) / 100]));
+        console.log('Verified ' + rows.length + ' matching sales rows for the ' + phase + '.');
+      }
+      phase = 'credential reset';
+      api.resetAuth();
+      assert.equal(api.isAuthValid(), false);
+      assert.equal(properties.size, 0);
+    } else if (input.secondConfig) {
       phase = 'shared credential rotation';
       const configs = [params, JSON.parse(input.secondConfig)];
       assert.notEqual(configs[0].collection, configs[1].collection);

@@ -7,11 +7,19 @@
  <h2 id="authors">For report authors</h2>
  <ol>
   <li><strong>Choose your dataset.</strong> In the gateway workspace, select a collection or pipeline, run a preview and choose <strong>Open in Looker Studio</strong>. You can also use a connector link from your administrator.</li>
-  <li><strong>Authorize Google access.</strong> Confirm the publisher and application name. The connector needs permission to make external web requests so it can fetch the schema and report rows from your gateway.</li>
+  <li><strong>Check your Google account.</strong> If you use several Google accounts, open the original connector link in a private window and sign in only with the account you use for reporting. For a saved dataset, copy its link from <strong>Datasets</strong> to keep your selection.</li>
+  <li><strong>Authorize Google access.</strong> Confirm the publisher and application name. The connector needs permission to make external web requests so it can fetch the schema and report rows from your gateway. <a href="/support#google-consent">Get help with a popup error</a>.</li>
   <li><strong>Enter your credentials.</strong> In the Google connector’s <strong>Path</strong> field, enter the exact HTTPS reporting origin. Paste the reporting key in <strong>Key</strong>. Only enter these details in the connector’s credential form. Your database password stays with your administrator.</li>
   <li><strong>Connect the data source.</strong> Select an authorized dataset, or choose a permitted collection and enter an optional read-only JSON aggregation. Check the fields, select <strong>Connect</strong> and create a report.</li>
  </ol>
- {{if .Connector}}<a class="button green" href="https://lookerstudio.google.com/datasources/create?connectorId={{.Connector}}">Open in Looker Studio {{template "external"}}</a>{{else}}<p class="notice">The gallery listing is in preparation. Use the versioned connector link from your gateway administrator.</p>{{end}}
+ {{if .Connector}}
+ <div class="actions">
+  <a id="connector" class="button green" href="https://lookerstudio.google.com/datasources/create?connectorId={{.Connector}}">Open in Looker Studio {{template "external"}}</a>
+  <button id="copy-connector" class="textlink" type="button" data-copy="connector-url" hidden><svg class="icon" aria-hidden="true"><use href="#copy"/></svg>Copy connector link</button>
+ </div>
+ <p id="result" role="status"></p>
+ <label for="connector-url" hidden>Connector link</label><input id="connector-url" readonly hidden>
+ {{else}}<p class="notice">The gallery listing is in preparation. Use the versioned connector link from your gateway administrator.</p>{{end}}
  <h2>Example aggregation</h2><p>For an orders collection with a text region and numeric amount, group sales by region. Use the region as the dimension and revenue as the metric.</p>
  <pre><code>[
   {"$group": {

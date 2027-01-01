@@ -89,3 +89,16 @@ func TestPreviewAndPages(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+func TestSetupWithoutPublicDeploymentIgnoresIncomingConnector(t *testing.T) {
+	h := handler(config{Origin: site, Publisher: "Example", Effective: "2026-12-31"}, registry.Registry{})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", site+"/setup?connectorId=restricted-deployment&authuser=1", nil))
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, "/support#google-consent") {
+		t.Fatal("consent help must also be available to private deployments")
+	}
+	if strings.Contains(body, "/datasources/create") || strings.Contains(body, "restricted-deployment") || strings.Contains(body, "copy-connector") {
+		t.Fatal("a request must not activate a private connector on the public setup page")
+	}
+}

@@ -521,3 +521,8 @@ function getData(request) {
   })}));
   return {schema, rows, filtersApplied: applyFilters};
 }
+
+// Data Studio probes this hook before showing debug details. Reporting keys never grant them.
+function isAdminUser() {
+  return false;
+}
