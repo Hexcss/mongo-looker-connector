@@ -87,8 +87,9 @@ Provide the [setup guide](https://mongo.hexcss.com/setup), [privacy policy](http
 - [x] Check the saved brand and contact details, public pages, logo and the registered gateway. A fresh gallery build matched all three version 2 file checksums and retained the single external-request scope.
 - [x] On January 1, 2027, Google completed [brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification). The publisher authorized publication. Google Auth Platform confirmed that users see the verified brand and enabled **Prepare for verification**.
 - [x] Record an English walkthrough of the registered gateway, scoped dataset, schema refresh, report results, applied filters and revocation. Verify that the refreshed report matches the expected totals and that revocation returns HTTP 401 and prompts for new credentials.
-- [ ] Confirm production HTTPS hosting and repeat first-use consent in a clean browser profile with a tester who has no existing grant. The [sandbox review hostname](../deploy/terraform/review-host/README.md) serves synthetic tests. Keep the [Production deployment](https://developers.google.com/data-studio/connector/deploy) separate from `Test`.
-- [ ] Complete the [reviewer walkthrough](#reviewer-walkthrough) with first-use Google consent. With publisher approval, upload the video to YouTube and check reviewer access. Save the [draft](#data-access-submission-draft) with the video link.
+- [x] Record [Google consent in English](#reviewer-walkthrough) after removing only the test account's connector grant. Check the warning, permission details and restored **Authorized** status in Data Studio.
+- [ ] Recheck the [callback error](#data-studio-test) with a single Google account in a clean browser profile. Confirm production HTTPS hosting. The [sandbox review hostname](../deploy/terraform/review-host/README.md) serves synthetic tests. Keep the [Production deployment](https://developers.google.com/data-studio/connector/deploy) separate from `Test`.
+- [ ] With publisher approval, upload the video to YouTube and check reviewer access. Save the [draft](#data-access-submission-draft) with the video link.
 - [ ] Review the scope justification, video and access instructions with the publisher before submission. Track Google's decision and retest on a fresh account after approval.
 
 ### Gallery sandbox check
@@ -109,7 +110,9 @@ The packaged connector and gateway agreed on all rows. The scoped key exposed si
 
 ### Data Studio test
 
-On January 1, 2027, a new external tester completed first-use onboarding and Google consent for the restricted `Test` deployment. The consent popup ended on an Apps Script file-open error. Reloading the original data source showed authorization had succeeded. The tester entered a dataset-scoped key and created a private report. Repeat the callback in a single-account profile before recording the demo. The cause of the popup error is unknown.
+On January 1, 2027, a new external tester completed first-use onboarding and Google consent for the restricted `Test` deployment. The consent popup ended on an Apps Script file-open error. Reloading the original data source showed authorization had succeeded. The tester entered a dataset-scoped key and created a private report.
+
+After brand publication, the tester's previous MongoDB Reporting grant was removed with permission. The English consent screen requested only **Connect to an external service**. The popup showed the same file-open error after **Continue**. Closing it revealed **Authorized** and the separate gateway credential form. Both remained visible after reloading the source. The cause is unknown. A callback without an error in a single-account profile remains unverified.
 
 Version 1 rendered both charts. Its execution list showed a failed call to the optional [debug hook](https://developers.google.com/data-studio/connector/debug). [Version 2 source](https://github.com/Hexcss/mongo-looker-connector/commit/ca14bfe) returns `false` explicitly. The immutable script files matched the reviewed build after normalizing the manifest's final newline. The existing report requested credentials again after revocation. With a replacement key, a manual refresh retrieved the same totals. Both `isAdminUser` and `getSchema` completed and Data Studio reported no field changes.
 
@@ -124,7 +127,7 @@ The result row counts refer to the gateway response before grouping. The viewer 
 
 ### Reviewer walkthrough
 
-Follow [Google's demo video requirements](https://support.google.com/cloud/answer/13804565?hl=en). Record only synthetic data. Keep keys, account details and private links out of the recording. The January 1 draft starts with an existing Google grant. Revoking a gateway key prompts for a replacement key but leaves Google consent intact.
+Follow [Google's demo video requirements](https://support.google.com/cloud/answer/13804565?hl=en). Record only synthetic data. Keep keys, account details and private links out of the recording. The January 1 local video includes the English consent flow, explains the popup error and shows the restored grant. The report sequence uses the earlier sandbox recording. Revoking a gateway key prompts for a replacement key but leaves Google consent intact.
 
 1. Show the public website, privacy and support pages, app name, logo and matching OAuth client. Use a fresh tester session with consent in English.
 2. Open the restricted deployment under review. Show the complete Google consent flow, including the unverified-app warning when displayed and the permission to connect to an external service. Explain that Apps Script needs HTTPS access to validate the key, discover authorized fields and retrieve chart data. No Google account token is sent to MongoDB.
