@@ -62,6 +62,8 @@ The seed commands use the operator's short-lived credentials for fixture writes 
 
 ## Release the gateway
 
+The sandbox registry expires untagged and `verify-` builds after 30 days. It keeps at least five versions per package and protects `live`, `rollback`, `latest`, `release-`, `v0.`, `v1.` and `keep-` tags. Tag any verification image needed for deployment or recovery with a `keep-` prefix before the retention period expires.
+
 On an existing deployment, restore the intended Terraform inputs **before planning**. Retain the invokers, `admin_members`, `portal_members`, `report_members`, `hosted_console`, registered Looker origin and deployment ID, source references and region. Environment variables last only for the current shell. Use a protected, ignored `gateway/*.auto.tfvars` file or private deployment settings for subsequent plans. Keep credential values in Secret Manager.
 
 Build the release image from the repository Dockerfile for `linux/amd64`. Authenticate Docker to the regional registry using the operator's short-lived token. Publish the image and resolve its digest.
@@ -94,6 +96,8 @@ deploy/sandbox/drift
 For the default IAM-only gateway, the smoke script checks that anonymous access fails, then uses a gcloud user identity token to verify health, build metadata, discovery, schema types, and the two ordered values. Follow the console instructions below when you enable administration. The drift check plans all three stacks using the expected region, digest, and invokers. Exit code 0 means no changes, 2 means a plan contains changes, and 1 means the check failed. For rollback, plan and apply a previously verified **compatible** digest, preserving the catalog, revocations and route boundaries. Repeat the smoke and drift checks. The public service uses `serve-reporting` so combined-only images such as v0.14 cannot start on that service. Keep the startup argument in place. Use the [isolated rehearsal](rehearsal/README.md) to practice recovery and rollback.
 
 ## Enable the administration console
+
+Apply the managed secret's 24-hour destruction delay before rolling out the cleanup fix. The gateway checks for old versions at startup and hourly while running. After its 15-minute grace period it can retire superseded versions and reclaim verified, abandoned writes. Secret Manager disables each version before final removal. During the next day an operator can cancel scheduled destruction in Secret Manager. Restoring a version does not reactivate its retired catalog entry. Stop the affected cleanup worker before recovery and rotate through the console.
 
 Set `admin_members` on the **gateway** stack to the Google users who need direct operator access. Use `portal_members` for named sign-in through the private portal. The operator applying this change also needs permission to create a project custom role, create a secret, and manage the secret and login service account IAM policies. Retain the intended image digest and reporting invokers. Terraform adds administrators to the service's invoker policy and provisions the following resources.
 

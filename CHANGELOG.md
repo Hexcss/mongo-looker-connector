@@ -2,6 +2,8 @@
 
 ## 1.0.0-rc.4 (unreleased)
 
+- Repair the Secret Manager cleanup filter and check each version's age and etag. The sandbox allows a day to recover a retired credential and keeps recent images when expiring old verification builds.
+
 - Launch the [publisher website](https://mongo.hexcss.com/) with setup, support, approved policies and live DNS registration. Host it independently of reporting and administration.
 - Add an isolated Terraform root for the sandbox reporting hostname and support an explicit gcloud operator when reviewing and packaging registrations.
 - Review gateway requests before including them in the [gallery package](docs/connector-review.md). Check DNS again at build time and require fresh credentials for a new registration. Keep direct gateway and private IAM deployments independent.

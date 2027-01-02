@@ -122,6 +122,7 @@ run "explicit_console_administrators" {
       google_project_iam_member.metadata_writer[0].member == "serviceAccount:gateway@example-project.iam.gserviceaccount.com" &&
       google_project_iam_custom_role.managed_versions[0].permissions == toset(["secretmanager.versions.access", "secretmanager.versions.add", "secretmanager.versions.destroy", "secretmanager.versions.list"]) &&
       google_secret_manager_secret_iam_member.managed_versions[0].member == "serviceAccount:gateway@example-project.iam.gserviceaccount.com" &&
+      google_secret_manager_secret.managed[0].version_destroy_ttl == "86400s" &&
       google_project_service.secret_manager[0].service == "secretmanager.googleapis.com"
     )
     error_message = "Bind metadata and managed credential operations to the gateway's runtime identity and dedicated resources."

@@ -39,12 +39,46 @@ resource "google_project_service" "sandbox" {
 }
 
 resource "google_artifact_registry_repository" "gateway" {
-  project       = var.project_id
-  location      = var.region
-  repository_id = "mlc-sandbox"
-  description   = "Mongo Looker Connector gateway sandbox images"
-  format        = "DOCKER"
-  depends_on    = [google_project_service.sandbox["artifactregistry.googleapis.com"]]
+  project                = var.project_id
+  location               = var.region
+  repository_id          = "mlc-sandbox"
+  description            = "Mongo Looker Connector gateway sandbox images"
+  format                 = "DOCKER"
+  cleanup_policy_dry_run = false
+  # Never expire historical release digests published under Git SHA tags.
+  cleanup_policies {
+    id     = "expire-untagged"
+    action = "DELETE"
+    condition {
+      tag_state  = "UNTAGGED"
+      older_than = "2592000s"
+    }
+  }
+  cleanup_policies {
+    id     = "expire-verification-builds"
+    action = "DELETE"
+    condition {
+      tag_state    = "TAGGED"
+      tag_prefixes = ["verify-"]
+      older_than   = "2592000s"
+    }
+  }
+  cleanup_policies {
+    id     = "protect-releases"
+    action = "KEEP"
+    condition {
+      tag_state    = "TAGGED"
+      tag_prefixes = ["v0.", "v1.", "release-", "keep-", "live", "rollback", "latest"]
+    }
+  }
+  cleanup_policies {
+    id     = "protect-recent"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 5
+    }
+  }
+  depends_on = [google_project_service.sandbox["artifactregistry.googleapis.com"]]
 }
 
 resource "google_service_account" "gateway" {
