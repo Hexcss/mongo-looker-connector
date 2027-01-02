@@ -81,6 +81,39 @@ func TestInvalidControlInputFailsBeforeStorage(t *testing.T) {
 	}
 }
 
+// Check the actual SDK request even when the Firestore emulator is absent.
+func TestCleanupFilter(t *testing.T) {
+	const secret = "projects/example/secrets/managed"
+	const filter = `state:(ENABLED OR DISABLED) AND create_time<"2027-01-02T08:45:00Z"`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/v1/"+secret+"/versions" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(400)
+			return
+		}
+		if got := r.URL.Query().Get("filter"); got != filter {
+			t.Errorf("unexpected filter %q", got)
+			w.WriteHeader(400)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		// Never issue another destroy for a version already in recovery.
+		json.NewEncoder(w).Encode(sm.ListSecretVersionsResponse{Versions: []*sm.SecretVersion{
+			{Name: secret + "/versions/1", State: "DISABLED", ScheduledDestroyTime: "2027-01-03T08:45:00Z"},
+		}})
+	}))
+	defer server.Close()
+	svc, err := sm.NewService(t.Context(), option.WithEndpoint(server.URL+"/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Store{secrets: svc, secret: secret}
+	now := time.Date(2027, 1, 2, 10, 0, 0, 0, time.FixedZone("CET", 3600))
+	if err := s.cleanup(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Run against a disposable local Firestore with FIRESTORE_EMULATOR_HOST set.
 // Secret Manager's HTTP boundary is a fixture; no credentials are required.
 func TestStoreEmulator(t *testing.T) {
@@ -122,13 +155,19 @@ func TestStoreEmulator(t *testing.T) {
 			json.NewEncoder(w).Encode(sm.AccessSecretVersionResponse{Name: id, Payload: payloads[id]})
 		case strings.HasSuffix(path, ":destroy"):
 			id := strings.TrimSuffix(path, ":destroy")
+			var body sm.DestroySecretVersionRequest
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.Etag != "etag-"+id {
+				t.Error("destroy must be bound to the exact version listed")
+				w.WriteHeader(412)
+				return
+			}
 			payloads[id] = nil
 			json.NewEncoder(w).Encode(sm.SecretVersion{Name: id, State: "DESTROYED"})
 		case path == secret+"/versions":
 			var versions []*sm.SecretVersion
 			for id, data := range payloads {
 				if data != nil {
-					versions = append(versions, &sm.SecretVersion{Name: id, State: "ENABLED", CreateTime: "2000-01-01T00:00:00Z"})
+					versions = append(versions, &sm.SecretVersion{Name: id, State: "ENABLED", Etag: "etag-" + id, CreateTime: "2000-01-01T00:00:00Z"})
 				}
 			}
 			json.NewEncoder(w).Encode(sm.ListSecretVersionsResponse{Versions: versions})
@@ -223,6 +262,12 @@ func TestStoreEmulator(t *testing.T) {
 	}
 	if got, err := s.URI(ctx, first); err != nil || got != "mongodb://reader:fixture@first" {
 		t.Fatalf("in-flight reader lost its pinned credential: %v", err)
+	}
+	if err := s.cleanup(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.URI(ctx, first); err != nil {
+		t.Fatal("retired credential must survive the grace period")
 	}
 	if err := s.cleanup(ctx, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)

@@ -111,6 +111,7 @@ resource "google_secret_manager_secret" "managed" {
   count               = local.admin_enabled ? 1 : 0
   project             = var.project_id
   secret_id           = "mlc-managed-connections"
+  version_destroy_ttl = "86400s"
   deletion_protection = true
   replication {
     auto {}

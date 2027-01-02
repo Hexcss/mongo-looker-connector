@@ -114,7 +114,8 @@ func (s *Store) cleanupLoop(ctx context.Context) {
 // is permanent so even an arbitrarily delayed publisher cannot revive it.
 func (s *Store) cleanup(ctx context.Context, now time.Time) error {
 	before := now.Add(-credentialGrace)
-	filter := "state:(ENABLED OR DISABLED) AND create_time<" + before.UTC().Format(time.RFC3339)
+	// Colons in a bare RFC3339 timestamp are parsed as filter operators.
+	filter := "state:(ENABLED OR DISABLED) AND create_time<" + strconv.Quote(before.UTC().Format(time.RFC3339))
 	versions := s.secrets.Projects.Secrets.Versions
 	var failures error
 	err := versions.List(s.secret).Filter(filter).Pages(ctx, func(page *sm.ListSecretVersionsResponse) error {
@@ -132,6 +133,16 @@ func (s *Store) cleanup(ctx context.Context, now time.Time) error {
 }
 
 func (s *Store) cleanupVersion(ctx context.Context, candidate *sm.SecretVersion, before time.Time) error {
+	if candidate.State != "ENABLED" && candidate.State != "DISABLED" {
+		return nil
+	}
+	created, err := time.Parse(time.RFC3339Nano, candidate.CreateTime)
+	if err != nil || candidate.Etag == "" {
+		return errCredential
+	}
+	if !created.Before(before) {
+		return nil
+	}
 	version, err := s.pinned(candidate.Name)
 	if err != nil {
 		return err
@@ -167,6 +178,6 @@ func (s *Store) cleanupVersion(ctx context.Context, candidate *sm.SecretVersion,
 	default:
 		return err
 	}
-	_, err = s.secrets.Projects.Secrets.Versions.Destroy(version, &sm.DestroySecretVersionRequest{}).Context(ctx).Do()
+	_, err = s.secrets.Projects.Secrets.Versions.Destroy(version, &sm.DestroySecretVersionRequest{Etag: candidate.Etag}).Context(ctx).Do()
 	return err
 }

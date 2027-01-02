@@ -6,6 +6,17 @@ variables {
 
 run "dedicated_read_only_reference" {
   command = plan
+  assert {
+    condition = (
+      !google_artifact_registry_repository.gateway.cleanup_policy_dry_run &&
+      length(google_artifact_registry_repository.gateway.cleanup_policies) == 4 &&
+      alltrue([for p in google_artifact_registry_repository.gateway.cleanup_policies :
+        p.action != "DELETE" || (p.condition[0].older_than == "2592000s" &&
+      (p.condition[0].tag_state == "UNTAGGED" || toset(p.condition[0].tag_prefixes) == toset(["verify-"])))]) &&
+      anytrue([for p in google_artifact_registry_repository.gateway.cleanup_policies : try(p.most_recent_versions[0].keep_count == 5, false)])
+    )
+    error_message = "Only expire old verification and untagged builds. Keep recent rollbacks per package."
+  }
   override_resource {
     target          = google_service_account.gateway
     override_during = plan
